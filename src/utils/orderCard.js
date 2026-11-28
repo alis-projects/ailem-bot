@@ -171,3 +171,34 @@ export function orderTimeline(order, events) {
   const created = ms(get(order, 'createdAt', 'created_at'));
   return created === null ? out : [{ at: created, text: 'Buyurtma yaratildi' }, ...out];
 }
+
+// ---------------------------------------------------------------- reject refused
+// Why «Rad etish» was refused for an order that is already processed, and what
+// to do instead. Uses the order as it is NOW (reloaded after the refusal).
+// Only explains: payment and refund logic are elsewhere (Payme webhook,
+// refund_order, admin_confirm_return).
+const STATUS_LABEL = {
+  pending: 'Kutilmoqda', approved: 'Tasdiqlangan', shipped: "Jo'natilgan", delivered: 'Yetkazilgan',
+  completed: 'Bajarilgan', rejected: 'Rad etilgan', refunded: 'Qaytarilgan', return_pending: 'Qaytarish kutilmoqda'
+};
+export function rejectRefusalMessage(error, order) {
+  const status = error?.status || order?.status;
+  const label = STATUS_LABEL[status] || status || NO_DATA;
+  const unchanged = " Holat o'zgartirilmadi.";
+  if (error?.code === 'already_rejected') return 'Buyurtma allaqachon rad etilgan.';
+  const paymeState = Number(get(order, 'paymeState', 'payme_state'));
+  // a refund already started or finished
+  if (status === 'refunded' || status === 'return_pending' || paymeState === -2) {
+    const tail = status === 'return_pending' ? " Mahsulot qaytib kelganda «Qabul qilindi» ni bosing." : '';
+    return `Buyurtma holati: ${label}. Pul qaytarish allaqachon boshlangan yoki yakunlangan — qayta rad etish kerak emas.${tail}${unchanged}`;
+  }
+  if (error?.code === 'already_processed') {
+    const pay = paymentInfo(order || {});
+    if (pay.paidBy === 'Payme' || paymeState === 2) {
+      return `Buyurtma holati: ${label}. To'lov Payme orqali tasdiqlangan, uni rad etib bo'lmaydi. Pulni qaytarish uchun Payme Business kabinetini oching — Ailem qaytarish natijasini o'zi qayta ishlaydi (ombor va bonuslar).${unchanged}`;
+    }
+    return `Buyurtma holati: ${label}. Naqd yoki qo'lda to'langan buyurtmani admin paneldan qaytarish hozircha mavjud emas.${unchanged}`;
+  }
+  if (error?.code === 'not_pending') return `Buyurtma holati: ${label}. Rad etib bo'lmaydi.`;
+  return "Buyurtmani rad etishda xatolik. Qayta urinib ko'ring.";
+}
