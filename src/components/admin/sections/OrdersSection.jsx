@@ -8,7 +8,7 @@ import { useToast } from '../../../context/ToastContext';
 import { useConfirm } from '../../../context/ConfirmContext';
 import { formatPrice, formatDate, getStatusLabel } from '../../../utils/helpers';
 import { inTashkentDayRange, orderMatchesSearch } from '../../../utils/orderFilters';
-import { NO_DATA, paymentInfo, deliveryInfo, bonusSummary, orderTimeline } from '../../../utils/orderCard';
+import { NO_DATA, paymentInfo, deliveryInfo, bonusSummary, orderTimeline, rejectRefusalMessage } from '../../../utils/orderCard';
 import { exportOrders, exportOrderItems } from '../../../utils/csvExport';
 import { notifyReferrerReward } from '../../../services/telegram';
 import { printShippingLabel, printMultipleLabels } from '../../../utils/shippingLabel';
@@ -109,14 +109,10 @@ const OrdersSection = ({ onImageClick }) => {
   // the Payme merchant cabinet (see reconcile_payment_reservations)
   const needsPaymeReview = (order) => order.status === 'pending' && !!order.paymeReviewRequiredAt;
 
-  const rejectErrorMessage = (error) => {
-    if (error?.code === 'already_processed') {
-      return `Buyurtma allaqachon qayta ishlangan (${error.status ? getStatusLabel(error.status) : 'to\'langan'}), uni rad etib bo'lmaydi: mahsulot va bonuslarni qaytarish hali qo'llab-quvvatlanmaydi. Holat o'zgartirilmadi.`;
-    }
-    if (error?.code === 'already_rejected') return 'Buyurtma allaqachon rad etilgan.';
-    if (error?.code === 'not_pending') return `Buyurtma holati: ${getStatusLabel(error.status)}. Rad etib bo'lmaydi.`;
-    return 'Buyurtmani rad etishda xatolik. Qayta urinib ko\'ring.';
-  };
+  // Refused «Rad etish»: say why and what to do (Payme Business cabinet for a
+  // Payme payment, not available yet for cash / manual, refund status if one
+  // already started) — based on the order as it is now
+  const rejectErrorMessage = (error, order) => rejectRefusalMessage(error, error?.order || order);
 
   const handleApprove = async (orderId) => {
     const order = orders.find(o => o.id === orderId);
@@ -170,7 +166,7 @@ const OrdersSection = ({ onImageClick }) => {
         toast.success('Buyurtma rad etildi');
       } catch (error) {
         console.error('❌ Failed to reject order:', error);
-        toast.error(rejectErrorMessage(error));
+        toast.error(rejectErrorMessage(error, order));
       }
     }
   };

@@ -365,6 +365,16 @@ export const AdminProvider = ({ children }) => {
       const err = new Error(`reject_${result?.result || 'failed'}`);
       err.code = result?.result || 'failed';
       err.status = result?.status;
+      // the order as it is now, so the admin sees why and what to do instead
+      try {
+        const fresh = await ordersAPI.getById(order?.dbId || orderId);
+        if (fresh) {
+          err.order = fresh;
+          setOrders(prev => prev.map(o => (o.id === orderId || o.dbId === orderId) ? fresh : o));
+        }
+      } catch (e) {
+        console.error('Failed to reload order after a refused rejection:', e);
+      }
       throw err;
     }
     try {
