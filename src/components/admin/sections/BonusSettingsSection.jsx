@@ -20,7 +20,7 @@ const BonusSettingsSection = () => {
         const timeoutPromise = new Promise((_, reject) =>
           setTimeout(() => reject(new Error('Request timeout')), 10000)
         );
-        const settingsPromise = settingsAPI.getSettings();
+        const settingsPromise = settingsAPI.getAdminSettings();
 
         const settings = await Promise.race([settingsPromise, timeoutPromise]);
         if (settings?.bonus_config) {

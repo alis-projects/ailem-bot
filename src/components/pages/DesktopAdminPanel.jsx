@@ -1976,7 +1976,7 @@ const DesktopAdminPanel = ({ onLogout }) => {
     useEffect(() => {
       const loadSettings = async () => {
         try {
-          const settings = await settingsAPI.getSettings();
+          const settings = await settingsAPI.getAdminSettings();
           const loadedBanners = settings.banners || (settings.sale_banner ? [settings.sale_banner] : []);
           setBanners(loadedBanners);
           setSavedBanners(loadedBanners);
@@ -2005,10 +2005,8 @@ const DesktopAdminPanel = ({ onLogout }) => {
     const handleSaveAll = async () => {
       setSaving(true);
       try {
-        await Promise.all([
-          settingsAPI.updateBanners(banners),
-          settingsAPI.updateTimer(saleTimer)
-        ]);
+        // one server call: banners and timer are saved (and audited) together
+        await settingsAPI._adminUpdate({ banners, sale_timer: saleTimer });
         setSavedBanners(banners);
         setSavedTimer(saleTimer);
         setHasUnsavedChanges(false);
@@ -2474,7 +2472,7 @@ const DesktopAdminPanel = ({ onLogout }) => {
     useEffect(() => {
       const loadConfig = async () => {
         try {
-          const settings = await settingsAPI.getSettings();
+          const settings = await settingsAPI.getAdminSettings();
           if (settings?.bonus_config) {
             console.log('✅ Loaded bonus config from database:', settings.bonus_config);
             setBonusConfig({
@@ -2651,7 +2649,7 @@ const DesktopAdminPanel = ({ onLogout }) => {
     useEffect(() => {
       const loadThreshold = async () => {
         try {
-          const settings = await settingsAPI.getSettings();
+          const settings = await settingsAPI.getAdminSettings();
           if (settings?.inventory?.low_stock_threshold) {
             setThreshold(settings.inventory.low_stock_threshold);
           }
