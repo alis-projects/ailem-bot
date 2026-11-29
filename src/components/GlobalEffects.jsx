@@ -49,10 +49,20 @@ export default function GlobalEffects() {
     const urlPaymentMethod = searchParams.get('method');
 
     if (urlOrderId && urlPaymentMethod) {
+      // the status page clears the cart only for the browser that started
+      // this payment: keep that fact for this tab before pendingPayment goes
+      const pending = loadFromLocalStorage('pendingPayment');
+      if (pending && String(pending.orderId) === String(urlOrderId)) {
+        try { sessionStorage.setItem(`ownPayment:${urlOrderId}`, '1'); } catch { /* storage blocked */ }
+      }
       removeFromLocalStorage('pendingPayment');
-      router.push(
-        `/payment/status?order=${urlOrderId}&method=${urlPaymentMethod}`
-      );
+      // already on the status page: no second navigation (it would remount the
+      // page after pendingPayment is gone and request the server again)
+      if (window.location.pathname !== '/payment/status') {
+        router.push(
+          `/payment/status?order=${encodeURIComponent(urlOrderId)}&method=${encodeURIComponent(urlPaymentMethod)}`
+        );
+      }
       return;
     }
 
@@ -62,6 +72,7 @@ export default function GlobalEffects() {
       const { orderId, paymentMethod, timestamp } = pendingPayment;
       const oneHourAgo = Date.now() - 60 * 60 * 1000;
       if (timestamp > oneHourAgo) {
+        try { sessionStorage.setItem(`ownPayment:${orderId}`, '1'); } catch { /* storage blocked */ }
         removeFromLocalStorage('pendingPayment');
         router.push(
           `/payment/status?order=${orderId}&method=${paymentMethod}`

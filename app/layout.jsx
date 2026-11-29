@@ -65,7 +65,10 @@ export default function RootLayout({ children }) {
           window.dataLayer = window.dataLayer || [];
           function gtag(){dataLayer.push(arguments);}
           gtag('js', new Date());
-          gtag('config', 'G-CSM5FK64M7');
+          // page address without the fragment (order status links created by
+          // #45 carry a token there) and without any t= parameter
+          var gaSearch = location.search.replace(/([?&])t=[^&]*&?/g, '$1').replace(/[?&]$/, '');
+          gtag('config', 'G-CSM5FK64M7', { page_location: location.origin + location.pathname + gaSearch });
         `}</Script>
       </body>
     </html>
