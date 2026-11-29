@@ -541,11 +541,11 @@ const DesktopAdminPanel = ({ onLogout }) => {
         <div className="flex items-center justify-between">
           <h3 className="text-lg font-semibold text-gray-900">Reviews Management</h3>
           <button
-            onClick={() => exportReviews(filteredReviews, `reviews_${filter}`)}
+            onClick={() => exportReviews(filteredReviews, { orders, filename: `sharhlar_${filter}`, format: 'xlsx' })}
             className="px-4 py-2 border border-gray-300 rounded-lg font-medium hover:bg-gray-50 flex items-center gap-2 transition-colors"
           >
             <Download className="w-4 h-4" />
-            Export CSV
+            Excel (.xlsx)
           </button>
         </div>
 

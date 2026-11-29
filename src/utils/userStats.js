@@ -56,6 +56,17 @@ export function tashkentDay(v) {
 }
 const isoDay = (x) => (x ? `${x.y}-${String(x.m).padStart(2, '0')}-${String(x.d).padStart(2, '0')}` : '');
 
+const timeParts = new Intl.DateTimeFormat('en-CA', { timeZone: SHOP_TIME_ZONE, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+// wall-clock date and time in Tashkent → { y, m, d, h, mi } (null if not a date)
+export function tashkentDateTime(v) {
+  if (v === null || v === undefined || v === '') return null;
+  const d = new Date(v);
+  if (Number.isNaN(d.getTime())) return null;
+  const p = Object.fromEntries(timeParts.formatToParts(d).map(x => [x.type, x.value]));
+  return { y: Number(p.year), m: Number(p.month), d: Number(p.day), h: Number(p.hour) % 24, mi: Number(p.minute) };
+}
+const isoDateTime = (x) => (x ? `${isoDay(x)} ${String(x.h).padStart(2, '0')}:${String(x.mi).padStart(2, '0')}` : '');
+
 // header → value, in this order. text: kept exactly as stored (names, phones,
 // IDs, codes); number: real numbers; date: calendar date in Tashkent.
 export const USER_EXPORT_COLUMNS = [
@@ -112,12 +123,17 @@ export function usersSheet(rows) {
 // numbers plain. Only a formula-looking text value gets the ' prefix.
 function csvField(v, type) {
   if (type === 'number') return Number.isFinite(v) ? String(v) : '';
-  const s = type === 'date' ? isoDay(v) : safeCell(v);
+  const s = type === 'date' ? isoDay(v) : type === 'datetime' ? isoDateTime(v) : safeCell(v);
   return /[",\r\n]/.test(s) || /^\s|\s$/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
-export function usersToCSV(rows) {
-  const header = USER_EXPORT_COLUMNS.map(c => csvField(c.label, 'text')).join(',');
-  const body = (rows || []).map(r => USER_EXPORT_COLUMNS.map(c => csvField(r[c.key], c.type)).join(','));
+// columns: [{ key, label, type }]; rows: objects keyed by column key
+export function tableToCSV(columns, rows) {
+  const header = columns.map(c => csvField(c.label, 'text')).join(',');
+  const body = (rows || []).map(r => columns.map(c => csvField(r[c.key], c.type)).join(','));
   return [header, ...body].join('\r\n') + '\r\n';
+}
+
+export function usersToCSV(rows) {
+  return tableToCSV(USER_EXPORT_COLUMNS, rows);
 }

@@ -8,7 +8,7 @@ import { exportReviews } from '../../../utils/csvExport';
 import ReviewPhotos from '../shared/ReviewPhotos';
 
 const ReviewsSection = () => {
-  const { reviews, approveReview, deleteReview } = useContext(AdminContext);
+  const { reviews, orders, approveReview, deleteReview } = useContext(AdminContext);
   const toast = useToast();
   const confirm = useConfirm();
   const [filter, setFilter] = useState('all');
@@ -72,13 +72,22 @@ const ReviewsSection = () => {
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <h3 className="a-muted" style={{ fontSize: 16, fontWeight: 650 }}>Sharhlarni boshqarish</h3>
-        <button
-          onClick={() => exportReviews(filteredReviews, `reviews_${filter}`)}
-          className="a-btn"
-        >
-          <Download className="w-4 h-4" />
-          CSV yuklab olish
-        </button>
+        <div className="flex" style={{ gap: 8 }}>
+          <button
+            onClick={() => exportReviews(filteredReviews, { orders, filename: `sharhlar_${filter}`, format: 'xlsx' })}
+            className="a-btn"
+          >
+            <Download className="w-4 h-4" />
+            Excel (.xlsx)
+          </button>
+          <button
+            onClick={() => exportReviews(filteredReviews, { orders, filename: `sharhlar_${filter}`, format: 'csv' })}
+            className="a-btn"
+          >
+            <Download className="w-4 h-4" />
+            CSV (import)
+          </button>
+        </div>
       </div>
 
       <div className="a-card">
