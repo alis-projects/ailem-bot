@@ -51,7 +51,8 @@ describe('role change', () => {
     expect(kpi()).toBe('1');
     expect(filterOption('Kassirlar')).toBe('Kassirlar (1)');
     expect(filterOption('Mijozlar')).toBe('Mijozlar (1)');
-    expect(m.audit).toHaveBeenCalledWith(expect.objectContaining({ oldData: { role: 'customer' }, newData: { role: 'cashier' } }));
+    // the audit entry is written by the server together with the role — not by the browser
+    expect(m.audit).not.toHaveBeenCalled();
     // filter by cashiers shows exactly the changed user
     fireEvent.change(screen.getByDisplayValue(/Barcha rollar/), { target: { value: 'cashier' } });
     expect(screen.queryByRole('heading', { name: 'Ikkinchi Mijoz' })).toBeNull();
@@ -64,7 +65,7 @@ describe('role change', () => {
   });
 
   test('server refusal: the previous role stays and an error is shown', async () => {
-    const err = Object.assign(new Error('permission denied for table users'), { code: '42501' });
+    const err = Object.assign(new Error('role_forbidden'), { code: 'forbidden' });
     const updateRole = vi.fn().mockRejectedValue(err);
     render(<Harness updateRole={updateRole} />);
     await act(async () => { fireEvent.change(roleSelect('Ikkinchi Mijoz'), { target: { value: 'cashier' } }); });
@@ -74,6 +75,19 @@ describe('role change', () => {
     expect(m.toast.error).toHaveBeenCalledWith(expect.stringContaining("Rol o'zgartirilmadi: ruxsat yo'q"));
     expect(m.toast.success).not.toHaveBeenCalled();
     expect(m.audit).not.toHaveBeenCalled();
+  });
+
+  test('invalid role and server / audit failure keep the previous role with the reason', async () => {
+    const updateRole = vi.fn()
+      .mockRejectedValueOnce(Object.assign(new Error('role_invalid_role'), { code: 'invalid_role' }))
+      .mockRejectedValueOnce(Object.assign(new Error('audit insert failed'), { code: 'server_error' }));
+    render(<Harness updateRole={updateRole} />);
+    await act(async () => { fireEvent.change(roleSelect('Birinchi Mijoz'), { target: { value: 'cashier' } }); });
+    expect(m.toast.error).toHaveBeenLastCalledWith("Rol o'zgartirilmadi: noto'g'ri rol. Birinchi Mijoz — mijoz bo'lib qoldi");
+    await act(async () => { fireEvent.change(roleSelect('Birinchi Mijoz'), { target: { value: 'cashier' } }); });
+    expect(m.toast.error).toHaveBeenLastCalledWith("Rol o'zgartirilmadi: server xatosi — rol ham, jurnal yozuvi ham saqlanmadi. Birinchi Mijoz — mijoz bo'lib qoldi");
+    expect(roleSelect('Birinchi Mijoz').value).toBe('customer');
+    expect(kpi()).toBe('0');
   });
 
   test('search by Telegram ID and referral code keeps the counters of what is found', () => {

@@ -893,22 +893,24 @@ export const usersAPI = {
     return data;
   },
 
-  // Update user role (admin only)
+  // Admin: change a user's role on the server (admin_set_user_role): admin
+  // check, only 'customer' / 'cashier', and the «Audit tarixi» entry is written
+  // in the same transaction — if it cannot be written the role stays.
+  // Returns { role, previous, changed }; throws with .code when refused.
   async updateRole(userId, role) {
-    const validRoles = ['customer', 'cashier'];
-    if (!validRoles.includes(role)) {
-      throw new Error(`Invalid role: ${role}. Must be one of: ${validRoles.join(', ')}`);
+    const { data, error } = await supabase.rpc('admin_set_user_role', { p_user_id: userId, p_role: role });
+    if (error) {
+      const err = new Error(error.message || 'role_failed');
+      err.code = 'server_error';
+      err.cause = error;
+      throw err;
     }
-
-    const { data, error } = await supabase
-      .from('users')
-      .update({ role })
-      .eq('id', userId)
-      .select()
-      .single();
-
-    if (error) throw error;
-    return this._mapUserFromDB(data);
+    if (data?.result === 'ok' || data?.result === 'unchanged') {
+      return { role: data.new, previous: data.old, changed: data.result === 'ok' };
+    }
+    const err = new Error(`role_${data?.result || 'failed'}`);
+    err.code = data?.result || 'failed';
+    throw err;
   },
 
   // Get users by role
