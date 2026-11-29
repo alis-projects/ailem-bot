@@ -87,6 +87,14 @@ const DesktopAdminPanel = ({ onLogout }) => {
     if (sectionId === activeSection) return;
     if (await exitGuard.canLeave()) setActiveSection(sectionId);
   };
+  // «Foydalanuvchilar» → open one order's card in «Buyurtmalar»
+  const [focusOrderId, setFocusOrderId] = useState(null);
+  const openOrder = async (orderId) => {
+    if (await exitGuard.canLeave()) {
+      setFocusOrderId(orderId);
+      setActiveSection('orders');
+    }
+  };
   const handleLogout = async () => {
     if (await exitGuard.canLeave()) onLogout?.();
   };
@@ -342,10 +350,10 @@ const DesktopAdminPanel = ({ onLogout }) => {
           <ErrorBoundary key={activeSection} fallbackMessage={`Ushbu bo'limda xatolik yuz berdi.`}>
             {/* Modular components */}
             {activeSection === 'dashboard' && <DashboardSection onNavigate={navigateToSection} />}
-            {activeSection === 'orders' && <OrdersSection onImageClick={setSelectedImage} />}
+            {activeSection === 'orders' && <OrdersSection onImageClick={setSelectedImage} focusOrderId={focusOrderId} onFocusOrderHandled={() => setFocusOrderId(null)} />}
             {activeSection === 'stock-requests' && <StockRequestsSection />}
             {activeSection === 'reviews' && <ReviewsSection />}
-            {activeSection === 'users' && <UsersSection />}
+            {activeSection === 'users' && <UsersSection onOpenOrder={openOrder} />}
             {activeSection === 'walk-in-customers' && <WalkInCustomersSection />}
             {activeSection === 'analytics' && <AnalyticsSection />}
             {activeSection === 'bonus-settings' && <BonusSettingsSection />}

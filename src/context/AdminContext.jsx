@@ -533,6 +533,9 @@ export const AdminProvider = ({ children }) => {
     return savedRole;
   };
 
+  // Customer card: bonus history, debts and their order numbers (admins only)
+  const getUserBonusAccount = (userId) => usersAPI.getBonusAccount(userId);
+
   // Category management
   // Membership is by name (products.category / category_name). Renames run as
   // one database transaction (admin_save_category RPC) that also moves the
@@ -797,6 +800,7 @@ export const AdminProvider = ({ children }) => {
     users,
     updateUserBonusPoints,
     updateUserRole,
+    getUserBonusAccount,
     loading,
     adminLoading,
     error,

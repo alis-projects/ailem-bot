@@ -137,6 +137,7 @@ export function bonusSummary(order, records) {
 }
 
 // ---------------------------------------------------------------- history
+export const statusLabelUz = (s) => STATUS_UZ[s] || s;
 const STATUS_UZ = {
   pending: 'Kutilmoqda', approved: 'Tasdiqlangan', shipped: "Jo'natilgan", delivered: 'Yetkazilgan',
   completed: 'Bajarilgan', rejected: 'Rad etilgan', refunded: 'Qaytarilgan', return_pending: 'Qaytarish kutilmoqda', failed: 'Muvaffaqiyatsiz'

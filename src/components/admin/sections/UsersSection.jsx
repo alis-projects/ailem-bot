@@ -6,8 +6,9 @@ import { exportUsers } from '../../../utils/csvExport';
 import { useToast } from '../../../context/ToastContext';
 import { logAuditAction, AUDIT_ACTIONS } from '../../../services/auditLog';
 import { userMatchesSearch, orderPhonesByUser } from '../../../utils/userSearch';
+import UserBonusCard from './UserBonusCard';
 
-const UsersSection = () => {
+const UsersSection = ({ onOpenOrder }) => {
   const { users, orders, updateUserBonusPoints, updateUserRole } = useContext(AdminContext);
   const toast = useToast();
   const [expandedUser, setExpandedUser] = useState(null);
@@ -364,6 +365,9 @@ const UsersSection = () => {
                         <p className="a-faint" style={{ fontSize: 11, textTransform: 'uppercase', fontWeight: 500, marginBottom: 4 }}>Oxirgi yangilanish</p>
                         <p style={{ fontSize: 13, color: 'var(--text)', margin: 0 }}>{formatDate(user.updatedAt)}</p>
                       </div>
+                    </div>
+                    <div className="pt-3" style={{ borderTop: '1px solid var(--border)' }}>
+                      <UserBonusCard user={user} onOpenOrder={onOpenOrder} />
                     </div>
                   </div>
                 )}

@@ -760,6 +760,38 @@ export const usersAPI = {
     return this._mapUserFromDB(data);
   },
 
+  // Admin: one customer's bonus account for the card in «Foydalanuvchilar» —
+  // the whole bonus history, the debts and the numbers of the orders they
+  // refer to. bonus_history / bonus_debts are readable by admins only (RLS);
+  // for anyone else this returns empty lists.
+  async getBonusAccount(userId, { limit = 1000 } = {}) {
+    const [hRes, dRes] = await Promise.all([
+      supabase.from('bonus_history')
+        .select('id, kind, amount, balance_after, debt_id, debt_remaining_after, order_id, source, reason, actor, created_at')
+        .eq('user_id', userId)
+        .order('id', { ascending: true })
+        .limit(limit + 1),
+      supabase.from('bonus_debts')
+        .select('id, order_id, role, amount, remaining, created_at')
+        .eq('user_id', userId)
+        .order('created_at', { ascending: true })
+    ]);
+    if (hRes.error) throw hRes.error;
+    if (dRes.error) throw dRes.error;
+    const complete = (hRes.data || []).length <= limit;
+    const history = (hRes.data || []).slice(0, limit);
+    const debts = dRes.data || [];
+    const ids = [...new Set([...history.map(h => h.order_id), ...debts.map(d => d.order_id)].filter(Boolean))];
+    let orderNumbers = {};
+    if (ids.length) {
+      const uuids = ids.filter(id => /^[0-9a-f-]{36}$/i.test(id));
+      const res = uuids.length ? await supabase.from('orders').select('id, order_number').in('id', uuids) : { data: [] };
+      if (res.error) throw res.error;
+      orderNumbers = Object.fromEntries((res.data || []).map(o => [o.id, o.order_number]));
+    }
+    return { history, debts, orderNumbers, complete };
+  },
+
   // Admin: change a customer's bonus balance by `delta` (server checks admin
   // rights, never below 0, one transaction). Returns { result, old, new }.
   async adjustBonus(userId, delta, reason) {
