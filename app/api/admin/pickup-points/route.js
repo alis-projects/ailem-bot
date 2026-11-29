@@ -1,14 +1,16 @@
 import { NextResponse } from 'next/server';
 import { createServerSupabaseClient } from '../../../../src/lib/supabase-server';
+import { checkAdmin } from '../../../../src/lib/adminAuth';
 
-function authenticateAdmin(request) {
-  const adminPassword = request.headers.get('x-admin-password');
-  const envPassword = process.env.ADMIN_PASSWORD;
+export const dynamic = 'force-dynamic';
 
-  if (!envPassword) throw new Error('ADMIN_PASSWORD not configured');
-  if (adminPassword !== envPassword) {
-    const error = new Error('Unauthorized');
-    error.statusCode = 401;
+// Admin only: the caller's Supabase session must belong to an admin_users row
+// (replaces the shared x-admin-password, whose value was in the public bundle)
+async function authenticateAdmin(request) {
+  const admin = await checkAdmin(request, createServerSupabaseClient({ noStore: true }));
+  if (admin.status) {
+    const error = new Error(admin.status === 403 ? 'Forbidden' : admin.status === 401 ? 'Unauthorized' : 'Admin check failed');
+    error.statusCode = admin.status;
     throw error;
   }
 }
@@ -30,8 +32,8 @@ function mapFromDB(data) {
 
 export async function GET(request) {
   try {
-    authenticateAdmin(request);
-    const supabaseAdmin = createServerSupabaseClient();
+    await authenticateAdmin(request);
+    const supabaseAdmin = createServerSupabaseClient({ noStore: true });
     const { searchParams } = new URL(request.url);
     const id = searchParams.get('id');
 
@@ -51,8 +53,8 @@ export async function GET(request) {
 
 export async function POST(request) {
   try {
-    authenticateAdmin(request);
-    const supabaseAdmin = createServerSupabaseClient();
+    await authenticateAdmin(request);
+    const supabaseAdmin = createServerSupabaseClient({ noStore: true });
     const body = await request.json();
 
     const { data: maxData } = await supabaseAdmin
@@ -85,8 +87,8 @@ export async function POST(request) {
 
 export async function PUT(request) {
   try {
-    authenticateAdmin(request);
-    const supabaseAdmin = createServerSupabaseClient();
+    await authenticateAdmin(request);
+    const supabaseAdmin = createServerSupabaseClient({ noStore: true });
     const { searchParams } = new URL(request.url);
     const id = searchParams.get('id');
     const body = await request.json();
@@ -110,8 +112,8 @@ export async function PUT(request) {
 
 export async function DELETE(request) {
   try {
-    authenticateAdmin(request);
-    const supabaseAdmin = createServerSupabaseClient();
+    await authenticateAdmin(request);
+    const supabaseAdmin = createServerSupabaseClient({ noStore: true });
     const { searchParams } = new URL(request.url);
     const id = searchParams.get('id');
 

@@ -1,18 +1,19 @@
-// Admin API client - calls backend API with service role key
-const API_BASE_URL = process.env.NODE_ENV === 'production'
-  ? '' // Same domain in production (Vercel)
-  : 'http://localhost:3000'; // Local development
-
-const ADMIN_PASSWORD = process.env.NEXT_PUBLIC_ADMIN_PASSWORD || 'your-secure-admin-password-123';
+// Admin API client — the /api/admin/* routes write with the service role
+// after checking that the caller's Supabase session is an admin's.
+import { supabase } from '../lib/supabase';
 
 async function apiCall(endpoint, options = {}) {
-  const url = `${API_BASE_URL}/api${endpoint}`;
+  const url = `/api${endpoint}`;
+  const { data } = await supabase.auth.getSession();
+  const accessToken = data?.session?.access_token;
+  if (!accessToken) throw new Error('Admin session required');
 
   const response = await fetch(url, {
     ...options,
+    cache: 'no-store',
     headers: {
       'Content-Type': 'application/json',
-      'x-admin-password': ADMIN_PASSWORD,
+      Authorization: `Bearer ${accessToken}`,
       ...options.headers
     }
   });

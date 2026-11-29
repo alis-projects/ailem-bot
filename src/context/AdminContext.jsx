@@ -42,6 +42,12 @@ export const AdminProvider = ({ children }) => {
 
       setProducts(productsData || []);
       setReviews(reviewsData || []);
+      // the signed-in customer's own reviews (incl. pending) — background
+      // (never allowed to break the catalog load, even a synchronous error)
+      Promise.resolve()
+        .then(() => reviewsAPI.getMine())
+        .then(own => mergeOwnReviews(own))
+        .catch(() => {});
 
       // Shared display order comes from the database (categories.sort_order).
       // The old per-browser 'categoryOrder' preference is no longer used.
@@ -445,29 +451,27 @@ export const AdminProvider = ({ children }) => {
   };
 
   // Review management
+  // Customer review: through the server (author from the session, purchase
+  // checked, waits for moderation). The catalog only carries approved reviews,
+  // so the customer's own ones are merged in from /api/me/reviews.
+  const mergeOwnReviews = (own) => {
+    if (!own?.length) return;
+    setReviews(prev => {
+      const seen = new Set(prev.map(r => r.id));
+      return [...own.filter(r => !seen.has(r.id)), ...prev];
+    });
+  };
+
   const addReview = async (productId, review) => {
-    try {
-      const reviewData = {
-        product_id: productId,
-        user_id: review.userId || null,
-        user_name: review.userName,
-        rating: review.rating,
-        comment: review.comment,
-        images: review.images || [],
-        approved: false
-      };
-
-      const newReview = await reviewsAPI.create(reviewData);
-
-      // Reload reviews to get full data with product name
-      const allReviews = await reviewsAPI.getAll();
-      setReviews(allReviews);
-
-      return newReview;
-    } catch (err) {
-      console.error('Failed to add review:', err);
-      throw err;
-    }
+    const created = await reviewsAPI.submit({
+      productId,
+      orderId: review.orderId || null,
+      rating: review.rating,
+      comment: review.comment,
+      images: review.images || []
+    });
+    mergeOwnReviews([created]);
+    return created;
   };
 
   const approveReview = async (reviewId) => {
