@@ -522,6 +522,17 @@ export const AdminProvider = ({ children }) => {
     return result;
   };
 
+  // Change a user's role on the server and, only when it succeeded, update
+  // that row in the list (so the row, the role filter and the counters are
+  // current without a reload). Throws when the server refuses — the list then
+  // keeps the previous role.
+  const updateUserRole = async (userId, role) => {
+    const saved = await usersAPI.updateRole(userId, role);
+    const savedRole = saved?.role || role;
+    setUsers(prev => prev.map(u => (u.id === userId ? { ...u, role: savedRole } : u)));
+    return savedRole;
+  };
+
   // Category management
   // Membership is by name (products.category / category_name). Renames run as
   // one database transaction (admin_save_category RPC) that also moves the
@@ -785,6 +796,7 @@ export const AdminProvider = ({ children }) => {
     deleteReview,
     users,
     updateUserBonusPoints,
+    updateUserRole,
     loading,
     adminLoading,
     error,

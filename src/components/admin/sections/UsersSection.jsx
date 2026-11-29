@@ -1,14 +1,14 @@
-import { useState, useContext } from 'react';
+import { useState, useContext, useMemo } from 'react';
 import { Users as UsersIcon, TrendingUp, ShoppingBag, ChevronRight, Download, UserCog, Store, Plus, Minus } from 'lucide-react';
 import { AdminContext } from '../../../context/AdminContext';
 import { formatDate } from '../../../utils/helpers';
 import { exportUsers } from '../../../utils/csvExport';
-import { usersAPI } from '../../../services/api';
 import { useToast } from '../../../context/ToastContext';
 import { logAuditAction, AUDIT_ACTIONS } from '../../../services/auditLog';
+import { userMatchesSearch, orderPhonesByUser } from '../../../utils/userSearch';
 
 const UsersSection = () => {
-  const { users, refreshUsers, updateUserBonusPoints } = useContext(AdminContext);
+  const { users, orders, updateUserBonusPoints, updateUserRole } = useContext(AdminContext);
   const toast = useToast();
   const [expandedUser, setExpandedUser] = useState(null);
   const [searchQuery, setSearchQuery] = useState('');
@@ -19,19 +19,22 @@ const UsersSection = () => {
   const [bonusReason, setBonusReason] = useState('');
   const [updatingBonus, setUpdatingBonus] = useState(false);
 
-  const filteredUsers = users.filter(user => {
-    const matchesSearch =
-      user.name?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      user.username?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      user.phone?.includes(searchQuery) ||
-      user.email?.toLowerCase().includes(searchQuery.toLowerCase());
+  // phones from each customer's orders (most profiles have no phone)
+  const orderPhones = useMemo(() => orderPhonesByUser(orders), [orders]);
+  const roleOf = (u) => u.role || 'customer';
 
-    const matchesRole = roleFilter === 'all' || user.role === roleFilter;
+  const searchedUsers = users.filter(user =>
+    userMatchesSearch(user, searchQuery, [...(orderPhones.get(String(user.id)) || [])])
+  );
+  const filteredUsers = searchedUsers.filter(user => roleFilter === 'all' || roleOf(user) === roleFilter);
 
-    return matchesSearch && matchesRole;
-  });
-
-  const cashierCount = users.filter(u => u.role === 'cashier').length;
+  // counters follow the current list (and so a role change) without a reload
+  const cashierCount = users.filter(u => roleOf(u) === 'cashier').length;
+  const roleCounts = {
+    all: searchedUsers.length,
+    customer: searchedUsers.filter(u => roleOf(u) === 'customer').length,
+    cashier: searchedUsers.filter(u => roleOf(u) === 'cashier').length
+  };
 
   const handleRoleChange = async (userId, newRole) => {
     const user = users.find(u => u.id === userId);
@@ -41,8 +44,11 @@ const UsersSection = () => {
     if (oldRole === newRole) return;
 
     setUpdatingRole(userId);
+    let saved = false;
     try {
-      await usersAPI.updateRole(userId, newRole);
+      // the row changes only after the server confirmed the new role
+      await updateUserRole(userId, newRole);
+      saved = true;
 
       // Log the action
       await logAuditAction({
@@ -55,14 +61,15 @@ const UsersSection = () => {
       });
 
       toast.success(`${user.name} endi ${newRole === 'cashier' ? 'kassir' : 'mijoz'}`);
-
-      // Refresh users list
-      if (refreshUsers) {
-        await refreshUsers();
-      }
     } catch (error) {
       console.error('Failed to update role:', error);
-      toast.error(`Rolni yangilashda xatolik: ${error.message}`);
+      if (!saved) {
+        // refused by the server: the previous role stays
+        const denied = error?.code === '42501' || error?.code === 'PGRST116';
+        toast.error(denied
+          ? `Rol o'zgartirilmadi: ruxsat yo'q. ${user.name} — ${oldRole === 'cashier' ? 'kassir' : 'mijoz'} bo'lib qoldi`
+          : `Rol o'zgartirilmadi (${error?.message || 'server xatosi'}). ${user.name} — ${oldRole === 'cashier' ? 'kassir' : 'mijoz'} bo'lib qoldi`);
+      }
     } finally {
       setUpdatingRole(null);
     }
@@ -143,7 +150,8 @@ const UsersSection = () => {
       <div className="flex flex-col sm:flex-row gap-4 mb-6">
         <input
           type="text"
-          placeholder="Ism, foydalanuvchi nomi, telefon yoki email bo'yicha qidirish..."
+          placeholder="Ism, telefon, Telegram ID yoki taklif kodi bo'yicha qidirish..."
+          aria-label="Foydalanuvchilarni qidirish"
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
           className="a-input flex-1"
@@ -153,9 +161,9 @@ const UsersSection = () => {
           onChange={(e) => setRoleFilter(e.target.value)}
           className="a-input"
         >
-          <option value="all">Barcha rollar</option>
-          <option value="customer">Mijozlar</option>
-          <option value="cashier">Kassirlar</option>
+          <option value="all">Barcha rollar ({roleCounts.all})</option>
+          <option value="customer">Mijozlar ({roleCounts.customer})</option>
+          <option value="cashier">Kassirlar ({roleCounts.cashier})</option>
         </select>
       </div>
 
