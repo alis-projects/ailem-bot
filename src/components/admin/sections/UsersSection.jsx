@@ -4,7 +4,6 @@ import { AdminContext } from '../../../context/AdminContext';
 import { formatDate } from '../../../utils/helpers';
 import { exportUsers } from '../../../utils/csvExport';
 import { useToast } from '../../../context/ToastContext';
-import { logAuditAction, AUDIT_ACTIONS } from '../../../services/auditLog';
 import { userMatchesSearch, orderPhonesByUser } from '../../../utils/userSearch';
 import UserBonusCard from './UserBonusCard';
 
@@ -45,32 +44,21 @@ const UsersSection = ({ onOpenOrder }) => {
     if (oldRole === newRole) return;
 
     setUpdatingRole(userId);
-    let saved = false;
     try {
-      // the row changes only after the server confirmed the new role
+      // the server changes the role and writes «Audit tarixi» together;
+      // the row changes only after it confirmed
       await updateUserRole(userId, newRole);
-      saved = true;
-
-      // Log the action
-      await logAuditAction({
-        action: AUDIT_ACTIONS.USER_UPDATE,
-        entityType: 'user',
-        entityId: userId,
-        oldData: { role: oldRole },
-        newData: { role: newRole },
-        metadata: { userName: user.name }
-      });
-
       toast.success(`${user.name} endi ${newRole === 'cashier' ? 'kassir' : 'mijoz'}`);
     } catch (error) {
       console.error('Failed to update role:', error);
-      if (!saved) {
-        // refused by the server: the previous role stays
-        const denied = error?.code === '42501' || error?.code === 'PGRST116';
-        toast.error(denied
-          ? `Rol o'zgartirilmadi: ruxsat yo'q. ${user.name} — ${oldRole === 'cashier' ? 'kassir' : 'mijoz'} bo'lib qoldi`
-          : `Rol o'zgartirilmadi (${error?.message || 'server xatosi'}). ${user.name} — ${oldRole === 'cashier' ? 'kassir' : 'mijoz'} bo'lib qoldi`);
-      }
+      const kept = `${user.name} — ${oldRole === 'cashier' ? 'kassir' : 'mijoz'} bo'lib qoldi`;
+      const why = {
+        forbidden: "ruxsat yo'q",
+        invalid_role: "noto'g'ri rol",
+        not_found: 'foydalanuvchi topilmadi',
+        server_error: 'server xatosi — rol ham, jurnal yozuvi ham saqlanmadi'
+      }[error?.code] || 'server xatosi';
+      toast.error(`Rol o'zgartirilmadi: ${why}. ${kept}`);
     } finally {
       setUpdatingRole(null);
     }
