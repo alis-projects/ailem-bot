@@ -1,12 +1,24 @@
 // Server-only helpers for review photos («Sharhlar» audit 2026-11-29, item 1).
 //
-// The format is decided by the file's bytes, never by its name or the
-// browser's content type. Only JPEG, PNG and WebP are accepted. Metadata that
-// may carry the phone's location or other details (EXIF / XMP / text chunks)
-// is removed before the file is stored.
+// The format is first decided by the file's bytes, never by its name or the
+// browser's content type: only JPEG, PNG and WebP. Then the file is decoded
+// with sharp under a pixel limit (decompression bombs are refused) and
+// encoded again — only the pixels are kept: no EXIF / XMP / ICC / text, no
+// hidden extra data, one frame. Big photos are scaled down.
+//
+// sharp is loaded only when a photo is processed, so the routes that do not
+// handle files (POST /api/reviews, GET /api/review-photos/<id>) never depend
+// on the native image library.
+let sharpModule = null;
+const loadSharp = async () => (sharpModule ??= (await import('sharp')).default);
 
 export const REVIEW_PHOTO_BUCKET = 'review-photos';
 export const REVIEW_PHOTO_MAX_BYTES = 5 * 1024 * 1024;
+// whole multipart request (file + small fields); checked before parsing
+export const REVIEW_PHOTO_MAX_BODY = REVIEW_PHOTO_MAX_BYTES + 64 * 1024;
+// decoded size limit (width × height) and the longest side after re-encoding
+export const REVIEW_PHOTO_MAX_PIXELS = 40_000_000;
+export const REVIEW_PHOTO_MAX_SIDE = 2048;
 export const REVIEW_PHOTOS_PER_REVIEW = 5;
 // photos uploaded for one product and not attached to a review yet
 export const REVIEW_PHOTOS_PENDING_MAX = 10;
@@ -45,79 +57,67 @@ export function sniffImage(b) {
   return null;
 }
 
-const concat = (parts) => {
-  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
-  let o = 0;
-  for (const p of parts) { out.set(p, o); o += p.length; }
-  return out;
+const ENCODERS = {
+  'image/jpeg': (img) => img.jpeg({ quality: 85 }),
+  'image/png': (img) => img.png({ compressionLevel: 9 }),
+  'image/webp': (img) => img.webp({ quality: 85 })
 };
+const SHARP_FORMAT = { jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp' };
 
-// JPEG: drop APP1..APP15 (EXIF, XMP, …) and COM segments before the image
-// data; keep APP0 (JFIF) and everything from SOS on.
-function stripJpeg(b) {
-  const parts = [b.subarray(0, 2)];
-  let p = 2;
-  while (p + 4 <= b.length) {
-    if (b[p] !== 0xff) return null;
-    const marker = b[p + 1];
-    if (marker === 0xda) { parts.push(b.subarray(p)); return concat(parts); } // SOS: rest is image data
-    if (marker === 0xd9) { parts.push(b.subarray(p)); return concat(parts); }
-    const len = (b[p + 2] << 8) | b[p + 3];
-    if (len < 2 || p + 2 + len > b.length) return null;
-    const drop = (marker >= 0xe1 && marker <= 0xef) || marker === 0xfe;
-    if (!drop) parts.push(b.subarray(p, p + 2 + len));
-    p += 2 + len;
+// Decode and encode again in the same format.
+//   → { ok: true, bytes, mime, ext, width, height }
+//   | { ok: false, error: 'unsupported_type' | 'too_many_pixels' }
+export async function reencodeImage(bytes, kind) {
+  const sharp = await loadSharp();
+  let meta;
+  try {
+    meta = await sharp(bytes, { limitInputPixels: REVIEW_PHOTO_MAX_PIXELS, failOn: 'error' }).metadata();
+  } catch (err) {
+    return { ok: false, error: /pixel limit/i.test(String(err?.message)) ? 'too_many_pixels' : 'unsupported_type' };
   }
-  return null;
+  if (SHARP_FORMAT[meta.format] !== kind.mime) return { ok: false, error: 'unsupported_type' };
+  if (!meta.width || !meta.height) return { ok: false, error: 'unsupported_type' };
+  if (meta.width * meta.height > REVIEW_PHOTO_MAX_PIXELS) return { ok: false, error: 'too_many_pixels' };
+  try {
+    // 1. decode to raw pixels (camera orientation applied, scaled down)
+    const pixels = await sharp(bytes, { limitInputPixels: REVIEW_PHOTO_MAX_PIXELS, failOn: 'error', animated: false })
+      .rotate()
+      .resize({ width: REVIEW_PHOTO_MAX_SIDE, height: REVIEW_PHOTO_MAX_SIDE, fit: 'inside', withoutEnlargement: true })
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+    // 2. a new file from those pixels only — nothing of the original file
+    //    (EXIF, XMP, ICC, PNG text chunks, trailing data) can come along
+    const fresh = sharp(pixels.data, { raw: { width: pixels.info.width, height: pixels.info.height, channels: pixels.info.channels } });
+    const { data, info } = await ENCODERS[kind.mime](fresh).toBuffer({ resolveWithObject: true });
+    if (!data?.length || data.length > REVIEW_PHOTO_MAX_BYTES) return { ok: false, error: 'unsupported_type' };
+    return { ok: true, bytes: new Uint8Array(data), mime: kind.mime, ext: kind.ext, width: info.width, height: info.height };
+  } catch (err) {
+    return { ok: false, error: /pixel limit/i.test(String(err?.message)) ? 'too_many_pixels' : 'unsupported_type' };
+  }
 }
 
-// PNG: drop eXIf and text chunks (tEXt, zTXt, iTXt)
-function stripPng(b) {
-  const parts = [b.subarray(0, 8)];
-  let p = 8;
-  let sawEnd = false;
-  while (p + 12 <= b.length) {
-    const len = ((b[p] << 24) | (b[p + 1] << 16) | (b[p + 2] << 8) | b[p + 3]) >>> 0;
-    const type = ascii(b, p + 4, 4);
-    const end = p + 12 + len;
-    if (end > b.length) return null;
-    if (!['eXIf', 'tEXt', 'zTXt', 'iTXt'].includes(type)) parts.push(b.subarray(p, end));
-    p = end;
-    if (type === 'IEND') { sawEnd = true; break; }
-  }
-  return sawEnd ? concat(parts) : null;
-}
-
-// WebP: drop EXIF and XMP chunks, clear their flags in VP8X, fix the RIFF size
-function stripWebp(b) {
-  const parts = [];
-  let p = 12;
-  while (p + 8 <= b.length) {
-    const type = ascii(b, p, 4);
-    const len = (b[p + 4] | (b[p + 5] << 8) | (b[p + 6] << 16) | (b[p + 7] << 24)) >>> 0;
-    const end = p + 8 + len + (len & 1);
-    if (p + 8 + len > b.length) return null;
-    if (type !== 'EXIF' && type !== 'XMP ') {
-      const chunk = b.slice(p, Math.min(end, b.length));
-      if (type === 'VP8X' && chunk.length > 8) chunk[8] &= ~(0x08 | 0x04);
-      parts.push(chunk);
+// Read the request body with a hard cap — nothing beyond `max` bytes is
+// buffered, whatever Content-Length says (or when it is missing).
+//   → Uint8Array | null (too large)
+export async function readBodyLimited(request, max) {
+  if (!request.body) return new Uint8Array();
+  const reader = request.body.getReader();
+  const chunks = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.length;
+    if (total > max) {
+      await reader.cancel().catch(() => {});
+      return null;
     }
-    p = end;
+    chunks.push(value);
   }
-  const body = concat(parts);
-  const header = new Uint8Array(12);
-  header.set(b.subarray(0, 12));
-  const size = body.length + 4;
-  header[4] = size & 0xff; header[5] = (size >> 8) & 0xff; header[6] = (size >> 16) & 0xff; header[7] = (size >>> 24) & 0xff;
-  return concat([header, body]);
-}
-
-// → cleaned bytes, or null when the file is not a well-formed image of that type
-export function stripMetadata(bytes, mime) {
-  if (mime === 'image/jpeg') return stripJpeg(bytes);
-  if (mime === 'image/png') return stripPng(bytes);
-  if (mime === 'image/webp') return stripWebp(bytes);
-  return null;
+  const out = new Uint8Array(total);
+  let o = 0;
+  for (const c of chunks) { out.set(c, o); o += c.length; }
+  return out;
 }
 
 export const reviewPhotoUrl = (id) => `/api/review-photos/${id}`;

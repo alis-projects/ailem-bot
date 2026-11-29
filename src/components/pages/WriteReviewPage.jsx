@@ -32,7 +32,8 @@ const WriteReviewPage = ({ onNavigate, pageData }) => {
     already_reviewed: 'Bu mahsulotga sharh yozgansiz',
     too_large: 'Rasm 5 MB dan katta bo\'lmasligi kerak',
     unsupported_type: 'Faqat JPEG, PNG yoki WebP rasm yuklash mumkin',
-    too_many_photos: 'Juda ko\'p rasm yuklandi. Keyinroq urinib ko\'ring'
+    too_many_photos: 'Juda ko\'p rasm yuklandi. Keyinroq urinib ko\'ring',
+    too_many_pixels: 'Rasm o\'lchami juda katta (40 megapikseldan oshmasin)'
   };
 
   const handleImageUpload = async (e) => {

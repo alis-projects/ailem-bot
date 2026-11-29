@@ -134,6 +134,29 @@ describe.skipIf(!enabled)('local stack: review photos through the server', () =>
     expect((await upload('a', big)).status).toBe(413);
   });
 
+  test('decoded with a pixel limit and stored as a fresh image', { timeout: 60_000 }, async () => {
+    const sharp = (await import('sharp')).default;
+    const bomb = await sharp({ create: { width: 8000, height: 6000, channels: 3, background: '#ffffff' } }).png({ compressionLevel: 9 }).toBuffer();
+    const t0 = Date.now();
+    const r = await upload('a', bomb);
+    console.log(`pixel bomb ${bomb.length} bytes → ${r.status} in ${Date.now() - t0} ms`);
+    expect(r).toMatchObject({ status: 422, body: { error: 'too_many_pixels' } });
+    const jpg = await sharp({ create: { width: 3000, height: 1500, channels: 3, background: '#ed2224' } }).jpeg().withMetadata({ exif: { IFD0: { Copyright: 'GPS-SECRET' } } }).toBuffer();
+    const poly = Buffer.concat([jpg, Buffer.from('<html><script>alert(1)</script></html>')]);
+    const t1 = Date.now();
+    const ok = await upload('a', poly, { type: 'image/jpeg', name: 'rasm.jpg' });
+    console.log(`3000×1500 JPEG ${poly.length} bytes → ${ok.status} in ${Date.now() - t1} ms`);
+    expect(ok.status).toBe(200);
+    const { data: row } = await service.from('review_photos').select('object_path, mime_type').eq('id', ok.body.photo.id).single();
+    const { data: blob } = await service.storage.from('review-photos').download(row.object_path);
+    const stored = Buffer.from(await blob.arrayBuffer());
+    expect(stored.includes(Buffer.from('<script>'))).toBe(false);
+    expect(stored.includes(Buffer.from('GPS-SECRET'))).toBe(false);
+    const meta = await sharp(stored).metadata();
+    expect(meta).toMatchObject({ format: 'jpeg', width: 2048, height: 1024 });
+    expect(meta.exif).toBeUndefined();
+  });
+
   test('before approval the photo is visible only to its author and admins', async () => {
     expect((await photo(photoA.url)).status).toBe(404);
     expect((await photo(photoA.url, { cookie: cookies.b })).status).toBe(404);
@@ -184,4 +207,21 @@ describe.skipIf(!enabled)('local stack: review photos through the server', () =>
     expect(adminErr).toBe(null);
     await service.storage.from('product-images').remove([name]);
   });
+  // last: the server stops reading this body and closes the connection,
+  // so no other request of this file may reuse it afterwards
+  test('size is limited before parsing, also without Content-Length (chunked body)', async () => {
+    let sent = 0;
+    const body = new ReadableStream({
+      pull(c) { if (sent >= 8 * 1024 * 1024) return c.close(); sent += 256 * 1024; c.enqueue(new Uint8Array(256 * 1024)); }
+    });
+    const res = await fetch(`${env.app}/api/review-photos`, {
+      method: 'POST', duplex: 'half', body,
+      headers: { 'content-type': 'multipart/form-data; boundary=x', 'x-forwarded-for': ip(), cookie: cookies.a }
+    });
+    expect(res.status).toBe(413);
+    // a stranger's body is not read at all
+    const guest = await fetch(`${env.app}/api/review-photos`, { method: 'POST', headers: { 'content-type': 'multipart/form-data; boundary=x', 'x-forwarded-for': ip() }, body: 'x' });
+    expect(guest.status).toBe(401);
+  });
+
 });
