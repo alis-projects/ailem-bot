@@ -31,10 +31,11 @@ export function customersWithOrders(users, byUser) {
 // stored), so there is no confirmed number to show.
 export const ACTIVE_TODAY_UNKNOWN = "ma'lumot yo'q";
 
-// Spreadsheet formula injection: a value that starts — also after leading
-// spaces / invisible characters — with = - @ (or + not followed by a
-// digit), tab or CR is prefixed with ' so it is never run as a formula.
-// Used only as a fallback for values too long for a text cell (textCell).
+// Spreadsheet formula injection in the CSV (import) file: a value that
+// starts — also after leading spaces / invisible characters — with = - @
+// (or + not followed by a digit), tab or CR is prefixed with ' so a
+// spreadsheet that opens the CSV never runs it. Phones (+998…) stay as typed.
+// The .xlsx export does not need this: its text cells are never evaluated.
 const LEADING_BLANKS = /^[\s\u00a0\u200b-\u200d\u2060\ufeff]*/;
 export function safeCell(value) {
   if (value === null || value === undefined) return '';
@@ -44,83 +45,79 @@ export function safeCell(value) {
   return dangerous ? `'${s}` : s;
 }
 
-// Client-filled text (names, usernames, phones, codes) goes into the CSV as an
-// Excel text cell ="..." : the sheet shows exactly the original string —
-// spaces, a leading +, leading zeros — as text, and nothing in it is ever
-// evaluated (=1+1, +cmd, @x stay literal text). Only line breaks become a
-// space (one CSV row per customer). A formula string literal holds at most 255
-// characters, so longer values are joined from parts with &.
-const TEXT_PART = 255;
-const FORMULA_MAX = 8000;
-export function textCell(value) {
-  if (value === null || value === undefined) return '';
-  const s = String(value).replace(/\r\n|\r|\n/g, ' ');
-  if (s === '') return '';
-  const parts = [];
-  let cur = '';
-  for (const ch of s) { // by code point: never split an emoji / surrogate pair
-    if (cur.length + ch.length > TEXT_PART) { parts.push(cur); cur = ''; }
-    cur += ch;
-  }
-  parts.push(cur);
-  const formula = '=' + parts.map(p => `"${p.replace(/"/g, '""')}"`).join('&');
-  return { text: s, formula: formula.length <= FORMULA_MAX ? formula : null };
+const dateParts = new Intl.DateTimeFormat('en-CA', { timeZone: SHOP_TIME_ZONE, year: 'numeric', month: '2-digit', day: '2-digit' });
+// calendar date in Tashkent → { y, m, d } (null if not a date)
+export function tashkentDay(v) {
+  if (v === null || v === undefined || v === '') return null;
+  const d = new Date(v);
+  if (Number.isNaN(d.getTime())) return null;
+  const p = Object.fromEntries(dateParts.formatToParts(d).map(x => [x.type, x.value]));
+  return { y: Number(p.year), m: Number(p.month), d: Number(p.day) };
 }
+const isoDay = (x) => (x ? `${x.y}-${String(x.m).padStart(2, '0')}-${String(x.d).padStart(2, '0')}` : '');
 
-// one CSV field (delimiter ;) — values are kept as they are, no trimming
-function csvField(v) {
-  if (v && typeof v === 'object' && 'text' in v) {
-    const f = v.formula ?? safeCell(v.text); // too long for a formula: ' prefix
-    return `"${f.replace(/"/g, '""')}"`;
-  }
-  if (v === null || v === undefined || v === '') return '""';
-  if (typeof v === 'number') return String(v);
-  return `"${String(v).replace(/\r\n|\r|\n/g, ' ').replace(/"/g, '""')}"`;
-}
-
-export function usersToCSV(rows) {
-  const header = USER_CSV_COLUMNS.map(c => csvField(c.label)).join(';');
-  const body = (rows || []).map(r => USER_CSV_COLUMNS.map(c => csvField(r[c.key])).join(';'));
-  return [header, ...body].join('\r\n');
-}
-
-const dateFmt = new Intl.DateTimeFormat('ru-RU', { timeZone: SHOP_TIME_ZONE, day: '2-digit', month: '2-digit', year: 'numeric' });
-const tashkentDate = (v) => { const d = new Date(v); return Number.isNaN(d.getTime()) ? '' : dateFmt.format(d); };
-
-// header → value, in this order
-export const USER_CSV_COLUMNS = [
-  { key: 'id', label: 'ID' },
-  { key: 'name', label: 'Ism' },
-  { key: 'username', label: 'Foydalanuvchi nomi' },
-  { key: 'telegramId', label: 'Telegram ID' },
-  { key: 'phone', label: 'Telefon (profil)' },
-  { key: 'orderPhones', label: 'Telefon (buyurtmalardan)' },
-  { key: 'role', label: 'Rol' },
-  { key: 'bonusPoints', label: 'Bonus ballari' },
-  { key: 'referralCode', label: 'Taklif kodi' },
-  { key: 'referredBy', label: 'Kim taklif qilgan' },
-  { key: 'referrals', label: 'Takliflar soni' },
-  { key: 'ordersCount', label: 'Buyurtmalar soni' },
-  { key: 'createdAt', label: "Qo'shilgan sana (Toshkent)" }
+// header → value, in this order. text: kept exactly as stored (names, phones,
+// IDs, codes); number: real numbers; date: calendar date in Tashkent.
+export const USER_EXPORT_COLUMNS = [
+  { key: 'id', label: 'ID', type: 'text', width: 38 },
+  { key: 'name', label: 'Ism', type: 'text', width: 28 },
+  { key: 'username', label: 'Foydalanuvchi nomi', type: 'text', width: 20 },
+  { key: 'telegramId', label: 'Telegram ID', type: 'text', width: 16 },
+  { key: 'phone', label: 'Telefon (profil)', type: 'text', width: 20 },
+  { key: 'orderPhones', label: 'Telefon (buyurtmalardan)', type: 'text', width: 30 },
+  { key: 'role', label: 'Rol', type: 'text', width: 10 },
+  { key: 'bonusPoints', label: 'Bonus ballari', type: 'number', width: 14 },
+  { key: 'referralCode', label: 'Taklif kodi', type: 'text', width: 14 },
+  { key: 'referredBy', label: 'Kim taklif qilgan', type: 'text', width: 16 },
+  { key: 'referrals', label: 'Takliflar soni', type: 'number', width: 14 },
+  { key: 'ordersCount', label: 'Buyurtmalar soni', type: 'number', width: 16 },
+  { key: 'createdAt', label: "Qo'shilgan sana (Toshkent)", type: 'date', width: 16 }
 ];
 
-export function userCsvRows(users, byUser) {
+const text = (v) => (v === null || v === undefined ? '' : String(v));
+const num = (v) => { const n = Number(v); return Number.isFinite(n) ? n : 0; };
+
+export function userExportRows(users, byUser) {
   return (Array.isArray(users) ? users : []).map(u => {
     const o = byUser.get(String(u.id));
     return {
-      id: textCell(u.id),
-      name: textCell(u.name),
-      username: textCell(u.username),
-      telegramId: textCell(u.telegramId ?? u.telegram_id),
-      phone: textCell(u.phone),
-      orderPhones: textCell(o ? [...o.phones].join(', ') : ''),
+      id: text(u.id),
+      name: text(u.name),
+      username: text(u.username),
+      telegramId: text(u.telegramId ?? u.telegram_id),
+      phone: text(u.phone),
+      orderPhones: o ? [...o.phones].join(', ') : '',
       role: (u.role || 'customer') === 'cashier' ? 'Kassir' : 'Mijoz',
-      bonusPoints: Number(u.bonusPoints ?? u.bonus_points ?? 0) || 0,
-      referralCode: textCell(u.referralCode ?? u.referral_code),
-      referredBy: textCell(u.referredBy ?? u.referred_by),
-      referrals: Number(u.referrals) || 0,
+      bonusPoints: num(u.bonusPoints ?? u.bonus_points ?? 0),
+      referralCode: text(u.referralCode ?? u.referral_code),
+      referredBy: text(u.referredBy ?? u.referred_by),
+      referrals: num(u.referrals ?? 0),
       ordersCount: o?.count || 0,
-      createdAt: tashkentDate(u.createdAt ?? u.created_at)
+      createdAt: tashkentDay(u.createdAt ?? u.created_at)
     };
   });
+}
+
+// .xlsx input: columns + rows as arrays in column order
+export function usersSheet(rows) {
+  return {
+    sheetName: 'Foydalanuvchilar',
+    columns: USER_EXPORT_COLUMNS.map(({ label, type, width }) => ({ label, type, width })),
+    rows: (rows || []).map(r => USER_EXPORT_COLUMNS.map(c => r[c.key]))
+  };
+}
+
+// CSV for import into other systems (RFC 4180, comma, CRLF, UTF-8): values
+// as stored — no trimming, line breaks kept inside quotes; dates YYYY-MM-DD;
+// numbers plain. Only a formula-looking text value gets the ' prefix.
+function csvField(v, type) {
+  if (type === 'number') return Number.isFinite(v) ? String(v) : '';
+  const s = type === 'date' ? isoDay(v) : safeCell(v);
+  return /[",\r\n]/.test(s) || /^\s|\s$/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+
+export function usersToCSV(rows) {
+  const header = USER_EXPORT_COLUMNS.map(c => csvField(c.label, 'text')).join(',');
+  const body = (rows || []).map(r => USER_EXPORT_COLUMNS.map(c => csvField(r[c.key], c.type)).join(','));
+  return [header, ...body].join('\r\n') + '\r\n';
 }
