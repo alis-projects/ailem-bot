@@ -1,4 +1,4 @@
-import { userCsvRows, ordersByUser, USER_CSV_COLUMNS } from './userStats';
+import { userCsvRows, ordersByUser, usersToCSV } from './userStats';
 /**
  * CSV Export Utilities
  * Handles conversion of data to CSV format and file download
@@ -168,7 +168,7 @@ export const exportProducts = (products, filename = 'products') => {
  */
 export const exportUsers = (users, { orders = [], filename = 'users' } = {}) => {
   const rows = userCsvRows(users, ordersByUser(orders));
-  const csv = arrayToCSV(rows, USER_CSV_COLUMNS);
+  const csv = usersToCSV(rows);
   downloadCSV(csv, `${filename}_${new Date().toISOString().split('T')[0]}`);
 };
 

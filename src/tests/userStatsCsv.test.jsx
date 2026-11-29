@@ -1,8 +1,7 @@
 import React from 'react';
 import { render, screen } from '@testing-library/react';
 import { describe, expect, test, vi } from 'vitest';
-import { ordersByUser, customersWithOrders, userCsvRows, USER_CSV_COLUMNS, safeCell, ACTIVE_TODAY_UNKNOWN } from '../utils/userStats';
-import { arrayToCSV } from '../utils/csvExport';
+import { ordersByUser, customersWithOrders, userCsvRows, usersToCSV, textCell, safeCell, ACTIVE_TODAY_UNKNOWN } from '../utils/userStats';
 
 const users = [
   { id: 'u1', name: "Oʻgʻiloy Toʻxtayeva", username: 'ogiloy', telegramId: 5001, phone: '', role: 'customer', bonusPoints: 1200, referralCode: 'AB12', referredBy: null, referrals: 2, createdAt: '2026-11-20T19:30:00Z' },
@@ -26,37 +25,119 @@ describe('counters', () => {
   });
 });
 
+// RFC 4180 reader for the ; separated export
+function parseCSV(text) {
+  const rows = []; let row = []; let cell = ''; let q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) {
+      if (c === '"' && text[i + 1] === '"') { cell += '"'; i++; }
+      else if (c === '"') q = false;
+      else cell += c;
+    } else if (c === '"') q = true;
+    else if (c === ';') { row.push(cell); cell = ''; }
+    else if (c === '\r' && text[i + 1] === '\n') { row.push(cell); rows.push(row); row = []; cell = ''; i++; }
+    else cell += c;
+  }
+  row.push(cell); rows.push(row);
+  return rows;
+}
+// What a spreadsheet shows for a cell: a text cell ="a"&"b" is the string ab;
+// anything else that starts with = would be a live formula.
+const STRING_FORMULA = /^="(?:[^"]|"")*"(?:&"(?:[^"]|"")*")*$/;
+function shown(cell) {
+  if (!cell.startsWith('=')) return { text: cell, formula: false };
+  if (!STRING_FORMULA.test(cell)) return { text: cell, formula: true };
+  const parts = cell.slice(1).split(/"&"/).map(p => p.replace(/^"|"$/g, '').replace(/""/g, '"'));
+  for (const p of parts) expect(p.length).toBeLessThanOrEqual(255);
+  return { text: parts.join(''), formula: false };
+}
+
+// synthetic values a customer can type (no real data)
+const NASTY = [
+  '=1+1', '  =1+1', '\u00a0=SUM(A1:A9)', '\u200b@cmd', '+ =x', '+cmd|x', ' +cmd', '-2+3', ' -2+3', '@evil',
+  '=HYPERLINK("http://x","bos")', '\t=1', "'quoted", 'a;b;c', 'two\nlines', '0012', '1E5', '12-03',
+  'Oʻgʻiloy Toʻxtayeva', 'Мадина "Юлдашева"', '😀'.repeat(200), 'x'.repeat(600)
+];
+const PHONES = ['+998901234567', '+998 90 123 45 67', '  +998 (90) 123-45-67 ', '90 123 45 67', '998901234567', '+998901234567 / +998935550011'];
+
 describe('users CSV', () => {
-  const rows = userCsvRows(users, ordersByUser(orders));
-  const csv = arrayToCSV(rows, USER_CSV_COLUMNS);
-  const lines = csv.split('\r\n');
-  const cells = (line) => line.split('";"').map(c => c.replace(/^"|"$/g, '').replace(/""/g, '"'));
+  const synth = [
+    ...users,
+    ...NASTY.map((v, i) => ({ id: `s${i}`, name: v, username: v, telegramId: 7000000000 + i, phone: PHONES[i % PHONES.length], referralCode: v, referredBy: v, createdAt: '2026-11-29T00:00:00Z' }))
+  ];
+  const synthOrders = [...orders, ...PHONES.map((p, i) => ({ userId: `s${i}`, deliveryInfo: { phone: p } }))];
+  const rows = userCsvRows(synth, ordersByUser(synthOrders));
+  const csv = usersToCSV(rows);
+  const table = parseCSV(csv);
+  const header = table[0];
+  const col = (r, name) => shown(table[r][header.indexOf(name)]);
 
-  test('header and every row have the same columns; headers match the values', () => {
-    const header = cells(lines[0]);
+  test('header and every row have the same columns; one row per customer', () => {
     expect(header).toEqual(['ID', 'Ism', 'Foydalanuvchi nomi', 'Telegram ID', 'Telefon (profil)', 'Telefon (buyurtmalardan)', 'Rol', 'Bonus ballari', 'Taklif kodi', 'Kim taklif qilgan', 'Takliflar soni', 'Buyurtmalar soni', "Qo'shilgan sana (Toshkent)"]);
-    for (const l of lines.slice(1)) expect(cells(l)).toHaveLength(header.length);
-    const r1 = Object.fromEntries(header.map((h, i) => [h, cells(lines[1])[i]]));
-    expect(r1).toMatchObject({ ID: 'u1', Ism: 'Oʻgʻiloy Toʻxtayeva', 'Telegram ID': '5001', 'Telefon (profil)': '', 'Telefon (buyurtmalardan)': '+998 93 111 22 33', Rol: 'Mijoz', 'Bonus ballari': '1200', 'Taklif kodi': 'AB12', 'Takliflar soni': '2', 'Buyurtmalar soni': '2', "Qo'shilgan sana (Toshkent)": '21.11.2026' });
-    const r2 = Object.fromEntries(header.map((h, i) => [h, cells(lines[2])[i]]));
-    expect(r2).toMatchObject({ Ism: 'Shahzod "Shoh" G‘ulomov', 'Telefon (profil)': '+998901234567', Rol: 'Kassir', 'Kim taklif qilgan': 'AB12', 'Buyurtmalar soni': '1' });
+    expect(table).toHaveLength(synth.length + 1);
+    for (const r of table) expect(r).toHaveLength(header.length);
+    expect(col(1, 'ID').text).toBe('u1');
+    expect(col(1, 'Ism').text).toBe('Oʻgʻiloy Toʻxtayeva');
+    expect(col(1, 'Telegram ID').text).toBe('5001');
+    expect(col(1, 'Telefon (buyurtmalardan)').text).toBe('+998 93 111 22 33');
+    expect(table[1][header.indexOf('Rol')]).toBe('Mijoz');
+    expect(table[1][header.indexOf('Bonus ballari')]).toBe('1200');
+    expect(table[1][header.indexOf('Buyurtmalar soni')]).toBe('2');
+    expect(table[1][header.indexOf("Qo'shilgan sana (Toshkent)")]).toBe('21.11.2026');
+    expect(col(2, 'Ism').text).toBe('Shahzod "Shoh" G‘ulomov');
+    expect(table[2][header.indexOf('Rol')]).toBe('Kassir');
   });
 
-  test('Uzbek letters survive as UTF-8 (ʻ ‘ and Cyrillic) and quotes are escaped', () => {
-    const bytes = new TextEncoder().encode(csv);
-    const back = new TextDecoder('utf-8').decode(bytes);
+  test('every client text field opens as exactly the typed text, never as a formula', () => {
+    const textCols = ['ID', 'Ism', 'Foydalanuvchi nomi', 'Telegram ID', 'Telefon (profil)', 'Telefon (buyurtmalardan)', 'Taklif kodi', 'Kim taklif qilgan'];
+    synth.forEach((u, i) => {
+      for (const c of textCols) {
+        const cell = table[i + 1][header.indexOf(c)];
+        if (cell === '') continue;
+        const v = shown(cell);
+        expect(v.formula, `${c} row ${i + 1}: ${cell}`).toBe(false);
+        expect(cell.startsWith('="'), `${c} row ${i + 1} is a text cell`).toBe(true);
+      }
+    });
+    NASTY.forEach((v, i) => {
+      const r = users.length + i + 1;
+      const expected = v.replace(/\r\n|\r|\n/g, ' ');
+      for (const c of ['Ism', 'Foydalanuvchi nomi', 'Taklif kodi', 'Kim taklif qilgan']) expect(col(r, c).text).toBe(expected);
+    });
+  });
+
+  test('phones keep their original form: +, spaces, brackets, leading spaces', () => {
+    NASTY.forEach((_, i) => {
+      const r = users.length + i + 1;
+      const p = PHONES[i % PHONES.length];
+      expect(col(r, 'Telefon (profil)').text).toBe(p);
+      if (i < PHONES.length) expect(col(r, 'Telefon (buyurtmalardan)').text).toBe(p);
+    });
+    expect(col(2, 'Telefon (profil)').text).toBe('+998901234567');
+  });
+
+  test('UTF-8 survives; quotes are escaped', () => {
+    const back = new TextDecoder('utf-8').decode(new TextEncoder().encode(csv));
     expect(back).toContain('Oʻgʻiloy Toʻxtayeva');
-    expect(back).toContain('"Shahzod ""Shoh"" G‘ulomov"');
-    expect(safeCell('Мадина Юлдашева')).toBe('Мадина Юлдашева');
+    expect(col(users.length + NASTY.indexOf('Мадина "Юлдашева"') + 1, 'Ism').text).toBe('Мадина "Юлдашева"');
   });
 
-  test('formula injection is neutralised, phone numbers are not touched', () => {
-    expect(safeCell('=HYPERLINK("http://x")')).toBe('\'=HYPERLINK("http://x")');
-    expect(safeCell('@evil')).toBe("'@evil");
-    expect(safeCell('-1+2')).toBe("'-1+2");
-    expect(safeCell('+cmd|x')).toBe("'+cmd|x");
+  test('textCell / safeCell', () => {
+    expect(textCell('')).toBe('');
+    expect(textCell(null)).toBe('');
+    expect(textCell('+998 90 123 45 67')).toEqual({ text: '+998 90 123 45 67', formula: '="+998 90 123 45 67"' });
+    expect(textCell('x'.repeat(300)).formula).toBe(`="${'x'.repeat(255)}"&"${'x'.repeat(45)}"`);
+    // too long for a formula: falls back to a ' prefixed plain value
+    expect(textCell('=' + 'y'.repeat(9000)).formula).toBe(null);
+    expect(safeCell('  =1+1')).toBe("'  =1+1");
+    expect(safeCell('\u00a0@x')).toBe("'\u00a0@x");
+    expect(safeCell('+ =x')).toBe("'+ =x");
+    expect(safeCell(' +cmd')).toBe("' +cmd");
     expect(safeCell('+998901234567')).toBe('+998901234567');
-    expect(rows[2].name.startsWith("'=")).toBe(true);
+    expect(safeCell(' +998 90')).toBe(' +998 90');
+    const long = parseCSV(usersToCSV([{ name: textCell('=' + 'y'.repeat(9000)) }]))[1][header.indexOf('Ism')];
+    expect(long.startsWith("'=")).toBe(true);
   });
 });
 
