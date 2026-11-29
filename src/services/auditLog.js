@@ -127,7 +127,10 @@ export const logAuditAction = async ({
  * Get audit logs with optional filtering
  */
 export const auditLogsAPI = {
-  async getAll({ limit = 100, offset = 0, action = null, entityType = null, adminEmail = null, startDate = null, endDate = null } = {}) {
+  // startDate: inclusive lower bound; endBefore: exclusive upper bound
+  // (ISO instants — «Audit tarixi» passes Tashkent day bounds);
+  // endDate: inclusive upper bound (kept for other callers)
+  async getAll({ limit = 100, offset = 0, action = null, entityType = null, adminEmail = null, startDate = null, endDate = null, endBefore = null } = {}) {
     let query = supabase
       .from('audit_logs')
       .select('*', { count: 'exact' })
@@ -148,6 +151,9 @@ export const auditLogsAPI = {
     }
     if (endDate) {
       query = query.lte('created_at', endDate);
+    }
+    if (endBefore) {
+      query = query.lt('created_at', endBefore);
     }
 
     const { data, error, count } = await query;
