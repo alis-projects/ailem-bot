@@ -1,3 +1,4 @@
+import { userCsvRows, ordersByUser, usersToCSV } from './userStats';
 /**
  * CSV Export Utilities
  * Handles conversion of data to CSV format and file download
@@ -160,26 +161,14 @@ export const exportProducts = (products, filename = 'products') => {
 };
 
 /**
- * Export users to CSV
+ * Export users to CSV — headers match the values (userStats.USER_CSV_COLUMNS);
+ * order count and order phones come from the linked orders; UTF-8 with BOM.
  * @param {Array} users - Array of user objects
- * @param {string} filename - Optional filename
+ * @param {{ orders?: Array, filename?: string }} options
  */
-export const exportUsers = (users, filename = 'users') => {
-  const columns = [
-    { key: 'id', label: 'Telegram ID' },
-    { key: 'firstName', label: 'First Name' },
-    { key: 'lastName', label: 'Last Name' },
-    { key: 'username', label: 'Username' },
-    { key: 'phone', label: 'Phone' },
-    { key: 'bonusPoints', label: 'Bonus Points', formatter: (val) => val || 0 },
-    { key: 'referralCode', label: 'Referral Code' },
-    { key: 'referredBy', label: 'Referred By' },
-    { key: 'totalOrders', label: 'Orders', formatter: (val) => val || 0 },
-    { key: 'totalSpent', label: 'Total Spent', formatter: (val) => val || 0 },
-    { key: 'createdAt', label: 'Joined', formatter: (date) => date ? new Date(date).toISOString().split('T')[0] : '' }
-  ];
-  
-  const csv = arrayToCSV(users, columns);
+export const exportUsers = (users, { orders = [], filename = 'users' } = {}) => {
+  const rows = userCsvRows(users, ordersByUser(orders));
+  const csv = usersToCSV(rows);
   downloadCSV(csv, `${filename}_${new Date().toISOString().split('T')[0]}`);
 };
 
