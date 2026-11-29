@@ -1,7 +1,7 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { Search, Filter, Calendar, User, Activity, ChevronDown, ChevronUp, RotateCw } from 'lucide-react';
 import { auditLogsAPI, formatAuditAction, AUDIT_ACTIONS } from '../../../services/auditLog';
-import { formatDate } from '../../../utils/helpers';
+import { tashkentDayBounds, formatTashkentDateTime } from '../../../utils/orderFilters';
 
 const AuditLogsSection = () => {
   const [logs, setLogs] = useState([]);
@@ -23,7 +23,20 @@ const AuditLogsSection = () => {
     loadLogs();
   }, [page, actionFilter, entityFilter, adminFilter, dateFrom, dateTo]);
 
+  // only the answer to the latest request is shown (filters can change faster
+  // than the server answers)
+  const requestSeq = useRef(0);
+
   const loadLogs = async () => {
+    const seq = ++requestSeq.current;
+    // Tashkent calendar days, like «Buyurtmalar» (not UTC midnight)
+    const bounds = tashkentDayBounds(dateFrom, dateTo);
+    if (bounds.empty) {
+      setLogs([]);
+      setTotalCount(0);
+      setLoading(false);
+      return;
+    }
     try {
       setLoading(true);
 
@@ -38,19 +51,21 @@ const AuditLogsSection = () => {
         action: actionFilter || null,
         entityType: entityFilter || null,
         adminEmail: adminFilter || null,
-        startDate: dateFrom || null,
-        endDate: dateTo ? dateTo + 'T23:59:59' : null
+        startDate: bounds.startIso,
+        endBefore: bounds.endIsoExclusive
       });
 
       const { data, count } = await Promise.race([fetchPromise, timeoutPromise]);
+      if (seq !== requestSeq.current) return;
       setLogs(data || []);
       setTotalCount(count || 0);
     } catch (error) {
+      if (seq !== requestSeq.current) return;
       console.error('Failed to load audit logs:', error);
       setLogs([]);
       setTotalCount(0);
     } finally {
-      setLoading(false);
+      if (seq === requestSeq.current) setLoading(false);
     }
   };
 
@@ -149,7 +164,7 @@ const AuditLogsSection = () => {
           </div>
 
           <div>
-            <label className="block text-xs mb-1 a-muted" style={{ fontWeight: 500 }}>Sanadan</label>
+            <label className="block text-xs mb-1 a-muted" style={{ fontWeight: 500 }}>Sanadan (Toshkent vaqti)</label>
             <input
               type="date"
               value={dateFrom}
@@ -159,7 +174,7 @@ const AuditLogsSection = () => {
           </div>
 
           <div>
-            <label className="block text-xs mb-1 a-muted" style={{ fontWeight: 500 }}>Sanagacha</label>
+            <label className="block text-xs mb-1 a-muted" style={{ fontWeight: 500 }}>Sanagacha (Toshkent vaqti)</label>
             <input
               type="date"
               value={dateTo}
@@ -202,7 +217,7 @@ const AuditLogsSection = () => {
             <table className="a-table">
               <thead>
                 <tr>
-                  <th>Vaqt</th>
+                  <th>Vaqt (Toshkent)</th>
                   <th>Amal</th>
                   <th>Obyekt</th>
                   <th>Admin</th>
@@ -214,7 +229,7 @@ const AuditLogsSection = () => {
                   <>
                     <tr key={log.id}>
                       <td className="text-sm a-muted">
-                        {formatDate(log.created_at)}
+                        {formatTashkentDateTime(log.created_at)}
                       </td>
                       <td>
                         <span className={`a-pill ${getActionColor(log.action)}`}>

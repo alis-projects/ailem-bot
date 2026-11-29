@@ -23,6 +23,38 @@ export function tashkentDay(value) {
   return dayFormatter.format(d);   // en-CA gives YYYY-MM-DD
 }
 
+// Server-side filters (e.g. «Audit tarixi»): the UTC instants that bound
+// Tashkent calendar days. Tashkent is UTC+5 all year (no DST since 1992).
+//   from 'YYYY-MM-DD' → start of that day, inclusive
+//   to   'YYYY-MM-DD' → start of the NEXT day, exclusive (so 23:59:59.999 is in)
+// { empty: true } when from is after to; null bounds when not set.
+const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+const TASHKENT_OFFSET = '+05:00';
+export function tashkentDayBounds(from, to) {
+  const start = from && DAY_RE.test(from) ? new Date(`${from}T00:00:00${TASHKENT_OFFSET}`) : null;
+  let endExclusive = null;
+  if (to && DAY_RE.test(to)) {
+    endExclusive = new Date(`${to}T00:00:00${TASHKENT_OFFSET}`);
+    endExclusive.setUTCDate(endExclusive.getUTCDate() + 1);
+  }
+  if (start && endExclusive && start >= endExclusive) return { empty: true, startIso: null, endIsoExclusive: null };
+  return {
+    empty: false,
+    startIso: start && !Number.isNaN(start.getTime()) ? start.toISOString() : null,
+    endIsoExclusive: endExclusive && !Number.isNaN(endExclusive.getTime()) ? endExclusive.toISOString() : null
+  };
+}
+
+// 'DD.MM.YYYY HH:MM:SS' in Tashkent time
+const dateTimeFormatter = new Intl.DateTimeFormat('ru-RU', {
+  timeZone: SHOP_TIME_ZONE, day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false
+});
+export function formatTashkentDateTime(value) {
+  const d = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(d.getTime())) return '';
+  return dateTimeFormatter.format(d).replace(',', '');
+}
+
 // from / to: 'YYYY-MM-DD' from <input type="date"> (either may be empty)
 export function inTashkentDayRange(value, from, to) {
   if (!from && !to) return true;
