@@ -43,6 +43,12 @@ export function validatePatch(body) {
 
 export const PUBLIC_ORDER_FIELDS = ['order_number', 'status', 'subtotal', 'delivery_fee', 'bonus_discount', 'bonus_points_used', 'total', 'payment_method', 'created_at'];
 
+// Anyone who only knows the order number: the number and the status, nothing
+// about what was bought, for how much or how it was paid
+export function statusOnlyOrder(o) {
+  return { order_number: o.order_number ?? null, status: o.status ?? null };
+}
+
 export function publicOrder(o) {
   const out = {};
   for (const k of PUBLIC_ORDER_FIELDS) out[k] = o[k] ?? null;

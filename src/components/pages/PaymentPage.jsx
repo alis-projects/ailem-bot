@@ -7,6 +7,7 @@ import { UserContext } from '../../context/UserContext';
 import { checkoutAPI, buildCheckoutRequest } from '../../services/api';
 
 import { generatePaymeLink } from '../../services/payme';
+import { statusReturnUrl } from '../../utils/orderStatusToken';
 
 // Errors the buyer fixes in the cart: sold out, or the product/variant is no
 // longer on sale (hidden or removed after it was added to the cart)
@@ -107,10 +108,13 @@ const PaymentPage = ({ checkoutData, onNavigate }) => {
       }
       const orderId = order.orderNumber;
       const paymeOrderId = order.paymeOrderId;
+      // the buyer's proof for the status page (also after Payme, in any browser)
+      const statusToken = order.statusToken || null;
 
       // Build return URL using pathname routing
       const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://www.ailem.uz';
-      const returnUrl = `${appUrl}/payment/status?order=${orderId}&method=payme`;
+      // token only in the fragment (#t=…): never sent to a server or logged
+      const returnUrl = statusReturnUrl(appUrl, orderId, statusToken);
 
       const paymentUrl = generatePaymeLink({
         orderId: paymeOrderId,
@@ -126,6 +130,7 @@ const PaymentPage = ({ checkoutData, onNavigate }) => {
       saveToLocalStorage('pendingPayment', {
         orderId,
         paymentMethod: 'payme',
+        statusToken,
         timestamp: Date.now()
       });
 

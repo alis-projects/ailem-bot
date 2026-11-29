@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { UserContext } from '../context/UserContext';
 import { loadFromLocalStorage, removeFromLocalStorage } from '../utils/helpers';
 import { useToast } from '../context/ToastContext';
+import { rememberStatusToken } from '../utils/orderStatusToken';
 
 // Global side effects extracted from App.jsx
 // Runs once at app startup — handles referrals, pending payments, image protection
@@ -48,23 +49,33 @@ export default function GlobalEffects() {
     const urlOrderId = searchParams.get('order');
     const urlPaymentMethod = searchParams.get('method');
 
+    // The order status token is never put into a URL here: the status page
+    // reads it from the fragment / this tab / pendingPayment itself
+    // (src/utils/orderStatusToken.js). router.push would request the server.
     if (urlOrderId && urlPaymentMethod) {
+      const pending = loadFromLocalStorage('pendingPayment');
+      if (pending && String(pending.orderId) === String(urlOrderId)) {
+        rememberStatusToken(urlOrderId, pending.statusToken);
+        try { sessionStorage.setItem(`ownPayment:${urlOrderId}`, '1'); } catch { /* storage blocked */ }
+      }
       removeFromLocalStorage('pendingPayment');
-      router.push(
-        `/payment/status?order=${urlOrderId}&method=${urlPaymentMethod}`
-      );
+      if (window.location.pathname !== '/payment/status') {
+        router.push(`/payment/status?order=${encodeURIComponent(urlOrderId)}&method=${encodeURIComponent(urlPaymentMethod)}`);
+      }
       return;
     }
 
     // Check localStorage for pending payment
     const pendingPayment = loadFromLocalStorage('pendingPayment');
     if (pendingPayment) {
-      const { orderId, paymentMethod, timestamp } = pendingPayment;
+      const { orderId, paymentMethod, statusToken, timestamp } = pendingPayment;
       const oneHourAgo = Date.now() - 60 * 60 * 1000;
       if (timestamp > oneHourAgo) {
+        rememberStatusToken(orderId, statusToken);
+        try { sessionStorage.setItem(`ownPayment:${orderId}`, '1'); } catch { /* storage blocked */ }
         removeFromLocalStorage('pendingPayment');
         router.push(
-          `/payment/status?order=${orderId}&method=${paymentMethod}`
+          `/payment/status?order=${encodeURIComponent(orderId)}&method=${encodeURIComponent(paymentMethod)}`
         );
       } else {
         removeFromLocalStorage('pendingPayment');
