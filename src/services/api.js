@@ -1470,27 +1470,19 @@ export const reviewsAPI = {
     return this._mapReviewFromDB(data);
   },
 
-  // Approve review
+  // Approve / delete a review (admins). The server function changes the
+  // review and writes the «Audit tarixi» row in one transaction.
+  // → 'ok' | 'already_approved' (approve) | 'not_found' | 'forbidden'
   async approve(id) {
-    const { data, error } = await supabase
-      .from('reviews')
-      .update({ approved: true })
-      .eq('id', id)
-      .select()
-      .single();
-
+    const { data, error } = await supabase.rpc('admin_approve_review', { p_review_id: id });
     if (error) throw error;
-    return this._mapReviewFromDB(data);
+    return data?.result || 'failed';
   },
 
-  // Delete review
   async delete(id) {
-    const { error } = await supabase
-      .from('reviews')
-      .delete()
-      .eq('id', id);
-
+    const { data, error } = await supabase.rpc('admin_delete_review', { p_review_id: id });
     if (error) throw error;
+    return data?.result || 'failed';
   }
 };
 

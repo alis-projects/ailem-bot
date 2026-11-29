@@ -476,30 +476,35 @@ export const AdminProvider = ({ children }) => {
     return created;
   };
 
+  // Review moderation on the server (admin_approve_review / admin_delete_review):
+  // change + «Audit tarixi» row in one transaction. Returns 'ok', or
+  // 'already_approved' / 'not_found' when someone else got there first (no
+  // journal row, local list brought in line). Throws on refusal / failure —
+  // then nothing changed on the server and the local list stays as it was.
   const approveReview = async (reviewId) => {
-    try {
-      await reviewsAPI.approve(reviewId);
-
-      // Update local state
-      setReviews(prev =>
-        prev.map(review =>
-          review.id === reviewId ? { ...review, approved: true } : review
-        )
-      );
-    } catch (err) {
-      console.error('Failed to approve review:', err);
-      throw err;
+    const result = await reviewsAPI.approve(reviewId);
+    if (result === 'ok' || result === 'already_approved') {
+      setReviews(prev => prev.map(review => (review.id === reviewId ? { ...review, approved: true } : review)));
+      return result;
     }
+    if (result === 'not_found') {
+      setReviews(prev => prev.filter(review => review.id !== reviewId));
+      return result;
+    }
+    const err = new Error(`review_approve_${result}`);
+    err.code = result;
+    throw err;
   };
 
   const deleteReview = async (reviewId) => {
-    try {
-      await reviewsAPI.delete(reviewId);
+    const result = await reviewsAPI.delete(reviewId);
+    if (result === 'ok' || result === 'not_found') {
       setReviews(prev => prev.filter(review => review.id !== reviewId));
-    } catch (err) {
-      console.error('Failed to delete review:', err);
-      throw err;
+      return result;
     }
+    const err = new Error(`review_delete_${result}`);
+    err.code = result;
+    throw err;
   };
 
   // User management
