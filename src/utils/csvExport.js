@@ -1,4 +1,5 @@
-import { userExportRows, ordersByUser, usersToCSV, usersSheet } from './userStats';
+import { userExportRows, ordersByUser, usersToCSV, usersSheet, tashkentDay } from './userStats';
+import { reviewExportRows, reviewsSheet, reviewsToCSV } from './reviewExport';
 import { buildXlsx, XLSX_MIME } from './xlsx';
 /**
  * CSV Export Utilities
@@ -161,6 +162,12 @@ export const exportProducts = (products, filename = 'products') => {
   downloadCSV(csv, `${filename}_${new Date().toISOString().split('T')[0]}`);
 };
 
+// today's date in Tashkent, YYYY-MM-DD (for file names)
+function tashkentToday() {
+  const t = tashkentDay(new Date());
+  return `${t.y}-${String(t.m).padStart(2, '0')}-${String(t.d).padStart(2, '0')}`;
+}
+
 function downloadBlob(blob, filename) {
   const link = document.createElement('a');
   const url = URL.createObjectURL(blob);
@@ -240,21 +247,22 @@ export const exportOrderItems = (orders, filename = 'order_items') => {
 };
 
 /**
- * Export reviews to CSV
- * @param {Array} reviews - Array of review objects
- * @param {string} filename - Optional filename
+ * Export reviews («Sharhlar»).
+ *   format 'xlsx' (default) — for Excel: review text, names and IDs are text
+ *     cells kept exactly as written (spaces, line breaks); rating and photo
+ *     count are numbers; the date is in Tashkent time. No formulas.
+ *   format 'csv' — for import into other systems: RFC 4180, comma, UTF-8,
+ *     values as written, formula-looking text prefixed with '.
+ * The order number comes from the orders the admin panel has loaded.
+ * @param {Array} reviews
+ * @param {{ orders?: Array, filename?: string, format?: 'xlsx' | 'csv' }} options
  */
-export const exportReviews = (reviews, filename = 'reviews') => {
-  const columns = [
-    { key: 'id', label: 'ID' },
-    { key: 'productName', label: 'Product' },
-    { key: 'userName', label: 'Customer' },
-    { key: 'rating', label: 'Rating' },
-    { key: 'comment', label: 'Comment' },
-    { key: 'approved', label: 'Approved', formatter: (val) => val ? 'Yes' : 'No' },
-    { key: 'createdAt', label: 'Date', formatter: (date) => date ? new Date(date).toISOString().split('T')[0] : '' }
-  ];
-  
-  const csv = arrayToCSV(reviews, columns);
-  downloadCSV(csv, `${filename}_${new Date().toISOString().split('T')[0]}`);
+export const exportReviews = (reviews, { orders = [], filename = 'reviews', format = 'xlsx' } = {}) => {
+  const rows = reviewExportRows(reviews, orders);
+  const name = `${filename}_${tashkentToday()}`;
+  if (format === 'csv') {
+    downloadBlob(new Blob([reviewsToCSV(rows)], { type: 'text/csv;charset=utf-8' }), `${name}.csv`);
+    return;
+  }
+  downloadBlob(new Blob([buildXlsx(reviewsSheet(rows))], { type: XLSX_MIME }), `${name}.xlsx`);
 };

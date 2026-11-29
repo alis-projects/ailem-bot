@@ -6,11 +6,13 @@
 // The writer never emits a formula element (<f>), so nothing in an exported
 // file can be evaluated.
 //
-// columns: [{ label, type: 'text' | 'number' | 'date', width? }]
+// columns: [{ label, type: 'text' | 'number' | 'date' | 'datetime', width?, wrap? }]
+//   wrap: true → text cell shows its line breaks (wrapped, top-aligned)
 // rows:    arrays of values in column order
 //   text   → any value, written as String(value) ('' / null → empty cell)
 //   number → finite number (anything else → empty cell)
 //   date   → { y, m, d } calendar date (anything else → empty cell)
+//   datetime → { y, m, d, h, mi } wall-clock time (anything else → empty cell)
 
 const enc = new TextEncoder();
 
@@ -43,8 +45,13 @@ export function excelDate({ y, m, d }) {
   return Math.round((Date.UTC(y, m - 1, d) - Date.UTC(1899, 11, 30)) / 86400000);
 }
 
+// Excel serial (days + fraction of the day) of a wall-clock date and time
+export function excelDateTime({ y, m, d, h = 0, mi = 0 }) {
+  return excelDate({ y, m, d }) + (h * 60 + mi) / 1440;
+}
+
 // style ids in styles.xml cellXfs
-const S = { text: 1, header: 2, number: 3, date: 4 };
+const S = { text: 1, header: 2, number: 3, date: 4, datetime: 5, wrap: 6 };
 
 function cell(ref, type, v) {
   if (type === 'number') {
@@ -53,17 +60,20 @@ function cell(ref, type, v) {
   if (type === 'date') {
     return v && Number.isInteger(v.y) ? `<c r="${ref}" s="${S.date}"><v>${excelDate(v)}</v></c>` : `<c r="${ref}" s="${S.date}"/>`;
   }
-  const s = type === 'header' ? S.header : S.text;
+  if (type === 'datetime') {
+    return v && Number.isInteger(v.y) ? `<c r="${ref}" s="${S.datetime}"><v>${excelDateTime(v)}</v></c>` : `<c r="${ref}" s="${S.datetime}"/>`;
+  }
+  const s = type === 'header' ? S.header : type === 'wrap' ? S.wrap : S.text;
   if (v === null || v === undefined || v === '') return `<c r="${ref}" s="${s}"/>`;
   return `<c r="${ref}" s="${s}" t="inlineStr"><is><t xml:space="preserve">${cellText(v)}</t></is></c>`;
 }
 
 function sheetXml(columns, rows) {
-  const cols = columns.map((c, i) => `<col min="${i + 1}" max="${i + 1}" width="${c.width || 16}" customWidth="1" style="${S[c.type] || S.text}"/>`).join('');
+  const cols = columns.map((c, i) => `<col min="${i + 1}" max="${i + 1}" width="${c.width || 16}" customWidth="1" style="${c.type === 'text' && c.wrap ? S.wrap : (S[c.type] || S.text)}"/>`).join('');
   const head = `<row r="1">${columns.map((c, i) => cell(`${colName(i)}1`, 'header', c.label)).join('')}</row>`;
   const body = rows.map((r, ri) => {
     const n = ri + 2;
-    return `<row r="${n}">${columns.map((c, ci) => cell(`${colName(ci)}${n}`, c.type, r[ci])).join('')}</row>`;
+    return `<row r="${n}">${columns.map((c, ci) => cell(`${colName(ci)}${n}`, c.type === 'text' && c.wrap ? 'wrap' : c.type, r[ci])).join('')}</row>`;
   }).join('');
   return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
     + '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
@@ -73,17 +83,19 @@ function sheetXml(columns, rows) {
 
 const STYLES = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
   + '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
-  + '<numFmts count="1"><numFmt numFmtId="164" formatCode="dd.mm.yyyy"/></numFmts>'
+  + '<numFmts count="2"><numFmt numFmtId="164" formatCode="dd.mm.yyyy"/><numFmt numFmtId="165" formatCode="dd.mm.yyyy hh:mm"/></numFmts>'
   + '<fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts>'
   + '<fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills>'
   + '<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>'
   + '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'
-  + '<cellXfs count="5">'
+  + '<cellXfs count="7">'
   + '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'
   + '<xf numFmtId="49" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>'
   + '<xf numFmtId="49" fontId="1" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1"/>'
   + '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'
   + '<xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>'
+  + '<xf numFmtId="165" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>'
+  + '<xf numFmtId="49" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf>'
   + '</cellXfs>'
   + '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>'
   + '</styleSheet>';

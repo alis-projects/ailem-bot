@@ -100,7 +100,8 @@ Revenue metrics for AnalyticsSection admin panel.
 
 Browser-side CSV export (creates download link).
 
-- `exportProducts(products)`, `exportOrders(orders)`, `exportReviews(reviews)`
+- `exportProducts(products)`, `exportOrders(orders)` — old `;` CSV (whitespace collapsed, no formula guard)
+- `exportReviews(reviews, { orders, format })` — `'xlsx'` (default: review text / names / IDs as text cells, rating and photo count numbers, date-time in Tashkent; rows from `reviewExport.js`) or `'csv'` (RFC 4180 import file, formula-looking text prefixed with `'`)
 - `exportUsers(users, { orders, format })` — `'xlsx'` (default, for Excel: text cells for names/phones/IDs via `xlsx.js`, numbers as numbers, no formulas) or `'csv'` (RFC 4180 for import into other systems)
 - `exportWalkInCustomers(customers)`
 
