@@ -11,11 +11,14 @@ export default function PaymentStatusRoute() {
   const searchParams = useSearchParams();
   const orderId = searchParams.get('order');
   const paymentMethod = searchParams.get('method');
-  // read in the first render, before GlobalEffects removes pendingPayment
+  // this browser started the payment of this order: pendingPayment (if the
+  // page renders first) or the flag GlobalEffects keeps for the tab before it
+  // removes pendingPayment — used only to clear the own cart
   const [ownPending] = useState(() => {
     if (typeof window === 'undefined' || !orderId) return false;
     const p = loadFromLocalStorage('pendingPayment', null);
-    return !!p && String(p.orderId) === String(orderId);
+    if (p && String(p.orderId) === String(orderId)) return true;
+    try { return sessionStorage.getItem(`ownPayment:${orderId}`) === '1'; } catch { return false; }
   });
 
   return (
