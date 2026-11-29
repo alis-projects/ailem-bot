@@ -77,7 +77,7 @@ describe.skipIf(!enabled)('local stack: admin_approve_order', () => {
     const { error } = await admin.auth.signInWithPassword({ email: env.adminEmail, password: env.adminPassword });
     if (error) throw error;
     const { data: s } = await service.from('app_settings').select('bonus_config').eq('id', 1).single();
-    purchasePct = Number(s.bonus_config?.purchaseBonus) || 1;
+    purchasePct = Number(s.bonus_config?.purchaseBonus ?? 1);
   });
 
   afterAll(async () => {

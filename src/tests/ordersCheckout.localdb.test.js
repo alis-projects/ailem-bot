@@ -106,7 +106,7 @@ describe.skipIf(!enabled)('local stack: server-priced, session-bound customer or
     const { error: authErr } = await admin.auth.signInWithPassword({ email: env.adminEmail, password: env.adminPassword });
     if (authErr) throw authErr;
     const { data: settings } = await service.from('app_settings').select('bonus_config').eq('id', 1).single();
-    purchasePct = Number(settings.bonus_config?.purchaseBonus) || 1;
+    purchasePct = Number(settings.bonus_config?.purchaseBonus ?? 1);
   });
 
   afterAll(async () => {
@@ -223,7 +223,7 @@ describe.skipIf(!enabled)('local stack: server-priced, session-bound customer or
     expect((await service.from('products').select('stock').eq('id', plainId).single()).data.stock).toBe(stockBefore - 2);
     // purchase bonus from app_settings.bonus_config goes to the session user, once
     const { data: s } = await service.from('app_settings').select('bonus_config').eq('id', 1).single();
-    const pct = Number(s.bonus_config?.purchaseBonus) || 1;
+    const pct = Number(s.bonus_config?.purchaseBonus ?? 1);
     expect(await balance(buyerId)).toBe(bonusBefore + Math.round(200000 * pct / 100));
   });
 
