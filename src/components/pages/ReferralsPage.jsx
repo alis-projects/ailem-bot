@@ -1,7 +1,7 @@
-import { useContext, useState, useEffect } from 'react';
-import { Users, Copy, Share2, Gift, UserPlus, Award, Link as LinkIcon, LogIn } from 'lucide-react';
+import { useContext, useState, useEffect, useCallback } from 'react';
+import { Users, Copy, Share2, Gift, UserPlus, Award, Link as LinkIcon, LogIn, RotateCw } from 'lucide-react';
 import { UserContext } from '../../context/UserContext';
-import { copyToClipboard, loadFromLocalStorage } from '../../utils/helpers';
+import { copyToClipboard } from '../../utils/helpers';
 import { generateReferralLink, shareReferralLink } from '../../utils/telegram';
 import { useToast } from '../../context/ToastContext';
 
@@ -9,13 +9,29 @@ const ReferralsPage = ({ hideHeader = false, onNavigate }) => {
   const { user } = useContext(UserContext);
   const toast = useToast();
 
-  // Get referral commission percentage from config
-  const [commissionRate, setCommissionRate] = useState(10);
+  // The referral commission rate the server applies to new orders
+  // (/api/referral-rate). No made-up number: while loading or after an
+  // error no percentage is shown; 0 means the commission is switched off.
+  const [rate, setRate] = useState({ status: 'loading', value: null });
+  const isGuest = !user || user.isGuest;
+
+  const loadRate = useCallback(async () => {
+    setRate({ status: 'loading', value: null });
+    try {
+      const res = await fetch('/api/referral-rate', { cache: 'no-store' });
+      const data = await res.json().catch(() => null);
+      const value = Number(data?.rate);
+      if (!res.ok || data?.rate === null || data?.rate === undefined || !Number.isFinite(value)) throw new Error(`HTTP ${res.status}`);
+      setRate({ status: 'ok', value });
+    } catch (err) {
+      console.error('Referral rate not loaded:', err);
+      setRate({ status: 'error', value: null });
+    }
+  }, []);
 
   useEffect(() => {
-    const bonusConfig = loadFromLocalStorage('bonusConfig', { referralCommission: 3 });
-    setCommissionRate((bonusConfig?.referralCommission ?? 3) || 3);
-  }, []);
+    if (!isGuest) loadRate();
+  }, [isGuest, loadRate]);
 
   // Guest users cannot access referrals
   if (user?.isGuest) {
@@ -40,6 +56,9 @@ const ReferralsPage = ({ hideHeader = false, onNavigate }) => {
   }
 
   const referralLink = generateReferralLink(user.referralCode);
+  const rateOn = rate.status === 'ok' && rate.value > 0;
+  const rateOff = rate.status === 'ok' && rate.value === 0;
+  const pct = rateOn ? `${formatRate(rate.value)}%` : '';
 
   const handleCopyLink = async () => {
     const success = await copyToClipboard(referralLink);
@@ -68,9 +87,24 @@ const ReferralsPage = ({ hideHeader = false, onNavigate }) => {
         <div className="bg-white/10 backdrop-blur-sm rounded-lg p-6 text-center">
           <p className="text-sm opacity-90 mb-2">Jami takliflar</p>
           <p className="text-5xl font-bold">{user.referrals}</p>
-          <p className="text-sm opacity-90 mt-2">
-            Har bir taklif qilingan do'stingizning xarididan {commissionRate}% komissiya olasiz!
-          </p>
+          <div className="text-sm opacity-90 mt-2" data-referral-rate={rate.status === 'ok' ? rate.value : rate.status} aria-live="polite">
+            {rate.status === 'loading' && <p>Komissiya foizi yuklanmoqda...</p>}
+            {rateOn && <p>Har bir taklif qilingan do'stingizning xarididan {pct} komissiya olasiz!</p>}
+            {rateOff && <p>Taklif komissiyasi hozircha o'chirilgan: do'stlaringiz xaridlari uchun komissiya hisoblanmaydi.</p>}
+            {rate.status === 'error' && (
+              <div role="alert">
+                <p>Komissiya foizini yuklab bo'lmadi.</p>
+                <button
+                  type="button"
+                  onClick={loadRate}
+                  className="mt-2 inline-flex items-center gap-1 bg-white/20 hover:bg-white/30 px-3 py-1.5 rounded-lg font-semibold"
+                >
+                  <RotateCw className="w-4 h-4" />
+                  Qayta urinish
+                </button>
+              </div>
+            )}
+          </div>
         </div>
       </div>
 
@@ -123,13 +157,17 @@ const ReferralsPage = ({ hideHeader = false, onNavigate }) => {
             <Step
               icon={Gift}
               title="Do'stingiz xarid qiladi"
-              description={`Do'stingiz xarididan ${commissionRate}% bonus ball oladi`}
+              description="Do'stingiz havolangiz orqali ro'yxatdan o'tib, xarid qiladi"
               color="bg-warning"
             />
             <Step
               icon={Award}
               title="Siz komissiya olasiz"
-              description={`Do'stingizning xaridi summasidan ${commissionRate}% komissiya ishlaysiz`}
+              description={rateOn
+                ? `Do'stingizning xaridi summasidan ${pct} komissiya ishlaysiz`
+                : rateOff
+                  ? "Taklif komissiyasi hozircha o'chirilgan"
+                  : "Komissiya foizi hozir ko'rsatilmaydi"}
               color="bg-success"
             />
           </div>
@@ -144,20 +182,21 @@ const ReferralsPage = ({ hideHeader = false, onNavigate }) => {
               icon={UserPlus}
               text="Cheksiz takliflar — qancha ko'p ulashsangiz, shuncha ko'p ishlaysiz!"
             />
-            <Benefit
-              icon={Award}
-              text={`Har bir taklif qilingan do'stingizning xarididan ${commissionRate}% komissiya`}
-            />
-            <Benefit
-              icon={Gift}
-              text={`Do'stlaringiz o'z xaridlaridan ${commissionRate}% bonus ball oladi`}
-            />
+            {rateOn && (
+              <Benefit
+                icon={Award}
+                text={`Har bir taklif qilingan do'stingizning xarididan ${pct} komissiya`}
+              />
+            )}
           </div>
         </div>
       </div>
     </div>
   );
 };
+
+// 3 → "3", 2.5 → "2,5"
+const formatRate = (r) => (Number.isInteger(r) ? String(r) : String(Number(r.toFixed(2))).replace('.', ','));
 
 const Step = ({ icon: Icon, title, description, color }) => {
   return (
