@@ -30,6 +30,8 @@ export function parseAuditJson(v) {
   }
 }
 
+const REVIEW_RESULTS = { approved: 'Tasdiqlandi', deleted: "O'chirildi" };
+
 const groupDigits = (n) => String(Math.abs(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
 const clean = (s) => (typeof s === 'string' && s.trim() ? s.trim() : null);
@@ -57,6 +59,11 @@ export function auditEntryView(log, usersById) {
       details.push({ key: 'change', text: change + balance });
     }
     details.push({ key: 'reason', label: 'Sabab', text: clean(meta.reason) || "ko'rsatilmagan" });
+  } else if (log?.entity_type === 'review' && (log?.action === 'review.approve' || log?.action === 'review.delete')) {
+    const result = REVIEW_RESULTS[clean(meta.result)] || null;
+    if (result) details.push({ key: 'result', label: 'Natija', text: result });
+    if (clean(meta.productName)) details.push({ key: 'product', label: 'Mahsulot', text: clean(meta.productName) });
+    if (isNum(meta.rating)) details.push({ key: 'rating', label: 'Baho', text: String(meta.rating) });
   } else {
     if (log?.action === 'user.update' && ('role' in oldData || 'role' in newData)) {
       details.push({ key: 'role', label: 'Rol', text: `${roleLabel(oldData.role)} → ${roleLabel(newData.role)}` });

@@ -55,6 +55,7 @@ export const AUDIT_ACTIONS = {
   BONUS_CONFIG_UPDATE: 'bonus_config.update',
 
   // Review actions
+  REVIEW_APPROVE: 'review.approve',
   REVIEW_DELETE: 'review.delete',
   REVIEW_MODERATE: 'review.moderate',
 };
@@ -222,6 +223,7 @@ export const AUDIT_ACTION_LABELS = {
   [AUDIT_ACTIONS.PROMOTION_DELETE]: "Aksiya o'chirildi",
   [AUDIT_ACTIONS.SETTINGS_UPDATE]: "Sozlamalar o'zgartirildi",
   [AUDIT_ACTIONS.BONUS_CONFIG_UPDATE]: "Bonus sozlamalari o'zgartirildi",
+  [AUDIT_ACTIONS.REVIEW_APPROVE]: 'Sharh tasdiqlandi',
   [AUDIT_ACTIONS.REVIEW_DELETE]: "Sharh o'chirildi",
   [AUDIT_ACTIONS.REVIEW_MODERATE]: 'Sharh moderatsiya qilindi',
 };

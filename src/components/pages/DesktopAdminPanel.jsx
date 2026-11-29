@@ -489,9 +489,10 @@ const DesktopAdminPanel = ({ onLogout }) => {
 
     const handleApprove = async (reviewId) => {
       try {
-        await approveReview(reviewId);
-        console.log('✅ Review approved successfully');
-        toast.success('Sharh muvaffaqiyatli tasdiqlandi');
+        const result = await approveReview(reviewId);
+        if (result === 'already_approved') toast.info('Sharh allaqachon tasdiqlangan');
+        else if (result === 'not_found') toast.info("Sharh allaqachon o'chirilgan");
+        else toast.success('Sharh muvaffaqiyatli tasdiqlandi');
       } catch (error) {
         console.error('❌ Failed to approve review:', error);
         toast.error('Sharhni tasdiqlashda xatolik. Qayta urinib ko\'ring.');
@@ -508,9 +509,9 @@ const DesktopAdminPanel = ({ onLogout }) => {
       });
       if (confirmed) {
         try {
-          await deleteReview(reviewId);
-          console.log('✅ Review deleted successfully');
-          toast.success('Sharh muvaffaqiyatli o\'chirildi');
+          const result = await deleteReview(reviewId);
+          if (result === 'not_found') toast.info("Sharh allaqachon o'chirilgan");
+          else toast.success('Sharh muvaffaqiyatli o\'chirildi');
         } catch (error) {
           console.error('❌ Failed to delete review:', error);
           toast.error('Sharhni o\'chirishda xatolik. Qayta urinib ko\'ring.');

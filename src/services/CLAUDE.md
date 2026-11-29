@@ -29,7 +29,8 @@ All API modules auto-transform DB snake_case ↔ app camelCase.
 - `getAll()`, `getById(id)`, `getByUser(userId)`, `create(order)`, `setStatus(ref, expected, status)` (RPC admin_set_order_status), `delete(id)`
 
 ### reviewsAPI
-- `getAll()`, `getByProduct(productId)`, `create(review)`, `approve(id)`, `delete(id)`
+- `getAll()`, `getByProduct(productId)`, `create(review)`
+- `approve(id)` / `delete(id)` (admins) → RPC `admin_approve_review` / `admin_delete_review` (migration `add-review-moderation-audit.sql`): change + «Audit tarixi» row (`review.approve` / `review.delete`, admin and time stamped by the DB) in one transaction; returns `'ok' | 'already_approved' | 'not_found' | 'forbidden'`; no row when nothing changed. Direct UPDATE/DELETE on `reviews` is revoked.
 
 ### usersAPI
 - `getAll()`, `getByTelegramId(id)`, `create(data)`, `update(id, updates)`
