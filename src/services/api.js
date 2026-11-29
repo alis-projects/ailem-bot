@@ -2081,96 +2081,46 @@ export const referralsAPI = {
 // ============================================
 
 export const stockNotificationsAPI = {
-  // Subscribe user to stock notification
-  async subscribe(userId, productId, variantColor = null, variantSize = null) {
-    try {
-      console.log('🔔 Subscribing to stock notification:', {
-        userId,
-        productId,
-        variantColor,
-        variantSize
-      });
-
-      const { data, error} = await supabase
-        .from('stock_notifications')
-        .insert([{
-          user_id: userId,
-          product_id: productId,
-          variant_color: variantColor,
-          variant_size: variantSize,
-          notified: false
-        }])
-        .select()
-        .single();
-
-      if (error) {
-        // Handle duplicate subscription gracefully
-        if (error.code === '23505') {
-          console.log('ℹ️ User already subscribed to this product notification');
-          return { alreadySubscribed: true };
-        }
-        console.error('❌ Subscription error:', error);
-        throw error;
-      }
-      console.log('✅ Subscribed to stock notifications:', data);
-      return data;
-    } catch (error) {
-      console.error('❌ Error subscribing to stock notification:', error);
-      throw error;
+  // The signed-in customer's own subscriptions go through the server
+  // (/api/stock-notifications): it takes the customer from the session
+  // cookie. `userId` is kept in the signatures for the callers and ignored.
+  async _self(method, productId, variantColor, variantSize) {
+    const target = { productId, color: variantColor ?? null, size: variantSize ?? null };
+    const url = method === 'GET'
+      ? `/api/stock-notifications?${new URLSearchParams({ product_id: productId, ...(target.color ? { color: target.color } : {}), ...(target.size ? { size: target.size } : {}) })}`
+      : '/api/stock-notifications';
+    const res = await fetch(url, {
+      method,
+      credentials: 'same-origin',
+      cache: 'no-store',
+      headers: method === 'GET' ? undefined : { 'Content-Type': 'application/json' },
+      body: method === 'GET' ? undefined : JSON.stringify(target)
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const err = new Error(json.error || `stock-notifications: ${res.status}`);
+      err.status = res.status;
+      throw err;
     }
+    return json;
   },
 
-  // Unsubscribe user from stock notification
-  async unsubscribe(userId, productId, variantColor = null, variantSize = null) {
-    let query = supabase
-      .from('stock_notifications')
-      .delete()
-      .eq('user_id', userId)
-      .eq('product_id', productId);
+  // Subscribe the signed-in customer
+  async subscribe(_userId, productId, variantColor = null, variantSize = null) {
+    const r = await this._self('POST', productId, variantColor, variantSize);
+    return { alreadySubscribed: !!r.alreadySubscribed };
+  },
 
-    // Add variant filters if specified
-    if (variantColor !== null) {
-      query = query.eq('variant_color', variantColor);
-    } else {
-      query = query.is('variant_color', null);
-    }
-
-    if (variantSize !== null) {
-      query = query.eq('variant_size', variantSize);
-    } else {
-      query = query.is('variant_size', null);
-    }
-
-    const { error } = await query;
-    if (error) throw error;
+  // Unsubscribe the signed-in customer
+  async unsubscribe(_userId, productId, variantColor = null, variantSize = null) {
+    await this._self('DELETE', productId, variantColor, variantSize);
     return true;
   },
 
-  // Check if user is subscribed
-  async isSubscribed(userId, productId, variantColor = null, variantSize = null) {
-    let query = supabase
-      .from('stock_notifications')
-      .select('id')
-      .eq('user_id', userId)
-      .eq('product_id', productId)
-      .eq('notified', false);
-
-    // Add variant filters if specified
-    if (variantColor !== null) {
-      query = query.eq('variant_color', variantColor);
-    } else {
-      query = query.is('variant_color', null);
-    }
-
-    if (variantSize !== null) {
-      query = query.eq('variant_size', variantSize);
-    } else {
-      query = query.is('variant_size', null);
-    }
-
-    const { data, error } = await query.maybeSingle();
-    if (error) throw error;
-    return !!data;
+  // Is the signed-in customer subscribed?
+  async isSubscribed(_userId, productId, variantColor = null, variantSize = null) {
+    const r = await this._self('GET', productId, variantColor, variantSize);
+    return !!r.subscribed;
   },
 
   // Get all active notifications for a user
