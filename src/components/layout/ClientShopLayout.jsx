@@ -3,7 +3,6 @@
 import { useContext, Suspense } from 'react';
 import { usePathname } from 'next/navigation';
 import { AdminContext } from '../../context/AdminContext';
-import { UserContext } from '../../context/UserContext';
 import Header from './Header';
 import Footer from './Footer';
 import BottomNav from './BottomNav';
@@ -21,12 +20,13 @@ function PageLoader() {
 
 export default function ClientShopLayout({ children }) {
   const { loading: adminLoading, error: adminError } = useContext(AdminContext);
-  const { user } = useContext(UserContext);
   const pathname = usePathname();
   const onNavigate = useAppNavigate();
 
-  // Cashier mode: redirect to dedicated interface
-  const isCashier = user?.role === 'cashier';
+  // The role does not change the shop: customers and cashiers both get the
+  // header, cart, bottom menu, footer and support chat. (The cashier
+  // interface, CashierMode, is not wired; a role never opens the admin panel —
+  // that needs a Supabase admin session in admin_users.)
 
   // Determine which page we're on from the pathname
   const isLoginPage = pathname === '/login';
@@ -73,17 +73,6 @@ export default function ClientShopLayout({ children }) {
             Qayta urinish
           </button>
         </div>
-      </div>
-    );
-  }
-
-  // Cashier mode
-  if (isCashier) {
-    return (
-      <div className="min-h-screen bg-gray-50">
-        <Suspense fallback={<PageLoader />}>
-          {children}
-        </Suspense>
       </div>
     );
   }
