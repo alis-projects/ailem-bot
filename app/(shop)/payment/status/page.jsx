@@ -4,29 +4,25 @@ import { useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useAppNavigate } from '../../../../src/hooks/useAppNavigate';
 import PaymentStatusPage from '../../../../src/components/pages/PaymentStatusPage';
+import { readStatusToken, rememberStatusToken, stripHashFromAddress } from '../../../../src/utils/orderStatusToken';
 
 export default function PaymentStatusRoute() {
   const onNavigate = useAppNavigate();
   const searchParams = useSearchParams();
   const orderId = searchParams.get('order');
   const paymentMethod = searchParams.get('method');
-  const urlToken = searchParams.get('t');
 
-  // The order's status token (from the Payme return link) is kept for this
-  // tab only and removed from the address bar, so it is not shared by
-  // copying the link or kept in the browser history.
-  const storageKey = orderId ? `orderStatusToken:${orderId}` : null;
-  const [statusToken] = useState(() => {
-    if (urlToken) return urlToken;
-    try { return storageKey ? sessionStorage.getItem(storageKey) : null; } catch { return null; }
-  });
+  // The order's status token comes in the URL fragment (#t=…) of the Payme
+  // return link — never in the query, so it is not sent to the server, not
+  // logged and not passed on as Referer. It is read during the first render
+  // (before GlobalEffects tidies pendingPayment), kept for this tab and the
+  // fragment is removed from the address bar.
+  const [{ token: statusToken, fromHash }] = useState(() => readStatusToken(orderId));
   useEffect(() => {
-    if (!urlToken || !storageKey) return;
-    try { sessionStorage.setItem(storageKey, urlToken); } catch { /* private mode */ }
-    const url = new URL(window.location.href);
-    url.searchParams.delete('t');
-    window.history.replaceState(window.history.state, '', url.pathname + url.search);
-  }, [urlToken, storageKey]);
+    if (!statusToken) return;
+    rememberStatusToken(orderId, statusToken);
+    if (fromHash) stripHashFromAddress();
+  }, [orderId, statusToken, fromHash]);
 
   return (
     <PaymentStatusPage
