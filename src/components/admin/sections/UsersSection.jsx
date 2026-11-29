@@ -6,6 +6,7 @@ import { exportUsers } from '../../../utils/csvExport';
 import { useToast } from '../../../context/ToastContext';
 import { useConfirm } from '../../../context/ConfirmContext';
 import { userMatchesSearch, orderPhonesByUser } from '../../../utils/userSearch';
+import { ordersByUser, customersWithOrders, ACTIVE_TODAY_UNKNOWN } from '../../../utils/userStats';
 import UserBonusCard from './UserBonusCard';
 
 // manual correction limits (admin_adjust_bonus refuses anything else)
@@ -30,6 +31,7 @@ const UsersSection = ({ onOpenOrder }) => {
 
   // phones from each customer's orders (most profiles have no phone)
   const orderPhones = useMemo(() => orderPhonesByUser(orders), [orders]);
+  const orderStats = useMemo(() => ordersByUser(orders), [orders]);
   const roleOf = (u) => u.role || 'customer';
 
   const searchedUsers = users.filter(user =>
@@ -161,7 +163,7 @@ const UsersSection = ({ onOpenOrder }) => {
       <div className="flex items-center justify-between mb-6">
         <h3 className="a-muted" style={{ fontSize: 16, fontWeight: 650 }}>Foydalanuvchilarni boshqarish</h3>
         <button
-          onClick={() => exportUsers(users)}
+          onClick={() => exportUsers(users, { orders })}
           className="a-btn"
         >
           <Download className="w-4 h-4" />
@@ -216,7 +218,7 @@ const UsersSection = ({ onOpenOrder }) => {
           <div className="flex items-center justify-between">
             <div>
               <p className="a-muted" style={{ fontSize: 12.5, fontWeight: 500, marginBottom: 4 }}>Bugun faol</p>
-              <p className="a-kpi-val">-</p>
+              <p className="a-kpi-val" title="Mijozlarning kirishi va tashriflari yozilmaydi" style={{ fontSize: 15 }}>{ACTIVE_TODAY_UNKNOWN}</p>
             </div>
             <div className="a-kpi-ico" style={{ color: 'var(--accent)', background: 'color-mix(in srgb, currentColor 13%, transparent)' }}>
               <TrendingUp className="w-4 h-4" />
@@ -227,7 +229,7 @@ const UsersSection = ({ onOpenOrder }) => {
           <div className="flex items-center justify-between">
             <div>
               <p className="a-muted" style={{ fontSize: 12.5, fontWeight: 500, marginBottom: 4 }}>Buyurtmali</p>
-              <p className="a-kpi-val">{users.filter(u => u.totalOrders > 0).length}</p>
+              <p className="a-kpi-val" title="Kamida bitta buyurtmasi bor mijozlar">{customersWithOrders(users, orderStats)}</p>
             </div>
             <div className="a-kpi-ico text-orange-500" style={{ background: 'color-mix(in srgb, currentColor 13%, transparent)' }}>
               <ShoppingBag className="w-4 h-4" />
