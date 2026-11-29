@@ -5,6 +5,7 @@ import { useOrders } from '../../hooks/useOrders';
 import { formatPrice, formatDate, getStatusColor } from '../../utils/helpers';
 import { UserContext } from '../../context/UserContext';
 import { AdminContext } from '../../context/AdminContext';
+import { itemProductId, RECEIVED_STATUSES } from '../../utils/myReviews';
 
 const OrderHistoryPage = ({ onNavigate }) => {
   const { user } = useContext(UserContext);
@@ -47,9 +48,10 @@ const OrderHistoryPage = ({ onNavigate }) => {
           <div className="space-y-3">
             {userOrders.map((order) => {
               // Check if all items in this order have been reviewed
-              const hasUnreviewedItems = order.items.some(item => 
-                !userReviews.some(review => 
-                  (review.product_id || review.productId) === item.productId
+              // old (id / name) and new (productId / productName) item formats
+              const hasUnreviewedItems = (order.items || []).some(item =>
+                itemProductId(item) && !userReviews.some(review =>
+                  String(review.product_id || review.productId) === itemProductId(item)
                 )
               );
 
@@ -137,7 +139,7 @@ const OrderCard = ({ order, onViewDetails, onWriteReview, hasUnreviewedItems }) 
         </div>
 
         {/* Review Button for Delivered Orders with Unreviewed Items */}
-        {order.status === 'delivered' && hasUnreviewedItems && (
+        {RECEIVED_STATUSES.includes(order.status) && hasUnreviewedItems && (
           <button
             onClick={onWriteReview}
             className="w-full bg-accent text-white px-4 py-2 rounded-lg text-sm font-semibold hover:bg-red-700 transition-colors"
