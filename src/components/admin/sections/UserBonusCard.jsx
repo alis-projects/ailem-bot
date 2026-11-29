@@ -1,6 +1,6 @@
 import { useContext, useEffect, useMemo, useState } from 'react';
 import { AdminContext } from '../../../context/AdminContext';
-import { summarizeBonusAccount, formatTashkent } from '../../../utils/userBonusAccount';
+import { summarizeBonusAccount, formatTashkent, checkText } from '../../../utils/userBonusAccount';
 import { statusLabelUz } from '../../../utils/orderCard';
 import { formatPrice } from '../../../utils/helpers';
 
@@ -39,7 +39,8 @@ export default function UserBonusCard({ user, onOpenOrder }) {
   );
 
   if (error) {
-    return <div role="alert" className="text-sm" style={{ color: 'var(--danger)' }}>Bonus tarixini yuklab bo'lmadi. Qayta oching.</div>;
+    // a failed read is its own state: never shown as an empty history
+    return <div role="alert" data-check="load_error" className="text-sm" style={{ color: 'var(--danger)' }}>Bonus tarixini yuklab bo'lmadi — balans va qarz tekshirilmadi. Qayta oching.</div>;
   }
   if (!account) {
     return <div className="text-sm a-muted">Bonus tarixi yuklanmoqda...</div>;
@@ -63,10 +64,8 @@ export default function UserBonusCard({ user, onOpenOrder }) {
         </div>
         <div>
           <p className="a-faint" style={{ fontSize: 11, textTransform: 'uppercase', fontWeight: 500, marginBottom: 4 }}>Tarix bilan solishtirish</p>
-          <p style={{ fontSize: 13, margin: 0, color: s.matches === false ? 'var(--danger)' : 'var(--text)' }}>
-            {s.matches === null ? "Tarix yo'q"
-              : s.matches ? 'Balans tarix bilan mos'
-              : `Mos emas: tarix bo'yicha ${s.fromHistory} ball`}
+          <p data-check={s.check} style={{ fontSize: 13, margin: 0, color: s.check === 'mismatch' || s.check === 'unconfirmed' ? 'var(--danger)' : 'var(--text)' }}>
+            {checkText(s)}
             {!s.complete && ' (tarix to\'liq yuklanmadi)'}
           </p>
         </div>
