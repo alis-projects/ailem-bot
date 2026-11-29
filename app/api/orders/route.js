@@ -23,6 +23,7 @@
 // account link and no bonus discount.
 import { NextResponse } from 'next/server';
 import { randomInt, randomUUID } from 'crypto';
+import { newStatusToken } from '../../../src/lib/orderStatusToken';
 import { createServerSupabaseClient } from '../../../src/lib/supabase-server';
 import { rateLimit } from '../../../src/lib/rate-limit';
 import { priceOrder, PricingError, SELF_PICKUP_COURIER, MAX_LINES } from '../../../src/lib/orderPricing';
@@ -186,6 +187,8 @@ export async function POST(request) {
   const now = Date.now();
   const orderNumber = `ORD-${now}-${randomInt(1000)}`;
   const paymeOrderId = `${now}${String(randomInt(1000)).padStart(3, '0')}`;
+  // the buyer's proof for the payment status page (only the hash is stored)
+  const statusToken = newStatusToken();
   const row = {
     id: randomUUID(),
     order_number: orderNumber,
@@ -205,7 +208,8 @@ export async function POST(request) {
     payme_order_id: paymeOrderId,
     payment_method: 'payme',
     status: 'pending',
-    date: new Date(now).toISOString().split('T')[0]
+    date: new Date(now).toISOString().split('T')[0],
+    status_token_hash: statusToken.hash
   };
   // One DB transaction: reserve the bonus points (only if the balance still
   // covers them; concurrent orders on one balance serialize on the user row)
@@ -226,7 +230,7 @@ export async function POST(request) {
     }
     return bad('TOTAL_MISMATCH', "Bonus balansi o'zgardi. Yangi summani tekshiring", 409, { quote: publicQuote(fresh.quote) });
   }
-  return NextResponse.json({ order: { orderNumber, paymeOrderId, ...publicQuote(quote) } }, { status: 201 });
+  return NextResponse.json({ order: { orderNumber, paymeOrderId, statusToken: statusToken.token, ...publicQuote(quote) } }, { status: 201 });
 }
 
 // Configuration health for the release runbook: reports only whether the

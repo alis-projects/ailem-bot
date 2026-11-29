@@ -47,11 +47,13 @@ export default function GlobalEffects() {
   useEffect(() => {
     const urlOrderId = searchParams.get('order');
     const urlPaymentMethod = searchParams.get('method');
+    const urlToken = searchParams.get('t');
+    const tokenParam = (tok) => (tok ? `&t=${encodeURIComponent(tok)}` : '');
 
     if (urlOrderId && urlPaymentMethod) {
       removeFromLocalStorage('pendingPayment');
       router.push(
-        `/payment/status?order=${urlOrderId}&method=${urlPaymentMethod}`
+        `/payment/status?order=${encodeURIComponent(urlOrderId)}&method=${encodeURIComponent(urlPaymentMethod)}${tokenParam(urlToken)}`
       );
       return;
     }
@@ -59,12 +61,12 @@ export default function GlobalEffects() {
     // Check localStorage for pending payment
     const pendingPayment = loadFromLocalStorage('pendingPayment');
     if (pendingPayment) {
-      const { orderId, paymentMethod, timestamp } = pendingPayment;
+      const { orderId, paymentMethod, statusToken, timestamp } = pendingPayment;
       const oneHourAgo = Date.now() - 60 * 60 * 1000;
       if (timestamp > oneHourAgo) {
         removeFromLocalStorage('pendingPayment');
         router.push(
-          `/payment/status?order=${orderId}&method=${paymentMethod}`
+          `/payment/status?order=${encodeURIComponent(orderId)}&method=${encodeURIComponent(paymentMethod)}${tokenParam(statusToken)}`
         );
       } else {
         removeFromLocalStorage('pendingPayment');

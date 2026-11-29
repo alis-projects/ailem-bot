@@ -5,7 +5,7 @@ import { ordersAPI } from '../../services/api';
 import { useCart } from '../../hooks/useCart';
 import { UserContext } from '../../context/UserContext';
 
-const PaymentStatusPage = ({ orderId, paymentMethod, onNavigate }) => {
+const PaymentStatusPage = ({ orderId, paymentMethod, statusToken = null, onNavigate }) => {
   const { clearCart } = useCart();
   const { user } = useContext(UserContext);
   const [status, setStatus] = useState('checking'); // checking, success, failed, timeout, error
@@ -51,7 +51,10 @@ const PaymentStatusPage = ({ orderId, paymentMethod, onNavigate }) => {
       console.log('🔍 Checking order status for:', orderId);
       // getSelfByRef (RPC) fetches this single order by its ref — customers use the
       // anon key, for which blanket SELECT on `orders` is blocked by RLS.
-      const orderData = await ordersAPI.getSelfByRef(orderId);
+      const orderData = await ordersAPI.getSelfByRef(orderId, statusToken);
+      // 'public' = this browser has no proof that it is the buyer's: only the
+      // number and status are known, nothing is changed here (no cart clearing)
+      const isBuyer = orderData.access === 'owner' || orderData.access === 'token';
       console.log('📦 Order data received:', {
         id: orderData.id,
         status: orderData.status,
@@ -60,7 +63,7 @@ const PaymentStatusPage = ({ orderId, paymentMethod, onNavigate }) => {
 
       if (orderData.status === 'approved') {
         console.log('✅ Payment successful!');
-        clearCart();
+        if (isBuyer) clearCart();
 
         // Bonus points used in this order were reserved on the server when the
         // order was created and are settled by the database when the payment is
@@ -71,7 +74,7 @@ const PaymentStatusPage = ({ orderId, paymentMethod, onNavigate }) => {
 
         // Auto-redirect to order details page after 4 seconds (only for logged-in users)
         // Guest users see a login prompt instead
-        if (!user?.isGuest) {
+        if (!user?.isGuest && orderData.access === 'owner') {
           setTimeout(() => {
             onNavigate('orderDetails', { orderId });
           }, 4000);
@@ -91,7 +94,7 @@ const PaymentStatusPage = ({ orderId, paymentMethod, onNavigate }) => {
       setNetworkError(true);
       return false;
     }
-  }, [orderId, onNavigate]);
+  }, [orderId, statusToken, onNavigate]);
 
   const resetAndRetry = () => {
     setStatus('checking');
@@ -181,12 +184,14 @@ const PaymentStatusPage = ({ orderId, paymentMethod, onNavigate }) => {
             <div className="bg-white rounded-lg p-4 mb-4 text-sm">
               <div className="flex justify-between mb-2">
                 <span className="text-gray-600">{t('payment.orderNumber')}:</span>
-                <span className="font-semibold">{order.id}</span>
+                <span className="font-semibold">{order.orderNumber || order.id}</span>
               </div>
-              <div className="flex justify-between">
-                <span className="text-gray-600">{t('payment.amount')}:</span>
-                <span className="font-semibold">{order.total} so'm</span>
-              </div>
+              {order.access !== 'public' && order.total != null && (
+                <div className="flex justify-between">
+                  <span className="text-gray-600">{t('payment.amount')}:</span>
+                  <span className="font-semibold">{order.total} so'm</span>
+                </div>
+              )}
             </div>
           )}
           <div className="space-y-3">
@@ -227,14 +232,21 @@ const PaymentStatusPage = ({ orderId, paymentMethod, onNavigate }) => {
                 <span className="text-gray-600">{t('payment.orderNumber')}:</span>
                 <span className="font-semibold">{order.orderNumber || order.id}</span>
               </div>
-              <div className="flex justify-between">
-                <span className="text-gray-600">{t('payment.paymentMethod')}:</span>
-                <span className="font-semibold capitalize">{paymentMethod}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-gray-600">{t('payment.amount')}:</span>
-                <span className="font-semibold">{order.total} so'm</span>
-              </div>
+              {/* amount and method only for the buyer (session or status token) */}
+              {order.access !== 'public' && (
+                <>
+                  <div className="flex justify-between">
+                    <span className="text-gray-600">{t('payment.paymentMethod')}:</span>
+                    <span className="font-semibold capitalize">{order.paymentMethod || paymentMethod}</span>
+                  </div>
+                  {order.total != null && (
+                    <div className="flex justify-between">
+                      <span className="text-gray-600">{t('payment.amount')}:</span>
+                      <span className="font-semibold">{order.total} so'm</span>
+                    </div>
+                  )}
+                </>
+              )}
               <div className="flex justify-between">
                 <span className="text-gray-600">{t('payment.status')}:</span>
                 <span className="text-green-600 font-semibold">{t('payment.approved')}</span>

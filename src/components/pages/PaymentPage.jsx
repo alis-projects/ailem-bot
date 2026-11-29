@@ -107,10 +107,12 @@ const PaymentPage = ({ checkoutData, onNavigate }) => {
       }
       const orderId = order.orderNumber;
       const paymeOrderId = order.paymeOrderId;
+      // the buyer's proof for the status page (also after Payme, in any browser)
+      const statusToken = order.statusToken || null;
 
       // Build return URL using pathname routing
       const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://www.ailem.uz';
-      const returnUrl = `${appUrl}/payment/status?order=${orderId}&method=payme`;
+      const returnUrl = `${appUrl}/payment/status?order=${orderId}&method=payme${statusToken ? `&t=${encodeURIComponent(statusToken)}` : ''}`;
 
       const paymentUrl = generatePaymeLink({
         orderId: paymeOrderId,
@@ -126,6 +128,7 @@ const PaymentPage = ({ checkoutData, onNavigate }) => {
       saveToLocalStorage('pendingPayment', {
         orderId,
         paymentMethod: 'payme',
+        statusToken,
         timestamp: Date.now()
       });
 

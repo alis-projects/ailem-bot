@@ -16,6 +16,10 @@ import { sortCategories } from '../utils/categories';
 // COMBINED RPC — single round-trip for essential data
 // ============================================
 
+// Review columns anyone may read (secure-public-reviews-and-order-status.sql):
+// no user_id / order_id of the author
+export const PUBLIC_REVIEW_COLUMNS = 'id, product_id, user_name, rating, comment, images, verified, approved, created_at';
+
 export const essentialDataAPI = {
   // Fetches products + categories + reviews in ONE database call
   // Saves ~1.3s by eliminating extra network round-trips
@@ -57,7 +61,6 @@ export const essentialDataAPI = {
         .filter(r => r.product_id === product.id)
         .map(r => ({
           id: r.id,
-          userId: r.user_id,
           userName: r.user_name,
           rating: r.rating,
           comment: r.comment,
@@ -276,7 +279,7 @@ export const productsAPI = {
     if (!reviews) {
       const { data: reviewsData, error: reviewsError } = await supabase
         .from('reviews')
-        .select('*')
+        .select(PUBLIC_REVIEW_COLUMNS)
         .eq('approved', true);
 
       if (reviewsError) console.error('Failed to fetch reviews:', reviewsError);
@@ -297,7 +300,6 @@ export const productsAPI = {
         ...(product.uzum_url !== undefined && { uzumUrl: product.uzum_url }),
         reviews: productReviews.map(r => ({
           id: r.id,
-          userId: r.user_id,
           userName: r.user_name,
           rating: r.rating,
           comment: r.comment,
@@ -323,7 +325,7 @@ export const productsAPI = {
     // Fetch reviews for this product
     const { data: reviews, error: reviewsError } = await supabase
       .from('reviews')
-      .select('*')
+      .select(PUBLIC_REVIEW_COLUMNS)
       .eq('product_id', id)
       .eq('approved', true);
 
@@ -340,7 +342,6 @@ export const productsAPI = {
       variants: data.variants || [],
       reviews: (reviews || []).map(r => ({
         id: r.id,
-        userId: r.user_id,
         userName: r.user_name,
         rating: r.rating,
         comment: r.comment,
@@ -464,7 +465,7 @@ export const productsAPI = {
       let reviews = [];
       try {
         const reviewsResult = await Promise.race([
-          supabase.from('reviews').select('*').eq('product_id', id).eq('approved', true),
+          supabase.from('reviews').select(PUBLIC_REVIEW_COLUMNS).eq('product_id', id).eq('approved', true),
           new Promise((resolve) => setTimeout(() => resolve({ data: [], error: null }), 10000))
         ]);
         reviews = reviewsResult.data || [];
@@ -483,7 +484,6 @@ export const productsAPI = {
         aPlusContent: data.a_plus_content,
         reviews: (reviews || []).map(r => ({
           id: r.id,
-          userId: r.user_id,
           userName: r.user_name,
           rating: r.rating,
           comment: r.comment,
@@ -1161,14 +1161,20 @@ export const ordersAPI = {
   },
 
   // One order by ref (order_number or UUID) — payment-status polling. The
-  // server returns the whole order to its owner, and to anyone else (guests)
-  // only the status fields, never the delivery details.
-  async getSelfByRef(ref) {
-    const res = await fetch(`/api/orders/status?ref=${encodeURIComponent(String(ref))}`, { credentials: 'same-origin', cache: 'no-store' });
+  // server returns the whole order to its owner (session), the status and
+  // amounts to whoever has the order's status token (handed out when the
+  // order was created, also in the Payme return link), and to anyone else
+  // only the order number and status. → mapped order + .access
+  async getSelfByRef(ref, statusToken = null) {
+    const res = await fetch(`/api/orders/status?ref=${encodeURIComponent(String(ref))}`, {
+      credentials: 'same-origin',
+      cache: 'no-store',
+      headers: statusToken ? { 'x-order-token': statusToken } : {}
+    });
     if (res.status === 404) throw new Error(`Order not found: ${ref}`);
     if (!res.ok) throw new Error(`orders/status: ${res.status}`);
-    const { order } = await res.json();
-    return this._mapOrderFromDB(order);
+    const { order, access } = await res.json();
+    return { ...this._mapOrderFromDB(order), access: access || 'public' };
   },
 
   // A cashier's own POS orders (CashierMode today's-sales). Uses get_cashier_orders RPC.
@@ -1377,7 +1383,7 @@ export const reviewsAPI = {
   async getApprovedByProductId(productId) {
     const { data, error } = await supabase
       .from('reviews')
-      .select('*')
+      .select(PUBLIC_REVIEW_COLUMNS)
       .eq('product_id', productId)
       .eq('approved', true)
       .order('created_at', { ascending: false });
