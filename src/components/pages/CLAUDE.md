@@ -93,7 +93,7 @@ Per-variant weight: `handleAddToCart` overrides `product.weight` with variant's 
 
 ### ReferralsPage
 - Shows `user.referrals` count and referral link
-- Commission rate loaded from `localStorage('bonusConfig')`
+- Commission rate from `GET /api/referral-rate` → `{ rate, enabled }` (only this rate; same rule as `payment_internal.fulfill_order`, `src/lib/referralRate.js`). 0 → «o'chirilgan»; load error → message + «Qayta urinish», never a made-up %
 - All strings in Uzbek
 
 ### LoginPage
