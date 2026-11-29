@@ -22,6 +22,15 @@ export const BONUS_KINDS = {
   debt_restored:        { sign: 0,  label: 'Qarz qayta tiklandi', debt: 1 }
 };
 
+export function checkText(s) {
+  switch (s.check) {
+    case 'no_history': return "Tarix yo'q";
+    case 'unconfirmed': return `Tarix yo'q — ${s.balance} ball balans tarix bilan tasdiqlanmagan`;
+    case 'match': return 'Balans tarix bilan mos';
+    default: return `Mos emas: tarix bo'yicha ${s.fromHistory} ball`;
+  }
+}
+
 export const formatTashkent = (value) => {
   const d = new Date(value);
   if (Number.isNaN(d.getTime())) return '';
@@ -62,11 +71,15 @@ export function summarizeBonusAccount(user, account) {
     .map(d => ({ id: d.id, orderId: d.order_id, orderNumber: numbers[d.order_id] || d.order_id, role: d.role, amount: Number(d.amount) || 0, remaining: Number(d.remaining) || 0, at: d.created_at }));
   const debtTotal = openDebts.reduce((a, d) => a + d.remaining, 0);
 
-  // history ↔ balance (the history is complete only when it starts with the
-  // opening balance or is empty for a zero balance)
+  // history ↔ balance
+  //   no_history   — nothing recorded and the balance is 0
+  //   unconfirmed  — nothing recorded but the balance is not 0
+  //   match / mismatch — the usual check against the recorded history
   const fromHistory = rows.reduce((a, r) => a + r.signed, 0);
-  const covered = rows.length > 0 || balance === 0;
-  const matches = covered ? fromHistory === balance : null;
+  let check;
+  if (rows.length === 0) check = balance === 0 ? 'no_history' : 'unconfirmed';
+  else check = fromHistory === balance ? 'match' : 'mismatch';
+  const matches = check === 'match' ? true : check === 'mismatch' ? false : null;
 
-  return { balance, debtTotal, openDebts, rows, fromHistory, matches, complete: account?.complete !== false };
+  return { balance, debtTotal, openDebts, rows, fromHistory, check, matches, complete: account?.complete !== false };
 }

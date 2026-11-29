@@ -2,7 +2,7 @@
 import React from 'react';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, test, vi } from 'vitest';
-import { summarizeBonusAccount, BONUS_KINDS, formatTashkent } from '../utils/userBonusAccount';
+import { summarizeBonusAccount, BONUS_KINDS, formatTashkent, checkText } from '../utils/userBonusAccount';
 import { AdminContext } from '../context/AdminContext';
 import UserBonusCard from '../components/admin/sections/UserBonusCard';
 
@@ -38,10 +38,15 @@ describe('summarizeBonusAccount', () => {
     expect(s.rows.find(r => r.id === 6)).toMatchObject({ signed: 500, reason: 'Kompensatsiya', actor: 'admin@ailem.uz' });
   });
 
-  test('a mismatch and an empty history are shown as such', () => {
-    expect(summarizeBonusAccount({ ...user, bonusPoints: 7000 }, account).matches).toBe(false);
-    expect(summarizeBonusAccount({ id: 'x', bonusPoints: 0 }, { history: [], debts: [] }).matches).toBe(true);
-    expect(summarizeBonusAccount({ id: 'x', bonusPoints: 50 }, { history: [], debts: [] }).matches).toBe(null);
+  test('four comparison states', () => {
+    const a = summarizeBonusAccount(user, account);
+    expect([a.check, checkText(a)]).toEqual(['match', 'Balans tarix bilan mos']);
+    const b = summarizeBonusAccount({ ...user, bonusPoints: 7000 }, account);
+    expect([b.check, checkText(b)]).toEqual(['mismatch', "Mos emas: tarix bo'yicha 6500 ball"]);
+    const c = summarizeBonusAccount({ id: 'x', bonusPoints: 0 }, { history: [], debts: [] });
+    expect([c.check, checkText(c)]).toEqual(['no_history', "Tarix yo'q"]);
+    const d = summarizeBonusAccount({ id: 'x', bonusPoints: 50 }, { history: [], debts: [] });
+    expect([d.check, checkText(d)]).toEqual(['unconfirmed', "Tarix yo'q — 50 ball balans tarix bilan tasdiqlanmagan"]);
   });
 
   test('times are shown in Tashkent', () => {
@@ -81,8 +86,18 @@ describe('UserBonusCard', () => {
     expect(onOpenOrder).toHaveBeenCalledWith(O2);
   });
 
-  test('refused / failed read shows an error, not zeros', async () => {
+  test('refused / failed read shows its own error, not an empty history', async () => {
     await renderCard(vi.fn().mockRejectedValue(new Error('permission denied')));
     expect(screen.getByRole('alert').textContent).toContain("Bonus tarixini yuklab bo'lmadi");
+    expect(screen.queryByText("Tarix yo'q")).toBeNull();
+    expect(screen.queryByText(/ball$/)).toBeNull();
+  });
+
+  test('customer without history: «Tarix yo\'q»; non-zero balance: not confirmed', async () => {
+    const { unmount } = render(<AdminContext.Provider value={{ orders: [], getUserBonusAccount: vi.fn().mockResolvedValue({ history: [], debts: [], orderNumbers: {} }) }}><UserBonusCard user={{ id: 'z', bonusPoints: 0 }} /></AdminContext.Provider>);
+    expect(await screen.findByText("Tarix yo'q")).toBeTruthy();
+    unmount();
+    render(<AdminContext.Provider value={{ orders: [], getUserBonusAccount: vi.fn().mockResolvedValue({ history: [], debts: [], orderNumbers: {} }) }}><UserBonusCard user={{ id: 'z', bonusPoints: 1200 }} /></AdminContext.Provider>);
+    expect(await screen.findByText("Tarix yo'q — 1200 ball balans tarix bilan tasdiqlanmagan")).toBeTruthy();
   });
 });
