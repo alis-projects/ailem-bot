@@ -1,15 +1,24 @@
-import { useState, useContext, useMemo } from 'react';
+import { useState, useContext, useMemo, useRef } from 'react';
 import { Users as UsersIcon, TrendingUp, ShoppingBag, ChevronRight, Download, UserCog, Store, Plus, Minus } from 'lucide-react';
 import { AdminContext } from '../../../context/AdminContext';
 import { formatDate } from '../../../utils/helpers';
 import { exportUsers } from '../../../utils/csvExport';
 import { useToast } from '../../../context/ToastContext';
+import { useConfirm } from '../../../context/ConfirmContext';
 import { userMatchesSearch, orderPhonesByUser } from '../../../utils/userSearch';
 import UserBonusCard from './UserBonusCard';
+
+// manual correction limits (admin_adjust_bonus refuses anything else)
+const BONUS_MIN = 1;
+const BONUS_MAX = 100000000;
+const formatPoints = (n) => Number(n).toLocaleString('ru-RU').replace(/\u00a0|\u202f/g, ' ');
 
 const UsersSection = ({ onOpenOrder }) => {
   const { users, orders, updateUserBonusPoints, updateUserRole } = useContext(AdminContext);
   const toast = useToast();
+  const confirm = useConfirm();
+  // one correction at a time: set on the first click, before the confirmation
+  const bonusBusy = useRef(false);
   const [expandedUser, setExpandedUser] = useState(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [roleFilter, setRoleFilter] = useState('all');
@@ -65,42 +74,66 @@ const UsersSection = ({ onOpenOrder }) => {
   };
 
   const handleBonusUpdate = async (userId, delta) => {
-    const amount = parseInt(bonusAmount);
-    if (!amount || amount <= 0) {
-      toast.error('Miqdorni kiriting');
-      return;
-    }
+    if (bonusBusy.current) return;              // a click while one is open / saving
     const user = users.find(u => u.id === userId);
     if (!user) return;
+
+    // the same limits as admin_adjust_bonus: whole points, 1 … 100 000 000
+    const raw = String(bonusAmount ?? '').trim();
+    const amount = /^\d+$/.test(raw) ? Number(raw) : NaN;
+    if (!Number.isSafeInteger(amount) || amount < BONUS_MIN || amount > BONUS_MAX) {
+      toast.error(raw === ''
+        ? 'Miqdorni kiriting'
+        : `Miqdor ${formatPoints(BONUS_MIN)} dan ${formatPoints(BONUS_MAX)} gacha butun son bo'lishi kerak`);
+      return;
+    }
     const reason = bonusReason.trim();
     if (reason.length < 3) {
       toast.error("Sababini yozing (kamida 3 belgi)");
       return;
     }
-
-    const actualDelta = delta === 'add' ? amount : -amount;
-    const currentPoints = user.bonusPoints || 0;
+    const currentPoints = Number(user.bonusPoints) || 0;
     if (delta === 'deduct' && amount > currentPoints) {
-      toast.error(`Foydalanuvchida faqat ${currentPoints} ball bor`);
+      toast.error(`Foydalanuvchida faqat ${formatPoints(currentPoints)} ball bor`);
       return;
     }
+    const actualDelta = delta === 'add' ? amount : -amount;
+    const after = currentPoints + actualDelta;
 
+    bonusBusy.current = true;
     setUpdatingBonus(true);
     try {
+      const ok = await confirm({
+        title: delta === 'add' ? "Bonus qo'shishni tasdiqlang" : 'Bonus ayirishni tasdiqlang',
+        type: delta === 'add' ? 'info' : 'warning',
+        confirmText: delta === 'add' ? `+${formatPoints(amount)} ball qo'shish` : `−${formatPoints(amount)} ball ayirish`,
+        message: (
+          <span data-testid="bonus-confirm">
+            Mijoz: <strong>{user.name || user.username || user.id}</strong><br />
+            Amal: <strong>{delta === 'add' ? "Qo'shish" : 'Ayirish'} {delta === 'add' ? '+' : '−'}{formatPoints(amount)} ball</strong><br />
+            Balans: {formatPoints(currentPoints)} → <strong>{formatPoints(after)}</strong> ball<br />
+            Sabab: {reason}
+          </span>
+        )
+      });
+      if (!ok) return;                            // cancelled: nothing is sent
+
       await updateUserBonusPoints(userId, actualDelta, reason);
-      toast.success(`${user.name}: ${delta === 'add' ? '+' : '-'}${amount} ball`);
+      toast.success(`${user.name}: ${delta === 'add' ? '+' : '−'}${formatPoints(amount)} ball`);
       setBonusEditUser(null);
       setBonusAmount('');
       setBonusReason('');
     } catch (error) {
       console.error('Failed to update bonus points:', error);
       toast.error(
-        error?.code === 'insufficient' ? `Foydalanuvchida faqat ${error.old ?? 0} ball bor`
+        error?.code === 'insufficient' ? `Foydalanuvchida faqat ${formatPoints(error.old ?? 0)} ball bor`
           : error?.code === 'forbidden' ? "Bonusni o'zgartirishga ruxsat yo'q"
           : error?.code === 'reason_required' ? "Sababini yozing (kamida 3 belgi)"
+          : error?.code === 'bad_amount' ? `Miqdor ${formatPoints(BONUS_MIN)} dan ${formatPoints(BONUS_MAX)} gacha butun son bo'lishi kerak`
           : 'Ballni yangilashda xatolik'
       );
     } finally {
+      bonusBusy.current = false;
       setUpdatingBonus(false);
     }
   };
@@ -254,6 +287,9 @@ const UsersSection = ({ onOpenOrder }) => {
                           <input
                             type="number"
                             min="1"
+                            max="100000000"
+                            step="1"
+                            aria-label="Bonus miqdori"
                             value={bonusAmount}
                             onChange={(e) => setBonusAmount(e.target.value)}
                             placeholder="0"

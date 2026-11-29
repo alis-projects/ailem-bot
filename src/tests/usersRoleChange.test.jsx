@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, test, vi } from 'vitest';
 
 const m = vi.hoisted(() => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() }, audit: vi.fn() }));
 vi.mock('../context/ToastContext', () => ({ useToast: () => m.toast }));
+vi.mock('../context/ConfirmContext', () => ({ useConfirm: () => async () => true }));
 vi.mock('../utils/csvExport', () => ({ exportUsers: vi.fn() }));
 vi.mock('../services/auditLog', () => ({ logAuditAction: m.audit, AUDIT_ACTIONS: { USER_UPDATE: 'user.update' } }));
 
