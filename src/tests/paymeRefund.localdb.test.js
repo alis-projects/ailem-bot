@@ -84,7 +84,7 @@ describe.skipIf(!enabled)('Payme refund of a paid order (local)', () => {
     const { error } = await admin.auth.signInWithPassword({ email: env.adminEmail, password: env.adminPassword });
     expect(error).toBeNull();
     const c = (await service.from('app_settings').select('bonus_config').eq('id', 1).single()).data.bonus_config || {};
-    cfg = { purchase: Number(c.purchaseBonus) || 1, commission: Number(c.referralCommission) || 3 };
+    cfg = { purchase: Number(c.purchaseBonus ?? 1), commission: Number(c.referralCommission ?? 3) };
   });
 
   beforeEach(async () => { if (service) await clearDebts(); });

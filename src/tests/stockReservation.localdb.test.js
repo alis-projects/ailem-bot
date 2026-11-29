@@ -295,7 +295,7 @@ describe.skipIf(!enabled)('local stack: stock is checked at checkout and reserve
         .select('id').single();
       if (error) throw error;
       buyerId = data.id;
-      purchase.pct = Number((await service.from('app_settings').select('bonus_config').eq('id', 1).single()).data.bonus_config?.purchaseBonus) || 1;
+      purchase.pct = Number((await service.from('app_settings').select('bonus_config').eq('id', 1).single()).data.bonus_config?.purchaseBonus ?? 1);
     });
     afterAll(async () => {
       if (!buyerId) return;
