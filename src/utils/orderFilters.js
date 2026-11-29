@@ -33,17 +33,17 @@ export function inTashkentDayRange(value, from, to) {
   return true;
 }
 
-const digitsOf = (v) => String(v ?? '').replace(/\D/g, '');
+export const digitsOf = (v) => String(v ?? '').replace(/\D/g, '');
 // Uzbek numbers: compare without the 998 country code
-const localDigits = (d) => (d.length > 9 && d.startsWith('998') ? d.slice(3) : d);
-const normText = (v) => String(v ?? '')
+export const localDigits = (d) => (d.length > 9 && d.startsWith('998') ? d.slice(3) : d);
+export const normText = (v) => String(v ?? '')
   .toLowerCase()
   .replace(/[ʻʼ‘’`´]/g, "'")
   .replace(/\s+/g, ' ')
   .trim();
 
 // a query made only of phone characters: digits, spaces, + - ( )
-const PHONE_QUERY = /^[\d\s+\-()]+$/;
+export const PHONE_QUERY = /^[\d\s+\-()]+$/;
 
 export function orderSearchFields(order) {
   const d = order?.deliveryInfo || order?.delivery_info || {};
