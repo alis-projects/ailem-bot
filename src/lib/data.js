@@ -52,6 +52,8 @@ export async function getEssentialData({ lightweight = true } = {}) {
         userName: r.user_name,
         rating: r.rating,
         comment: r.comment,
+        images: Array.isArray(r.images) ? r.images : [],
+        verified: r.verified === true,
         date: r.created_at?.split('T')[0],
         approved: r.approved,
       }));

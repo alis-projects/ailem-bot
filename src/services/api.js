@@ -61,6 +61,8 @@ export const essentialDataAPI = {
           userName: r.user_name,
           rating: r.rating,
           comment: r.comment,
+          images: Array.isArray(r.images) ? r.images : [],
+          verified: r.verified === true,
           date: r.created_at?.split('T')[0],
           approved: r.approved
         }));
@@ -299,6 +301,8 @@ export const productsAPI = {
           userName: r.user_name,
           rating: r.rating,
           comment: r.comment,
+          images: Array.isArray(r.images) ? r.images : [],
+          verified: r.verified === true,
           date: r.created_at?.split('T')[0],
           approved: r.approved
         }))
@@ -340,6 +344,8 @@ export const productsAPI = {
         userName: r.user_name,
         rating: r.rating,
         comment: r.comment,
+        images: Array.isArray(r.images) ? r.images : [],
+        verified: r.verified === true,
         date: r.created_at?.split('T')[0],
         approved: r.approved
       }))
@@ -481,6 +487,8 @@ export const productsAPI = {
           userName: r.user_name,
           rating: r.rating,
           comment: r.comment,
+          images: Array.isArray(r.images) ? r.images : [],
+          verified: r.verified === true,
           date: r.created_at?.split('T')[0],
           approved: r.approved
         }))
@@ -1382,12 +1390,12 @@ export const reviewsAPI = {
   // takes the author from the session, checks the purchase and stores it as
   // waiting for moderation. Throws with .code (login_required,
   // purchase_required, already_reviewed, invalid_*).
-  async submit({ productId, orderId, rating, comment, images }) {
+  async submit({ productId, orderId, rating, comment, photoIds = [] }) {
     const res = await fetch('/api/reviews', {
       method: 'POST',
       credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ productId, orderId, rating, comment, images })
+      body: JSON.stringify({ productId, orderId, rating, comment, photoIds })
     });
     const json = await res.json().catch(() => ({}));
     if (!res.ok) {
@@ -1397,6 +1405,25 @@ export const reviewsAPI = {
       throw err;
     }
     return this._mapOwnReview(json.review);
+  },
+
+  // Customer: upload one photo for a review of this product (server checks
+  // the session, the right to review, size and real format). → { id, url }
+  // Throws with .code (login_required, purchase_required, already_reviewed,
+  // too_large, unsupported_type, too_many_photos, failed).
+  async uploadPhoto(file, productId) {
+    const form = new FormData();
+    form.append('productId', productId);
+    form.append('file', file);
+    const res = await fetch('/api/review-photos', { method: 'POST', credentials: 'same-origin', body: form });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const err = new Error(json.error || `review-photos: ${res.status}`);
+      err.code = json.error || (res.status === 413 ? 'too_large' : 'failed');
+      err.status = res.status;
+      throw err;
+    }
+    return json.photo;
   },
 
   // Customer: own reviews incl. those waiting for moderation ([] when signed out)
