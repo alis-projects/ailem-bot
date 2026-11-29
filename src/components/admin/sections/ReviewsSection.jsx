@@ -5,6 +5,7 @@ import { useToast } from '../../../context/ToastContext';
 import { useConfirm } from '../../../context/ConfirmContext';
 import { formatDate } from '../../../utils/helpers';
 import { exportReviews } from '../../../utils/csvExport';
+import ReviewPhotos from '../shared/ReviewPhotos';
 
 const ReviewsSection = () => {
   const { reviews, approveReview, deleteReview } = useContext(AdminContext);
@@ -158,6 +159,8 @@ const ReviewsSection = () => {
                     <p className="a-muted" style={{ lineHeight: 1.6 }}>{review.comment}</p>
                   </div>
                 )}
+
+                <ReviewPhotos images={review.images} />
 
                 <div className="flex gap-2 pt-4" style={{ borderTop: '1px solid var(--border)' }}>
                   {!review.approved && (

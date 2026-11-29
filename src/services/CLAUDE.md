@@ -160,3 +160,10 @@ console.log('📦 Order approved:', orderId);
 Emoji prefixes: `🔍` loading, `✅` success, `❌` error, `⚠️` warning, `🔄` refresh, `💾` save, `📥` receive, `💳` payment, `📦` order.
 
 All `console.*` stripped from production via `next.config.mjs` `compiler.removeConsole`.
+
+## Review photos (secure-review-photos.sql)
+
+- Customers never write to storage. `reviewsAPI.uploadPhoto(file, productId)` → `POST /api/review-photos` (session cookie, delivered purchase, no review yet; ≤ 5 MB; JPEG / PNG / WebP decided by the file's bytes; EXIF / XMP / text metadata removed) → private bucket `review-photos`, row in `public.review_photos` (server only).
+- `reviewsAPI.submit({ ..., photoIds })` — only photos this customer uploaded for this product and not attached yet; `images` links are refused.
+- `GET /api/review-photos/<id>` serves the file: everyone after approval, before that only the author (cookie) or an admin (`Authorization: Bearer`); admin cards load them with `components/admin/shared/ReviewPhotos.jsx`.
+- `product-images` accepts INSERT from admins only (restrictive policy `product_images_insert_admins_only`).

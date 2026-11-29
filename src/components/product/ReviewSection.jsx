@@ -1,6 +1,6 @@
 import { useState, useContext } from 'react';
 import { t } from "../../utils/translation-fallback";
-import { Star, Camera, X } from 'lucide-react';
+import { Star } from 'lucide-react';
 import { formatDate } from '../../utils/helpers';
 import { UserContext } from '../../context/UserContext';
 import { AdminContext } from '../../context/AdminContext';
@@ -11,7 +11,6 @@ const ReviewSection = ({ product }) => {
   const [showForm, setShowForm] = useState(false);
   const [rating, setRating] = useState(5);
   const [comment, setComment] = useState('');
-  const [reviewImages, setReviewImages] = useState([]);
 
   const approvedReviews = product.reviews?.filter(r => r.approved) || [];
 
@@ -21,25 +20,6 @@ const ReviewSection = ({ product }) => {
     order.status === 'approved' &&
     order.items.some(item => item.productId === product.id)
   ) || false;
-
-  const handleImageUpload = (e) => {
-    const files = Array.from(e.target.files);
-    const validFiles = files.filter(file => file.type.startsWith('image/'));
-
-    if (reviewImages.length + validFiles.length > 5) {
-      alert(t('reviews.maxPhotos') || 'You can only upload up to 5 images');
-      return;
-    }
-
-    const newImageUrls = validFiles.map(file => URL.createObjectURL(file));
-    setReviewImages([...reviewImages, ...newImageUrls]);
-  };
-
-  const handleRemoveImage = (index) => {
-    // Revoke the object URL to free up memory
-    URL.revokeObjectURL(reviewImages[index]);
-    setReviewImages(reviewImages.filter((_, i) => i !== index));
-  };
 
   const handleSubmitReview = async (e) => {
     e.preventDefault();
@@ -54,7 +34,6 @@ const ReviewSection = ({ product }) => {
       userName: user.name,
       rating,
       comment,
-      images: reviewImages,
       date: new Date().toISOString().split('T')[0]
     };
 
@@ -70,11 +49,9 @@ const ReviewSection = ({ product }) => {
       return;
     }
 
-    // Reset form and revoke object URLs
-    reviewImages.forEach(url => URL.revokeObjectURL(url));
+    // Reset form
     setComment('');
     setRating(5);
-    setReviewImages([]);
     setShowForm(false);
 
     alert(t('reviews.thankYou') || 'Review submitted! It will appear after admin approval.');
@@ -133,56 +110,7 @@ const ReviewSection = ({ product }) => {
             />
           </div>
 
-          {/* Image Upload Section */}
-          <div className="mb-4">
-            <label className="block text-sm font-semibold mb-2">
-              <Camera className="w-4 h-4 inline mr-1" />
-              {t('reviews.addPhotos')}
-            </label>
-
-            {/* File Input Button */}
-            {reviewImages.length < 5 && (
-              <label className="w-full flex items-center justify-center gap-2 bg-gray-100 text-gray-700 py-3 px-4 rounded-lg font-semibold cursor-pointer hover:bg-gray-200 transition-colors border-2 border-dashed border-gray-300 mb-3">
-                <Camera className="w-5 h-5" />
-                <span>{t('reviews.takePhoto') || 'Take Photo or Choose from Gallery'}</span>
-                <input
-                  type="file"
-                  accept="image/*"
-                  multiple
-                  onChange={handleImageUpload}
-                  className="hidden"
-                />
-              </label>
-            )}
-
-            {/* Image Preview */}
-            {reviewImages.length > 0 && (
-              <div className="grid grid-cols-3 gap-2">
-                {reviewImages.map((img, index) => (
-                  <div key={index} className="relative">
-                    <img
-                      src={img}
-                      alt={`Review ${index + 1}`}
-                      className="w-full h-20 object-cover rounded-lg"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => handleRemoveImage(index)}
-                      className="absolute -top-2 -right-2 bg-red-500 text-white rounded-full p-1 hover:bg-red-600"
-                    >
-                      <X className="w-4 h-4" />
-                    </button>
-                  </div>
-                ))}
-              </div>
-            )}
-
-            {reviewImages.length > 0 && (
-              <p className="text-xs text-gray-500 mt-2 text-center">
-                {reviewImages.length}/5 {t('reviews.imagesAdded') || 'images added'}
-              </p>
-            )}
-          </div>
+          {/* Photos are added on the «Sharh yozish» page (uploaded through the server) */}
 
           <button
             type="submit"

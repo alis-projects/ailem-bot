@@ -19,54 +19,58 @@ const WriteReviewPage = ({ onNavigate, pageData }) => {
   const [rating, setRating] = useState(0);
   const [hoverRating, setHoverRating] = useState(0);
   const [comment, setComment] = useState('');
-  const [reviewImages, setReviewImages] = useState([]);
-  const [uploadedImageUrls, setUploadedImageUrls] = useState([]);
+  // photos uploaded through the server: { id, preview }
+  const [photos, setPhotos] = useState([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isUploadingImage, setIsUploadingImage] = useState(false);
 
-  const handleImageUpload = async (e) => {
-    const files = Array.from(e.target.files);
-    const validFiles = files.filter(file => file.type.startsWith('image/'));
+  const PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+  const PHOTO_MAX_BYTES = 5 * 1024 * 1024;
+  const UPLOAD_ERRORS = {
+    login_required: 'Iltimos, tizimga kiring',
+    purchase_required: 'Faqat qabul qilingan buyurtmadagi mahsulotga rasm qo\'shish mumkin',
+    already_reviewed: 'Bu mahsulotga sharh yozgansiz',
+    too_large: 'Rasm 5 MB dan katta bo\'lmasligi kerak',
+    unsupported_type: 'Faqat JPEG, PNG yoki WebP rasm yuklash mumkin',
+    too_many_photos: 'Juda ko\'p rasm yuklandi. Keyinroq urinib ko\'ring',
+    too_many_pixels: 'Rasm o\'lchami juda katta (40 megapikseldan oshmasin)'
+  };
 
-    if (reviewImages.length + validFiles.length > 5) {
+  const handleImageUpload = async (e) => {
+    const files = Array.from(e.target.files || []);
+    e.target.value = '';
+    if (!files.length) return;
+    if (photos.length + files.length > 5) {
       toast.warning('Maksimal 5 ta rasm yuklash mumkin');
+      return;
+    }
+    // quick check here; the server checks the real format and size again
+    const bad = files.find(f => !PHOTO_TYPES.includes(f.type) || f.size > PHOTO_MAX_BYTES);
+    if (bad) {
+      toast.error(bad.size > PHOTO_MAX_BYTES ? UPLOAD_ERRORS.too_large : UPLOAD_ERRORS.unsupported_type);
       return;
     }
 
     setIsUploadingImage(true);
-
+    const { reviewsAPI } = await import('../../services/api');
+    const added = [];
     try {
-      // Import storageAPI
-      const { storageAPI } = await import('../../services/api');
-      
-      // Upload each file and get permanent URLs
-      const uploadPromises = validFiles.map(async (file) => {
-        const result = await storageAPI.uploadProductImage(file);
-        return result.url;
-      });
-
-      const newUrls = await Promise.all(uploadPromises);
-      
-      // Add preview URLs for UI
-      const previewUrls = validFiles.map(file => URL.createObjectURL(file));
-      setReviewImages([...reviewImages, ...previewUrls]);
-      
-      // Store permanent URLs
-      setUploadedImageUrls([...uploadedImageUrls, ...newUrls]);
-      
-      console.log('✅ Images uploaded successfully:', newUrls);
+      for (const file of files) {
+        const photo = await reviewsAPI.uploadPhoto(file, productId);
+        added.push({ id: photo.id, preview: URL.createObjectURL(file) });
+      }
     } catch (error) {
-      console.error('❌ Image upload failed:', error);
-      toast.error('Rasm yuklanmadi. Qayta urinib ko\'ring.');
+      console.error('❌ Review photo upload failed:', error);
+      toast.error(UPLOAD_ERRORS[error?.code] || 'Rasm yuklanmadi. Qayta urinib ko\'ring.');
     } finally {
+      if (added.length) setPhotos(prev => [...prev, ...added]);
       setIsUploadingImage(false);
     }
   };
 
   const handleRemoveImage = (index) => {
-    URL.revokeObjectURL(reviewImages[index]);
-    setReviewImages(reviewImages.filter((_, i) => i !== index));
-    setUploadedImageUrls(uploadedImageUrls.filter((_, i) => i !== index));
+    URL.revokeObjectURL(photos[index].preview);
+    setPhotos(photos.filter((_, i) => i !== index));
   };
 
   const handleSubmit = async (e) => {
@@ -91,7 +95,7 @@ const WriteReviewPage = ({ onNavigate, pageData }) => {
       orderId,
       rating,
       comment: comment.trim(),
-      images: uploadedImageUrls, // Use permanent Supabase URLs
+      photoIds: photos.map(p => p.id), // uploaded for this review via /api/review-photos
       date: new Date().toISOString().split('T')[0],
       verified: true, // This is a verified purchase
       approved: false // Needs admin approval
@@ -105,14 +109,15 @@ const WriteReviewPage = ({ onNavigate, pageData }) => {
         login_required: 'Iltimos, tizimga kiring',
         purchase_required: 'Faqat qabul qilingan buyurtmadagi mahsulotga sharh yozish mumkin',
         already_reviewed: 'Bu mahsulotga sharh yozgansiz',
-        invalid_comment: 'Sharh kamida 10 ta belgi bo\'lishi kerak'
+        invalid_comment: 'Sharh kamida 10 ta belgi bo\'lishi kerak',
+        invalid_photo: 'Rasmlardan biri bu sharh uchun yuklanmagan. Rasmlarni qayta yuklang'
       }[error?.code] || 'Sharh yuborilmadi. Qayta urinib ko\'ring.';
       toast.error(msg);
       return;
     }
 
     // Revoke object URLs to free memory
-    reviewImages.forEach(url => URL.revokeObjectURL(url));
+    photos.forEach(p => URL.revokeObjectURL(p.preview));
 
     toast.success('Sharh yuborildi! Admin tasdiqlashidan keyin ko\'rinadi.');
     onNavigate('myReviews');
@@ -221,7 +226,7 @@ const WriteReviewPage = ({ onNavigate, pageData }) => {
             </label>
 
             {/* File Input Button */}
-            {reviewImages.length < 5 && (
+            {photos.length < 5 && (
               <label className={`w-full flex items-center justify-center gap-2 py-4 px-4 rounded-lg font-semibold transition-colors border-2 border-dashed border-gray-300 mb-3 ${
                 isUploadingImage 
                   ? 'bg-gray-200 text-gray-500 cursor-wait' 
@@ -231,7 +236,7 @@ const WriteReviewPage = ({ onNavigate, pageData }) => {
                 <span>{isUploadingImage ? 'Yuklanmoqda...' : 'Rasm olish yoki Galereyadan tanlash'}</span>
                 <input
                   type="file"
-                  accept="image/*"
+                  accept="image/jpeg,image/png,image/webp"
                   multiple
                   onChange={handleImageUpload}
                   className="hidden"
@@ -241,12 +246,12 @@ const WriteReviewPage = ({ onNavigate, pageData }) => {
             )}
 
             {/* Image Preview */}
-            {reviewImages.length > 0 && (
+            {photos.length > 0 && (
               <div className="grid grid-cols-3 gap-2">
-                {reviewImages.map((img, index) => (
-                  <div key={index} className="relative">
+                {photos.map((photo, index) => (
+                  <div key={photo.id} className="relative">
                     <img
-                      src={img}
+                      src={photo.preview}
                       alt={`Review ${index + 1}`}
                       className="w-full h-24 object-cover rounded-lg"
                     />
@@ -262,9 +267,12 @@ const WriteReviewPage = ({ onNavigate, pageData }) => {
               </div>
             )}
 
-            {reviewImages.length > 0 && (
+            <p className="text-xs text-gray-500 mt-2">
+              JPEG, PNG yoki WebP, 5 MB gacha. Rasmlar sharh tasdiqlangandan keyin hammaga ko'rinadi
+            </p>
+            {photos.length > 0 && (
               <p className="text-xs text-gray-500 mt-2 text-center">
-                {reviewImages.length}/5 rasm qo'shildi
+                {photos.length}/5 rasm qo'shildi
               </p>
             )}
           </div>
@@ -272,7 +280,7 @@ const WriteReviewPage = ({ onNavigate, pageData }) => {
           {/* Submit Button */}
           <button
             type="submit"
-            disabled={isSubmitting || rating === 0 || comment.length < 10}
+            disabled={isSubmitting || isUploadingImage || rating === 0 || comment.length < 10}
             className="w-full bg-accent text-white px-6 py-4 rounded-xl font-semibold hover:bg-red-700 transition-colors disabled:bg-gray-300 disabled:cursor-not-allowed"
           >
             {isSubmitting ? 'Yuborilmoqda...' : 'Sharhni yuborish'}

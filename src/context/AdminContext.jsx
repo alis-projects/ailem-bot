@@ -468,7 +468,7 @@ export const AdminProvider = ({ children }) => {
       orderId: review.orderId || null,
       rating: review.rating,
       comment: review.comment,
-      images: review.images || []
+      photoIds: review.photoIds || []
     });
     mergeOwnReviews([created]);
     return created;
