@@ -188,44 +188,42 @@ export const auditLogsAPI = {
 };
 
 /**
- * Helper to format audit action for display
+ * Uzbek name of an audit action for display (stored action codes unchanged)
  */
-export const formatAuditAction = (action) => {
-  const actionLabels = {
-    [AUDIT_ACTIONS.PRODUCT_CREATE]: 'Created product',
-    [AUDIT_ACTIONS.PRODUCT_UPDATE]: 'Updated product',
-    [AUDIT_ACTIONS.PRODUCT_DELETE]: 'Deleted product',
-    [AUDIT_ACTIONS.PRODUCT_COPY]: 'Copied product',
-    [AUDIT_ACTIONS.PRODUCT_HIDE]: 'Hid product',
-    [AUDIT_ACTIONS.PRODUCT_PUBLISH]: 'Published product',
-    [AUDIT_ACTIONS.ORDER_APPROVE]: 'Approved order',
-    [AUDIT_ACTIONS.ORDER_REJECT]: 'Rejected order',
-    [AUDIT_ACTIONS.ORDER_RETURN_RECEIVED]: 'Received returned goods',
-    [AUDIT_ACTIONS.ORDER_SHIP]: 'Marked order as shipped',
-    [AUDIT_ACTIONS.ORDER_DELIVER]: 'Marked order as delivered',
-    [AUDIT_ACTIONS.ORDER_BULK_ACTION]: 'Bulk order action',
-    [AUDIT_ACTIONS.CATEGORY_CREATE]: 'Created category',
-    [AUDIT_ACTIONS.CATEGORY_UPDATE]: 'Updated category',
-    [AUDIT_ACTIONS.CATEGORY_DELETE]: 'Deleted category',
-    [AUDIT_ACTIONS.CATEGORY_VISIBILITY]: 'Changed category visibility',
-    [AUDIT_ACTIONS.CATEGORY_REORDER]: 'Reordered categories',
-    [AUDIT_ACTIONS.SHIPPING_RATE_CREATE]: 'Created shipping rate',
-    [AUDIT_ACTIONS.SHIPPING_RATE_UPDATE]: 'Updated shipping rate',
-    [AUDIT_ACTIONS.SHIPPING_RATE_DELETE]: 'Deleted shipping rate',
-    [AUDIT_ACTIONS.PICKUP_POINT_CREATE]: 'Created pickup point',
-    [AUDIT_ACTIONS.PICKUP_POINT_UPDATE]: 'Updated pickup point',
-    [AUDIT_ACTIONS.PICKUP_POINT_DELETE]: 'Deleted pickup point',
-    [AUDIT_ACTIONS.PICKUP_POINT_TOGGLE]: 'Toggled pickup point status',
-    [AUDIT_ACTIONS.USER_UPDATE]: 'Updated user',
-    [AUDIT_ACTIONS.USER_BONUS_ADJUST]: 'Adjusted user bonus points',
-    [AUDIT_ACTIONS.PROMOTION_CREATE]: 'Created promotion',
-    [AUDIT_ACTIONS.PROMOTION_UPDATE]: 'Updated promotion',
-    [AUDIT_ACTIONS.PROMOTION_DELETE]: 'Deleted promotion',
-    [AUDIT_ACTIONS.SETTINGS_UPDATE]: 'Updated settings',
-    [AUDIT_ACTIONS.BONUS_CONFIG_UPDATE]: 'Updated bonus configuration',
-    [AUDIT_ACTIONS.REVIEW_DELETE]: 'Deleted review',
-    [AUDIT_ACTIONS.REVIEW_MODERATE]: 'Moderated review',
-  };
-
-  return actionLabels[action] || action;
+export const AUDIT_ACTION_LABELS = {
+  [AUDIT_ACTIONS.PRODUCT_CREATE]: "Mahsulot qo'shildi",
+  [AUDIT_ACTIONS.PRODUCT_UPDATE]: "Mahsulot o'zgartirildi",
+  [AUDIT_ACTIONS.PRODUCT_DELETE]: "Mahsulot o'chirildi",
+  [AUDIT_ACTIONS.PRODUCT_COPY]: 'Mahsulot nusxalandi',
+  [AUDIT_ACTIONS.PRODUCT_HIDE]: 'Mahsulot yashirildi',
+  [AUDIT_ACTIONS.PRODUCT_PUBLISH]: "Mahsulot e'lon qilindi",
+  [AUDIT_ACTIONS.ORDER_APPROVE]: 'Buyurtma tasdiqlandi',
+  [AUDIT_ACTIONS.ORDER_REJECT]: 'Buyurtma rad etildi',
+  [AUDIT_ACTIONS.ORDER_RETURN_RECEIVED]: 'Qaytarilgan tovar qabul qilindi',
+  [AUDIT_ACTIONS.ORDER_SHIP]: "Buyurtma jo'natildi",
+  [AUDIT_ACTIONS.ORDER_DELIVER]: 'Buyurtma yetkazildi',
+  [AUDIT_ACTIONS.ORDER_BULK_ACTION]: 'Buyurtmalar bilan ommaviy amal',
+  [AUDIT_ACTIONS.CATEGORY_CREATE]: "Kategoriya qo'shildi",
+  [AUDIT_ACTIONS.CATEGORY_UPDATE]: "Kategoriya o'zgartirildi",
+  [AUDIT_ACTIONS.CATEGORY_DELETE]: "Kategoriya o'chirildi",
+  [AUDIT_ACTIONS.CATEGORY_VISIBILITY]: "Kategoriya ko'rinishi o'zgartirildi",
+  [AUDIT_ACTIONS.CATEGORY_REORDER]: "Kategoriyalar tartibi o'zgartirildi",
+  [AUDIT_ACTIONS.SHIPPING_RATE_CREATE]: "Yetkazib berish narxi qo'shildi",
+  [AUDIT_ACTIONS.SHIPPING_RATE_UPDATE]: "Yetkazib berish narxi o'zgartirildi",
+  [AUDIT_ACTIONS.SHIPPING_RATE_DELETE]: "Yetkazib berish narxi o'chirildi",
+  [AUDIT_ACTIONS.PICKUP_POINT_CREATE]: "Olib ketish punkti qo'shildi",
+  [AUDIT_ACTIONS.PICKUP_POINT_UPDATE]: "Olib ketish punkti o'zgartirildi",
+  [AUDIT_ACTIONS.PICKUP_POINT_DELETE]: "Olib ketish punkti o'chirildi",
+  [AUDIT_ACTIONS.PICKUP_POINT_TOGGLE]: "Olib ketish punkti holati o'zgartirildi",
+  [AUDIT_ACTIONS.USER_UPDATE]: "Mijoz ma'lumoti o'zgartirildi",
+  [AUDIT_ACTIONS.USER_BONUS_ADJUST]: "Bonus ballari qo'lda o'zgartirildi",
+  [AUDIT_ACTIONS.PROMOTION_CREATE]: "Aksiya qo'shildi",
+  [AUDIT_ACTIONS.PROMOTION_UPDATE]: "Aksiya o'zgartirildi",
+  [AUDIT_ACTIONS.PROMOTION_DELETE]: "Aksiya o'chirildi",
+  [AUDIT_ACTIONS.SETTINGS_UPDATE]: "Sozlamalar o'zgartirildi",
+  [AUDIT_ACTIONS.BONUS_CONFIG_UPDATE]: "Bonus sozlamalari o'zgartirildi",
+  [AUDIT_ACTIONS.REVIEW_DELETE]: "Sharh o'chirildi",
+  [AUDIT_ACTIONS.REVIEW_MODERATE]: 'Sharh moderatsiya qilindi',
 };
+
+export const formatAuditAction = (action) => AUDIT_ACTION_LABELS[action] || action;

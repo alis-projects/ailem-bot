@@ -1,0 +1,68 @@
+// «Audit tarixi»: what a journal entry shows in its row (Foydalanuvchilar
+// audit 2026-11-28, item 10). Display only — stored entries are not changed.
+
+export const AUDIT_ENTITY_LABELS = {
+  product: 'Mahsulot',
+  order: 'Buyurtma',
+  category: 'Kategoriya',
+  shipping_rate: 'Yetkazib berish narxi',
+  pickup_point: 'Olib ketish punkti',
+  user: 'Mijoz',
+  promotion: 'Aksiya',
+  settings: 'Sozlamalar',
+  bonus_config: 'Bonus sozlamalari',
+  review: 'Sharh'
+};
+
+export const formatAuditEntity = (type) => AUDIT_ENTITY_LABELS[type] || type || '';
+
+const ROLE_LABELS = { customer: 'Mijoz', cashier: 'Kassir' };
+const roleLabel = (r) => ROLE_LABELS[r || 'customer'] || String(r);
+
+export function parseAuditJson(v) {
+  if (v === null || v === undefined || v === '') return null;
+  if (typeof v === 'object') return v;
+  try {
+    const p = JSON.parse(v);
+    return p && typeof p === 'object' ? p : null;
+  } catch {
+    return null;
+  }
+}
+
+const groupDigits = (n) => String(Math.abs(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
+const clean = (s) => (typeof s === 'string' && s.trim() ? s.trim() : null);
+
+// usersById: Map id → user (from the admin's user list), optional
+export function auditEntryView(log, usersById) {
+  const meta = parseAuditJson(log?.metadata) || {};
+  const oldData = parseAuditJson(log?.old_data) || {};
+  const newData = parseAuditJson(log?.new_data) || {};
+  const id = log?.entity_id != null ? String(log.entity_id) : '';
+
+  let name = clean(meta.name);
+  if (log?.entity_type === 'user') {
+    name = clean(meta.userName) || name || clean(usersById?.get?.(id)?.name) || null;
+  }
+
+  const details = [];
+  if (log?.action === 'user.bonus_adjust') {
+    const delta = isNum(meta.delta) ? meta.delta
+      : (isNum(oldData.bonus_points) && isNum(newData.bonus_points) ? newData.bonus_points - oldData.bonus_points : null);
+    if (delta !== null) {
+      const change = `${delta > 0 ? '+' : '−'}${groupDigits(delta)} ball`;
+      const balance = isNum(oldData.bonus_points) && isNum(newData.bonus_points)
+        ? ` (${groupDigits(oldData.bonus_points)} → ${groupDigits(newData.bonus_points)})` : '';
+      details.push({ key: 'change', text: change + balance });
+    }
+    details.push({ key: 'reason', label: 'Sabab', text: clean(meta.reason) || "ko'rsatilmagan" });
+  } else {
+    if (log?.action === 'user.update' && ('role' in oldData || 'role' in newData)) {
+      details.push({ key: 'role', label: 'Rol', text: `${roleLabel(oldData.role)} → ${roleLabel(newData.role)}` });
+    }
+    if (clean(meta.reason)) details.push({ key: 'reason', label: 'Sabab', text: clean(meta.reason) });
+  }
+
+  return { name, shortId: id.slice(0, 8), details };
+}
