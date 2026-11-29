@@ -52,12 +52,13 @@ const PaymentStatusPage = ({ orderId, paymentMethod, statusToken = null, ownPend
       // getSelfByRef (RPC) fetches this single order by its ref — customers use the
       // anon key, for which blanket SELECT on `orders` is blocked by RLS.
       const orderData = await ordersAPI.getSelfByRef(orderId, statusToken);
-      // 'public' = this browser has no proof that it is the buyer's: only the
-      // number and status are known, nothing is changed here (no cart clearing)
-      // ownPending: this browser started the payment of this order (orders
-      // without a token, e.g. created before the release) — only used to
-      // clear its own cart, never to show order details
-      const isBuyer = orderData.access === 'owner' || orderData.access === 'token' || ownPending;
+      // Seeing the result and clearing the cart are separate:
+      //  - what is shown comes from the server (owner / token / public)
+      //  - the cart is cleared only in the browser that started THIS payment
+      //    (ownPending: pendingPayment of this order or the tab flag), also for
+      //    orders without a token; a Payme link opened in another browser
+      //    shows the result but leaves that browser's cart alone
+      const clearsCart = ownPending === true;
       console.log('📦 Order data received:', {
         id: orderData.id,
         status: orderData.status,
@@ -66,7 +67,7 @@ const PaymentStatusPage = ({ orderId, paymentMethod, statusToken = null, ownPend
 
       if (orderData.status === 'approved') {
         console.log('✅ Payment successful!');
-        if (isBuyer) clearCart();
+        if (clearsCart) clearCart();
 
         // Bonus points used in this order were reserved on the server when the
         // order was created and are settled by the database when the payment is
