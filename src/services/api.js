@@ -1344,7 +1344,51 @@ export const reviewsAPI = {
     return data.map(review => this._mapReviewFromDB(review));
   },
 
-  // Create review
+  // Customer: submit a review through the server (/api/reviews). The server
+  // takes the author from the session, checks the purchase and stores it as
+  // waiting for moderation. Throws with .code (login_required,
+  // purchase_required, already_reviewed, invalid_*).
+  async submit({ productId, orderId, rating, comment, images }) {
+    const res = await fetch('/api/reviews', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ productId, orderId, rating, comment, images })
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const err = new Error(json.error || `reviews: ${res.status}`);
+      err.code = json.error;
+      err.status = res.status;
+      throw err;
+    }
+    return this._mapOwnReview(json.review);
+  },
+
+  // Customer: own reviews incl. those waiting for moderation ([] when signed out)
+  async getMine() {
+    const res = await fetch('/api/me/reviews', { credentials: 'same-origin', cache: 'no-store' });
+    if (res.status === 401) return [];
+    if (!res.ok) throw new Error(`me/reviews: ${res.status}`);
+    const { reviews } = await res.json();
+    return (reviews || []).map(r => this._mapOwnReview(r));
+  },
+
+  _mapOwnReview(r) {
+    return {
+      ...r,
+      productName: r.product_name || 'Unknown Product',
+      productImage: r.product_image || null,
+      date: r.created_at ? new Date(r.created_at).toISOString() : new Date().toISOString(),
+      userId: r.user_id,
+      productId: r.product_id,
+      orderId: r.order_id,
+      userName: r.user_name,
+      createdAt: r.created_at
+    };
+  },
+
+  // Create review (direct insert — admin tooling only; customers use submit)
   async create(review) {
     // Validate review data
     validateReview(review);

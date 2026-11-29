@@ -41,7 +41,7 @@ const ReviewSection = ({ product }) => {
     setReviewImages(reviewImages.filter((_, i) => i !== index));
   };
 
-  const handleSubmitReview = (e) => {
+  const handleSubmitReview = async (e) => {
     e.preventDefault();
 
     if (!hasPurchased) {
@@ -58,7 +58,17 @@ const ReviewSection = ({ product }) => {
       date: new Date().toISOString().split('T')[0]
     };
 
-    addReview(product.id, newReview);
+    try {
+      await addReview(product.id, newReview);
+    } catch (error) {
+      alert({
+        login_required: 'Iltimos, tizimga kiring',
+        purchase_required: t('reviews.purchaseRequired') || 'You can only review products you have purchased.',
+        already_reviewed: 'Bu mahsulotga sharh yozgansiz',
+        invalid_comment: 'Sharh kamida 10 ta belgi bo\'lishi kerak'
+      }[error?.code] || 'Sharh yuborilmadi. Qayta urinib ko\'ring.');
+      return;
+    }
 
     // Reset form and revoke object URLs
     reviewImages.forEach(url => URL.revokeObjectURL(url));

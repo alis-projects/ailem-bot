@@ -69,7 +69,7 @@ const WriteReviewPage = ({ onNavigate, pageData }) => {
     setUploadedImageUrls(uploadedImageUrls.filter((_, i) => i !== index));
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
 
     if (rating === 0) {
@@ -97,7 +97,19 @@ const WriteReviewPage = ({ onNavigate, pageData }) => {
       approved: false // Needs admin approval
     };
 
-    addReview(productId, review);
+    try {
+      await addReview(productId, review);
+    } catch (error) {
+      setIsSubmitting(false);
+      const msg = {
+        login_required: 'Iltimos, tizimga kiring',
+        purchase_required: 'Faqat qabul qilingan buyurtmadagi mahsulotga sharh yozish mumkin',
+        already_reviewed: 'Bu mahsulotga sharh yozgansiz',
+        invalid_comment: 'Sharh kamida 10 ta belgi bo\'lishi kerak'
+      }[error?.code] || 'Sharh yuborilmadi. Qayta urinib ko\'ring.';
+      toast.error(msg);
+      return;
+    }
 
     // Revoke object URLs to free memory
     reviewImages.forEach(url => URL.revokeObjectURL(url));
