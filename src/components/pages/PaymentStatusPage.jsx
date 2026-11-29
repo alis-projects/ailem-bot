@@ -5,7 +5,7 @@ import { ordersAPI } from '../../services/api';
 import { useCart } from '../../hooks/useCart';
 import { UserContext } from '../../context/UserContext';
 
-const PaymentStatusPage = ({ orderId, paymentMethod, statusToken = null, onNavigate }) => {
+const PaymentStatusPage = ({ orderId, paymentMethod, statusToken = null, ownPending = false, onNavigate }) => {
   const { clearCart } = useCart();
   const { user } = useContext(UserContext);
   const [status, setStatus] = useState('checking'); // checking, success, failed, timeout, error
@@ -54,7 +54,10 @@ const PaymentStatusPage = ({ orderId, paymentMethod, statusToken = null, onNavig
       const orderData = await ordersAPI.getSelfByRef(orderId, statusToken);
       // 'public' = this browser has no proof that it is the buyer's: only the
       // number and status are known, nothing is changed here (no cart clearing)
-      const isBuyer = orderData.access === 'owner' || orderData.access === 'token';
+      // ownPending: this browser started the payment of this order (orders
+      // without a token, e.g. created before the release) — only used to
+      // clear its own cart, never to show order details
+      const isBuyer = orderData.access === 'owner' || orderData.access === 'token' || ownPending;
       console.log('📦 Order data received:', {
         id: orderData.id,
         status: orderData.status,
@@ -94,7 +97,7 @@ const PaymentStatusPage = ({ orderId, paymentMethod, statusToken = null, onNavig
       setNetworkError(true);
       return false;
     }
-  }, [orderId, statusToken, onNavigate]);
+  }, [orderId, statusToken, ownPending, onNavigate]);
 
   const resetAndRetry = () => {
     setStatus('checking');

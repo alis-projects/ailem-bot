@@ -54,7 +54,10 @@ export default function GlobalEffects() {
     // (src/utils/orderStatusToken.js). router.push would request the server.
     if (urlOrderId && urlPaymentMethod) {
       const pending = loadFromLocalStorage('pendingPayment');
-      if (pending && String(pending.orderId) === String(urlOrderId)) rememberStatusToken(urlOrderId, pending.statusToken);
+      if (pending && String(pending.orderId) === String(urlOrderId)) {
+        rememberStatusToken(urlOrderId, pending.statusToken);
+        try { sessionStorage.setItem(`ownPayment:${urlOrderId}`, '1'); } catch { /* storage blocked */ }
+      }
       removeFromLocalStorage('pendingPayment');
       if (window.location.pathname !== '/payment/status') {
         router.push(`/payment/status?order=${encodeURIComponent(urlOrderId)}&method=${encodeURIComponent(urlPaymentMethod)}`);
@@ -69,6 +72,7 @@ export default function GlobalEffects() {
       const oneHourAgo = Date.now() - 60 * 60 * 1000;
       if (timestamp > oneHourAgo) {
         rememberStatusToken(orderId, statusToken);
+        try { sessionStorage.setItem(`ownPayment:${orderId}`, '1'); } catch { /* storage blocked */ }
         removeFromLocalStorage('pendingPayment');
         router.push(
           `/payment/status?order=${encodeURIComponent(orderId)}&method=${encodeURIComponent(paymentMethod)}`
