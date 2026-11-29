@@ -1,4 +1,5 @@
-import { userCsvRows, ordersByUser, usersToCSV } from './userStats';
+import { userExportRows, ordersByUser, usersToCSV, usersSheet } from './userStats';
+import { buildXlsx, XLSX_MIME } from './xlsx';
 /**
  * CSV Export Utilities
  * Handles conversion of data to CSV format and file download
@@ -160,16 +161,37 @@ export const exportProducts = (products, filename = 'products') => {
   downloadCSV(csv, `${filename}_${new Date().toISOString().split('T')[0]}`);
 };
 
+function downloadBlob(blob, filename) {
+  const link = document.createElement('a');
+  const url = URL.createObjectURL(blob);
+  link.setAttribute('href', url);
+  link.setAttribute('download', filename);
+  link.style.visibility = 'hidden';
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+}
+
 /**
- * Export users to CSV — headers match the values (userStats.USER_CSV_COLUMNS);
- * order count and order phones come from the linked orders; UTF-8 with BOM.
- * @param {Array} users - Array of user objects
- * @param {{ orders?: Array, filename?: string }} options
+ * Export users.
+ *   format 'xlsx' (default) — for Excel: names, phones, IDs, codes are text
+ *     cells kept exactly as stored (+998…, leading zeros); counts and bonus
+ *     are numbers; the join date is a date. No formulas in the file.
+ *   format 'csv' — for import into other systems: RFC 4180, comma, UTF-8,
+ *     values as stored (see userStats.usersToCSV).
+ * Order count and order phones come from the linked orders.
+ * @param {Array} users
+ * @param {{ orders?: Array, filename?: string, format?: 'xlsx' | 'csv' }} options
  */
-export const exportUsers = (users, { orders = [], filename = 'users' } = {}) => {
-  const rows = userCsvRows(users, ordersByUser(orders));
-  const csv = usersToCSV(rows);
-  downloadCSV(csv, `${filename}_${new Date().toISOString().split('T')[0]}`);
+export const exportUsers = (users, { orders = [], filename = 'users', format = 'xlsx' } = {}) => {
+  const rows = userExportRows(users, ordersByUser(orders));
+  const name = `${filename}_${new Date().toISOString().split('T')[0]}`;
+  if (format === 'csv') {
+    downloadBlob(new Blob([usersToCSV(rows)], { type: 'text/csv;charset=utf-8' }), `${name}.csv`);
+    return;
+  }
+  downloadBlob(new Blob([buildXlsx(usersSheet(rows))], { type: XLSX_MIME }), `${name}.xlsx`);
 };
 
 /**

@@ -707,11 +707,11 @@ const DesktopAdminPanel = ({ onLogout }) => {
         <div className="flex items-center justify-between mb-6">
           <h3 className="text-lg font-semibold text-gray-900">Users Management</h3>
           <button
-            onClick={() => exportUsers(users, { orders })}
+            onClick={() => exportUsers(users, { orders, format: 'xlsx' })}
             className="px-4 py-2 border border-gray-300 rounded-lg font-medium hover:bg-gray-50 flex items-center gap-2 transition-colors"
           >
             <Download className="w-4 h-4" />
-            Export CSV
+            Excel (.xlsx)
           </button>
         </div>
 

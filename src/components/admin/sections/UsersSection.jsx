@@ -162,13 +162,23 @@ const UsersSection = ({ onOpenOrder }) => {
     <div>
       <div className="flex items-center justify-between mb-6">
         <h3 className="a-muted" style={{ fontSize: 16, fontWeight: 650 }}>Foydalanuvchilarni boshqarish</h3>
-        <button
-          onClick={() => exportUsers(users, { orders })}
-          className="a-btn"
-        >
-          <Download className="w-4 h-4" />
-          CSV yuklab olish
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => exportUsers(users, { orders, format: 'xlsx' })}
+            className="a-btn"
+            title="Excel uchun: ism, telefon va ID matn sifatida, sonlar son sifatida"
+          >
+            <Download className="w-4 h-4" />
+            Excel (.xlsx)
+          </button>
+          <button
+            onClick={() => exportUsers(users, { orders, format: 'csv' })}
+            className="a-btn"
+            title="Boshqa tizimlarga import qilish uchun (UTF-8, vergul bilan)"
+          >
+            CSV (import)
+          </button>
+        </div>
       </div>
 
       <div className="flex flex-col sm:flex-row gap-4 mb-6">
