@@ -1,6 +1,14 @@
 import { useState, useEffect, useRef } from 'react';
 import { MessageCircle, Send, RefreshCw, User, Headphones } from 'lucide-react';
 import { useToast } from '../../../context/ToastContext';
+import { supabase } from '../../../lib/supabase';
+
+// The support routes are admin-only: send the admin's Supabase session
+async function adminHeaders(extra = {}) {
+  const { data } = await supabase.auth.getSession();
+  const token = data?.session?.access_token;
+  return token ? { ...extra, Authorization: `Bearer ${token}` } : extra;
+}
 
 const POLL_INTERVAL = 5000;
 
@@ -17,7 +25,7 @@ export default function SupportSection() {
 
   const fetchSessions = async () => {
     try {
-      const res = await fetch('/api/support/sessions');
+      const res = await fetch('/api/support/sessions', { headers: await adminHeaders(), cache: 'no-store' });
       if (!res.ok) return;
       const data = await res.json();
       setSessions(data.sessions || []);
@@ -30,7 +38,7 @@ export default function SupportSection() {
 
   const fetchMessages = async (sessionId) => {
     try {
-      const res = await fetch(`/api/support/messages?session_id=${sessionId}`);
+      const res = await fetch(`/api/support/messages?session_id=${encodeURIComponent(sessionId)}`, { headers: await adminHeaders(), cache: 'no-store' });
       if (!res.ok) return;
       const data = await res.json();
       setMessages(data.messages || []);
@@ -73,7 +81,7 @@ export default function SupportSection() {
     try {
       const res = await fetch('/api/support/admin-reply', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: await adminHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({ session_id: activeSession, message: trimmed }),
       });
 

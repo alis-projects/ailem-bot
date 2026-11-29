@@ -1,17 +1,16 @@
 import { NextResponse } from 'next/server';
-import { createClient } from '@supabase/supabase-js';
+import { createServerSupabaseClient } from '../../../../src/lib/supabase-server';
+import { checkAdmin } from '../../../../src/lib/adminAuth';
 
-function getSupabase() {
-  return createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL,
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
-  );
-}
+export const dynamic = 'force-dynamic';
 
 // GET /api/support/sessions — list all unique sessions with last message preview
-export async function GET() {
+// Admin only (Supabase session + admin_users).
+export async function GET(request) {
   try {
-    const supabase = getSupabase();
+    const supabase = createServerSupabaseClient({ noStore: true });
+    const admin = await checkAdmin(request, supabase);
+    if (admin.status) return NextResponse.json({ error: 'Forbidden' }, { status: admin.status });
 
     const { data, error } = await supabase
       .from('support_messages')
@@ -49,7 +48,7 @@ export async function GET() {
 
     return NextResponse.json({ sessions });
   } catch (err) {
-    console.error('Support sessions fetch error:', err);
+    console.error('Support sessions fetch error:', err?.message);
     return NextResponse.json({ error: 'Failed to fetch sessions' }, { status: 500 });
   }
 }

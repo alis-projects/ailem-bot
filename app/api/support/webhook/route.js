@@ -1,20 +1,18 @@
 import { NextResponse } from 'next/server';
-import { createClient } from '@supabase/supabase-js';
 import crypto from 'crypto';
+import { createServerSupabaseClient } from '../../../../src/lib/supabase-server';
 
-function getSupabase() {
-  return createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL,
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
-  );
-}
+export const dynamic = 'force-dynamic';
 
-// Verify Telegram webhook secret token
+// Verify Telegram's webhook secret (setWebhook secret_token). Fails closed:
+// without TELEGRAM_WEBHOOK_SECRET nothing is accepted.
 function verifyTelegramSecret(request) {
   const secretToken = process.env.TELEGRAM_WEBHOOK_SECRET;
-  if (!secretToken) return true; // Skip if not configured (backward compat)
-  const headerToken = request.headers.get('x-telegram-bot-api-secret-token');
-  return headerToken === secretToken;
+  if (!secretToken) return false;
+  const headerToken = request.headers.get('x-telegram-bot-api-secret-token') || '';
+  const a = Buffer.from(headerToken);
+  const b = Buffer.from(secretToken);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 
 export async function POST(request) {
@@ -71,7 +69,18 @@ export async function POST(request) {
     if (!replyText) {
       return NextResponse.json({ ok: true });
     }
-    const supabase = getSupabase();
+    const supabase = createServerSupabaseClient({ noStore: true });
+
+    // Only into a dialog a visitor actually started
+    const { count, error: findError } = await supabase
+      .from('support_messages')
+      .select('id', { count: 'exact', head: true })
+      .eq('session_id', sessionId)
+      .eq('sender', 'user');
+    if (findError || !count) {
+      if (findError) console.error('Support webhook: dialog lookup failed', findError.message);
+      return NextResponse.json({ ok: true });
+    }
 
     const { error: insertError } = await supabase.from('support_messages').insert({
       session_id: sessionId,
@@ -80,11 +89,11 @@ export async function POST(request) {
       telegram_message_id: msg.message_id,
     });
     if (insertError) {
-      console.error('Failed to save admin reply:', insertError);
+      console.error('Failed to save admin reply:', insertError.message);
     }
     return NextResponse.json({ ok: true });
   } catch (err) {
-    console.error('Support webhook error:', err);
+    console.error('Support webhook error:', err?.message);
     // Always return 200 to Telegram
     return NextResponse.json({ ok: true });
   }
