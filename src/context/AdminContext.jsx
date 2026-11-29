@@ -456,9 +456,11 @@ export const AdminProvider = ({ children }) => {
   // so the customer's own ones are merged in from /api/me/reviews.
   const mergeOwnReviews = (own) => {
     if (!own?.length) return;
+    // the customer's own copy wins over the catalog copy of the same review
+    // (the catalog carries no author id — secure-public-reviews-and-order-status.sql)
     setReviews(prev => {
-      const seen = new Set(prev.map(r => r.id));
-      return [...own.filter(r => !seen.has(r.id)), ...prev];
+      const ownIds = new Set(own.map(r => r.id));
+      return [...own, ...prev.filter(r => !ownIds.has(r.id))];
     });
   };
 

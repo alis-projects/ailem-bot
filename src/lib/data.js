@@ -48,7 +48,6 @@ export async function getEssentialData({ lightweight = true } = {}) {
       .filter((r) => r.product_id === product.id)
       .map((r) => ({
         id: r.id,
-        userId: r.user_id,
         userName: r.user_name,
         rating: r.rating,
         comment: r.comment,
