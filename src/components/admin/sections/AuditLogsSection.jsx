@@ -1,9 +1,14 @@
-import { useState, useEffect, useRef } from 'react';
+import { Fragment, useState, useEffect, useRef, useContext, useMemo } from 'react';
 import { Search, Filter, Calendar, User, Activity, ChevronDown, ChevronUp, RotateCw } from 'lucide-react';
 import { auditLogsAPI, formatAuditAction, AUDIT_ACTIONS } from '../../../services/auditLog';
 import { tashkentDayBounds, formatTashkentDateTime } from '../../../utils/orderFilters';
+import { auditEntryView, formatAuditEntity } from '../../../utils/auditDisplay';
+import { AdminContext } from '../../../context/AdminContext';
 
 const AuditLogsSection = () => {
+  // customer names for «user» entries that do not carry the name themselves
+  const admin = useContext(AdminContext);
+  const usersById = useMemo(() => new Map((admin?.users || []).map(u => [String(u.id), u])), [admin?.users]);
   const [logs, setLogs] = useState([]);
   const [loading, setLoading] = useState(true);
   const [totalCount, setTotalCount] = useState(0);
@@ -89,16 +94,6 @@ const AuditLogsSection = () => {
     return 'a-pill-info';
   };
 
-  // Name of the changed object, when the entry carries it (products do)
-  const entryName = (log) => {
-    try {
-      const meta = typeof log.metadata === 'string' ? JSON.parse(log.metadata) : log.metadata;
-      return meta?.name || null;
-    } catch {
-      return null;
-    }
-  };
-
   const entityTypes = [...new Set(Object.values(AUDIT_ACTIONS).map(a => a.split('.')[0]))];
 
   const totalPages = Math.ceil(totalCount / pageSize);
@@ -147,7 +142,7 @@ const AuditLogsSection = () => {
             >
               <option value="">Barcha obyektlar</option>
               {entityTypes.map(type => (
-                <option key={type} value={type}>{type.charAt(0).toUpperCase() + type.slice(1)}</option>
+                <option key={type} value={type}>{formatAuditEntity(type)}</option>
               ))}
             </select>
           </div>
@@ -225,9 +220,9 @@ const AuditLogsSection = () => {
                 </tr>
               </thead>
               <tbody>
-                {logs.map((log) => (
-                  <>
-                    <tr key={log.id}>
+                {logs.map((log) => { const view = auditEntryView(log, usersById); return (
+                  <Fragment key={log.id}>
+                    <tr>
                       <td className="text-sm a-muted">
                         {formatTashkentDateTime(log.created_at)}
                       </td>
@@ -235,11 +230,16 @@ const AuditLogsSection = () => {
                         <span className={`a-pill ${getActionColor(log.action)}`}>
                           {formatAuditAction(log.action)}
                         </span>
+                        {view.details.map(d => (
+                          <div key={d.key} data-detail={d.key} className="a-muted" style={{ fontSize: 12, marginTop: 4, maxWidth: 360, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+                            {d.label && <span style={{ fontWeight: 600 }}>{d.label}: </span>}{d.text}
+                          </div>
+                        ))}
                       </td>
-                      <td className="text-sm">
-                        <span style={{ fontWeight: 500, color: 'var(--text)' }}>{log.entity_type}</span>
-                        <span className="a-faint ml-1">#{log.entity_id?.slice(0, 8)}</span>
-                        {entryName(log) && <div className="a-muted" style={{ fontSize: 12 }}>{entryName(log)}</div>}
+                      <td className="text-sm" data-entity>
+                        <span style={{ fontWeight: 500, color: 'var(--text)' }}>{formatAuditEntity(log.entity_type)}</span>
+                        {view.name && <span data-entity-name style={{ marginLeft: 6, color: 'var(--text)' }}>{view.name}</span>}
+                        {view.shortId && <span className="a-faint ml-1" title={log.entity_id}>#{view.shortId}</span>}
                       </td>
                       <td className="text-sm a-muted">
                         {log.admin_email}
@@ -256,7 +256,7 @@ const AuditLogsSection = () => {
                       </td>
                     </tr>
                     {expandedLog === log.id && (
-                      <tr key={`${log.id}-details`}>
+                      <tr>
                         <td colSpan="5" style={{ background: 'var(--surface-2)' }}>
                           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                             {log.old_data && (
@@ -290,8 +290,8 @@ const AuditLogsSection = () => {
                         </td>
                       </tr>
                     )}
-                  </>
-                ))}
+                  </Fragment>
+                ); })}
               </tbody>
             </table>
 

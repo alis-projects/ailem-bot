@@ -338,14 +338,10 @@ const UsersSection = ({ onOpenOrder }) => {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-4 mb-4 pb-4" style={{ borderBottom: '1px solid var(--border)' }}>
+                <div className="mb-4 pb-4" style={{ borderBottom: '1px solid var(--border)' }}>
                   <div>
                     <p className="a-faint" style={{ fontSize: 11, textTransform: 'uppercase', fontWeight: 500, marginBottom: 4 }}>Telefon</p>
                     <p style={{ fontSize: 13, color: 'var(--text)', margin: 0 }}>{user.phone || 'Kiritilmagan'}</p>
-                  </div>
-                  <div>
-                    <p className="a-faint" style={{ fontSize: 11, textTransform: 'uppercase', fontWeight: 500, marginBottom: 4 }}>Email</p>
-                    <p style={{ fontSize: 13, color: 'var(--text)', margin: 0 }}>{user.email || 'Kiritilmagan'}</p>
                   </div>
                 </div>
 
