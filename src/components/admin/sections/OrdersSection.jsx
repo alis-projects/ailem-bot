@@ -14,13 +14,20 @@ import { notifyReferrerReward } from '../../../services/telegram';
 import { printShippingLabel, printMultipleLabels } from '../../../utils/shippingLabel';
 import { printPackingSlip, printMultiplePackingSlips } from '../../../utils/packingSlip';
 
-const OrdersSection = ({ onImageClick }) => {
+const OrdersSection = ({ onImageClick, focusOrderId = null, onFocusOrderHandled }) => {
   const { orders, approveOrder, rejectOrder, updateOrderStatus, loadAllData, confirmReturn, getBonusRecords, getOrderEvents } = useContext(AdminContext);
   const toast = useToast();
   const confirm = useConfirm();
   const [statusFilter, setStatusFilter] = useState('all');
   const [sourceFilter, setSourceFilter] = useState('all'); // 'all', 'online', 'cash'
   const [selectedOrder, setSelectedOrder] = useState(null);
+  // opened from another section (customer card): show that order's card
+  useEffect(() => {
+    if (!focusOrderId || !orders?.length) return;
+    const target = orders.find(o => String(o.dbId) === String(focusOrderId) || String(o.id) === String(focusOrderId));
+    if (target) setSelectedOrder(target);
+    onFocusOrderHandled?.();
+  }, [focusOrderId, orders]);
   const [bonusRecords, setBonusRecords] = useState(null);
 
   // Bonus history of the open order (accruals, debt repayments, refunds, debts)
