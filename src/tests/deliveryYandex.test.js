@@ -49,3 +49,26 @@ describe('labels', () => {
       .toBe("Yetkazib berish narxi qabul qilishda to'lanadi (BTS)");
   });
 });
+
+import { isBtsDelivery, deliveryFeeLabel, deliveryFeeNote, BTS_FEE_LABEL, DELIVERY_NOT_CHOSEN_LABEL } from '../utils/deliveryCharge';
+
+describe('agreed labels for the «Yetkazib berish» line', () => {
+  test('Yandex → separately at the actual price; BTS → on receipt; others → price', () => {
+    expect(deliveryFeeLabel('Yandex')).toBe("Alohida to'lanadi");
+    expect(deliveryFeeLabel('BTS')).toBe(BTS_FEE_LABEL);
+    expect(deliveryFeeLabel({ deliveryInfo: { type: 'bts_delivery' } })).toBe("Qabul qilishda to'lanadi");
+    expect(deliveryFeeLabel('UzPost')).toBeNull();
+    expect(deliveryFeeLabel("O'zi olib ketish")).toBeNull();
+    expect(deliveryFeeNote('BTS')).toMatch(/qabul qilishda to'lanadi/);
+    expect(deliveryFeeNote('UzPost')).toBeNull();
+    expect(isBtsDelivery({ courier: { name: 'BTS' } })).toBe(true);
+  });
+  test('no label says «Bepul»; nothing chosen → «Usul tanlanmagan»', () => {
+    const all = [deliveryFeeLabel('Yandex'), deliveryFeeLabel('BTS'), deliveryFeeNote('Yandex'), deliveryFeeNote('BTS'), DELIVERY_NOT_CHOSEN_LABEL].join(' ');
+    expect(all).not.toMatch(/Bepul/i);
+    expect(DELIVERY_NOT_CHOSEN_LABEL).toBe('Usul tanlanmagan');
+  });
+  test('BTS stays out of the total (Payme amount = total)', () => {
+    expect(price({ courier: 'BTS' })).toMatchObject({ deliveryFee: 0, total: 200000 });
+  });
+});

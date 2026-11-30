@@ -13,7 +13,7 @@ import { useBackButton } from '../../hooks/useBackButton';
 import CustomDropdown from '../common/CustomDropdown';
 import { usersAPI } from '../../services/api';
 import { useToast } from '../../context/ToastContext';
-import { YANDEX_FEE_LABEL, YANDEX_PAID_SEPARATELY } from '../../utils/deliveryCharge';
+import { YANDEX_PAID_SEPARATELY, BTS_PAID_ON_RECEIPT, DELIVERY_NOT_CHOSEN_LABEL, DELIVERY_POINT_NOT_CHOSEN_LABEL, deliveryFeeLabel } from '../../utils/deliveryCharge';
 
 // Self-pickup store address
 const SELF_PICKUP_ADDRESS = {
@@ -498,8 +498,8 @@ const CheckoutPage = ({ onNavigate }) => {
                   />
                 </div>
                 <div className="bg-blue-50 border border-blue-200 rounded-lg p-3 text-sm">
-                  <p className="text-blue-800 font-medium">
-                    Yetkazib berish to'lovi mahsulotni olishda to'lanadi
+                  <p className="text-blue-800 font-medium" data-bts-note>
+                    {BTS_PAID_ON_RECEIPT}
                   </p>
                 </div>
               </>
@@ -643,7 +643,10 @@ const CheckoutPage = ({ onNavigate }) => {
             <div className="flex justify-between">
               <span className="text-gray-700">{t('cart.delivery')}</span>
               <span className="font-semibold">
-                {isYandex ? YANDEX_FEE_LABEL : deliveryFee === 0 ? t('cart.deliveryFree') : formatPrice(deliveryFee)}
+                {!pickupCourier ? DELIVERY_NOT_CHOSEN_LABEL
+                  : deliveryFeeLabel(pickupCourier)
+                  || (pickupCourier !== "O'zi olib ketish" && !getDeliveryState() ? DELIVERY_POINT_NOT_CHOSEN_LABEL
+                  : deliveryFee === 0 ? t('cart.deliveryFree') : formatPrice(deliveryFee))}
               </span>
             </div>
 

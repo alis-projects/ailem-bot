@@ -27,3 +27,35 @@ export function isYandexDelivery(o) {
   }
   return /^\s*yandex\b/i.test(courierOf(o));
 }
+
+// BTS: the delivery is paid to BTS when the parcel is received; not part of
+// the order amount either (delivery_fee 0).
+export const BTS_FEE_LABEL = "Qabul qilishda to'lanadi";
+export const BTS_PAID_ON_RECEIPT =
+  "BTS yetkazib berish buyurtma summasiga kiritilmagan — mahsulotni qabul qilishda to'lanadi";
+
+export function isBtsDelivery(o) {
+  if (!o) return false;
+  if (typeof o !== 'string') {
+    const type = o.deliveryInfo?.type || o.delivery_info?.type;
+    if (type === 'bts_delivery') return true;
+  }
+  return /^\s*bts\b/i.test(courierOf(o));
+}
+
+// before a delivery method is chosen the summary shows no amount and no «Bepul»
+export const DELIVERY_NOT_CHOSEN_LABEL = 'Usul tanlanmagan';
+// a pickup-point courier is chosen but not the region / point yet: no price yet
+export const DELIVERY_POINT_NOT_CHOSEN_LABEL = 'Punktni tanlang';
+
+// value of the «Yetkazib berish» line, or null to show the fee as a price
+export function deliveryFeeLabel(courierOrOrder) {
+  if (isYandexDelivery(courierOrOrder)) return YANDEX_FEE_LABEL;
+  if (isBtsDelivery(courierOrOrder)) return BTS_FEE_LABEL;
+  return null;
+}
+export function deliveryFeeNote(courierOrOrder) {
+  if (isYandexDelivery(courierOrOrder)) return YANDEX_PAID_SEPARATELY;
+  if (isBtsDelivery(courierOrOrder)) return BTS_PAID_ON_RECEIPT;
+  return null;
+}

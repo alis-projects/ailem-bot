@@ -8,7 +8,7 @@ import { checkoutAPI, buildCheckoutRequest } from '../../services/api';
 
 import { generatePaymeLink } from '../../services/payme';
 import { statusReturnUrl } from '../../utils/orderStatusToken';
-import { isYandexDelivery, YANDEX_FEE_LABEL, YANDEX_PAID_SEPARATELY } from '../../utils/deliveryCharge';
+import { deliveryFeeLabel, deliveryFeeNote } from '../../utils/deliveryCharge';
 
 // Errors the buyer fixes in the cart: sold out, or the product/variant is no
 // longer on sale (hidden or removed after it was added to the cart)
@@ -241,10 +241,10 @@ const PaymentPage = ({ checkoutData, onNavigate }) => {
 
             <div className="flex justify-between">
               <span className="text-gray-600">{t('payment.delivery')} ({checkoutData.courier})</span>
-              <span>{isYandexDelivery(checkoutData.courier) ? YANDEX_FEE_LABEL : quote ? formatPrice(quote.deliveryFee) : '…'}</span>
+              <span>{deliveryFeeLabel(checkoutData.courier) || (quote ? formatPrice(quote.deliveryFee) : '…')}</span>
             </div>
-            {isYandexDelivery(checkoutData.courier) && (
-              <p className="text-xs text-gray-500" data-yandex-note>{YANDEX_PAID_SEPARATELY}</p>
+            {deliveryFeeNote(checkoutData.courier) && (
+              <p className="text-xs text-gray-500" data-delivery-note>{deliveryFeeNote(checkoutData.courier)}</p>
             )}
 
             <div className="border-t border-gray-300 pt-2 mt-2">
