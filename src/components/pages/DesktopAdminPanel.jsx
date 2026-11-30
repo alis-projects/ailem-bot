@@ -79,7 +79,7 @@ const DesktopAdminPanel = ({ onLogout }) => {
       return next;
     });
   };
-  const { products, categories, orders, reviews, users, loading, addProduct, updateProduct, deleteProduct, approveReview, deleteReview } = useContext(AdminContext);
+  const { products, categories, orders, reviews, users, loading, addProduct, updateProduct, deleteProduct, approveReview, deleteReview, adminLoadError, reloadAdminData } = useContext(AdminContext);
   const toast = useToast();
   const confirm = useConfirm();
 
@@ -349,6 +349,15 @@ const DesktopAdminPanel = ({ onLogout }) => {
 
         {/* Content Area */}
         <main className="flex-1 overflow-auto p-6">
+          {adminLoadError && (
+            <div role="alert" className="a-card flex items-center justify-between gap-3" style={{ padding: 12, marginBottom: 12, borderLeft: '4px solid var(--danger)' }}>
+              <span style={{ color: 'var(--text)' }}>
+                {adminLoadError.includes('orders') && adminLoadError.includes('users') ? 'Buyurtmalar va mijozlar'
+                  : adminLoadError.includes('orders') ? 'Buyurtmalar' : 'Mijozlar'} yuklanmadi — ko'rsatkichlar va ro'yxatlar to'liq emas.
+              </span>
+              <button className="a-btn a-btn-primary" onClick={() => reloadAdminData?.()}>Qayta yuklash</button>
+            </div>
+          )}
           <ErrorBoundary key={activeSection} fallbackMessage={`Ushbu bo'limda xatolik yuz berdi.`}>
             {/* Modular components */}
             {activeSection === 'dashboard' && <DashboardSection onNavigate={navigateToSection} />}

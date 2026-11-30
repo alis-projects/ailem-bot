@@ -258,7 +258,7 @@ const AnalyticsSection = () => {
                 )}
                 {analytics.lowStockProducts > 0 && (
                   <p className="a-muted">
-                    <strong style={{ color: 'var(--text)' }}>{analytics.lowStockProducts}</strong> ta mahsulot kam qoldi (&lt;10 dona)
+                    <strong style={{ color: 'var(--text)' }}>{analytics.lowStockProducts}</strong> ta mahsulot kam qoldi (≤ {analytics.lowStockThreshold} dona)
                   </p>
                 )}
               </div>

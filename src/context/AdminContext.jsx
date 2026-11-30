@@ -21,6 +21,9 @@ export const AdminProvider = ({ children }) => {
   const [reviews, setReviews] = useState([]);
   const [loading, setLoading] = useState(true);
   const [adminLoading, setAdminLoading] = useState(true);
+  // orders / users that failed to load: the panel says so instead of showing
+  // «0 so'm» and empty lists; the previous lists are kept
+  const [adminLoadError, setAdminLoadError] = useState(null);
   const [error, setError] = useState(null);
 
   // Phase 1: Essential data (products, categories, reviews) — single RPC call
@@ -70,18 +73,15 @@ export const AdminProvider = ({ children }) => {
 
       console.log('🔄 Loading deferred data (orders, users)...');
 
+      const failed = [];
       const [ordersData, usersData] = await Promise.all([
-        ordersAPI.getAll().catch(e => { console.error('Orders error:', e); return []; }),
-        usersAPI.getAll().catch(e => { console.error('Users error:', e); return []; }),
+        ordersAPI.getAll().catch(e => { console.error('Orders error:', e); failed.push('orders'); return null; }),
+        usersAPI.getAll().catch(e => { console.error('Users error:', e); failed.push('users'); return null; }),
       ]);
 
-      console.log('✅ Deferred data loaded:', {
-        orders: ordersData?.length || 0,
-        users: usersData?.length || 0
-      });
-
-      setOrders(ordersData || []);
-      setUsers(usersData || []);
+      if (ordersData) setOrders(ordersData);
+      if (usersData) setUsers(usersData);
+      setAdminLoadError(failed.length ? failed : null);
     } catch (err) {
       console.error('❌ Failed to load deferred data:', err);
     } finally {
@@ -836,9 +836,11 @@ export const AdminProvider = ({ children }) => {
     getUserBonusAccount,
     loading,
     adminLoading,
+    adminLoadError,
+    reloadAdminData: loadDeferredData,
     error,
     loadAllData
-  }), [products, categories, orders, reviews, users, loading, adminLoading, error]);
+  }), [products, categories, orders, reviews, users, loading, adminLoading, adminLoadError, error]);
 
   return (
     <AdminContext.Provider value={contextValue}>
