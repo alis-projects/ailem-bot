@@ -369,8 +369,15 @@ export default {
     title: 'Mening sharhlarim',
     empty: 'Hali sharhlar yo\'q',
     writeReview: 'Sharh yozish',
-    pending: 'Tekshirilmoqda',
-    approved: 'Tasdiqlangan',
+    toWrite: 'Sharh yozish mumkin',
+    pending: 'Moderatsiyada',
+    pendingHint: "Admin tasdiqlagandan keyin sharhingiz boshqa xaridorlarga ko'rinadi",
+    pendingBadge: 'Moderatsiyada',
+    approved: "E'lon qilingan",
+    publishedBadge: "E'lon qilingan",
+    verified: 'Tasdiqlangan xarid',
+    order: 'Buyurtma',
+    unnamedProduct: 'Mahsulot',
     rejected: 'Rad etilgan'
   },
 
