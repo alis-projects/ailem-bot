@@ -1433,6 +1433,17 @@ export const reviewsAPI = {
   },
 
   // Customer: own reviews incl. those waiting for moderation ([] when signed out)
+  // What the product page's review block shows this visitor (same rule as
+  // POST /api/reviews): 'login' | 'can_write' | 'pending' | 'published' |
+  // 'not_received'. Throws when the state is unknown (network / server).
+  async getEligibility(productId) {
+    const res = await fetch(`/api/reviews/eligibility?productId=${encodeURIComponent(productId)}`, { credentials: 'same-origin', cache: 'no-store' });
+    if (!res.ok) throw new Error(`reviews/eligibility: ${res.status}`);
+    const { state } = await res.json();
+    if (!['login', 'can_write', 'pending', 'published', 'not_received'].includes(state)) throw new Error('reviews/eligibility: bad state');
+    return state;
+  },
+
   async getMine() {
     const res = await fetch('/api/me/reviews', { credentials: 'same-origin', cache: 'no-store' });
     if (res.status === 401) return [];
