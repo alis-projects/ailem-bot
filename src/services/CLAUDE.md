@@ -166,5 +166,6 @@ All `console.*` stripped from production via `next.config.mjs` `compiler.removeC
 
 - Customers never write to storage. `reviewsAPI.uploadPhoto(file, productId)` → `POST /api/review-photos` (session cookie, delivered purchase, no review yet; ≤ 5 MB; JPEG / PNG / WebP decided by the file's bytes; EXIF / XMP / text metadata removed) → private bucket `review-photos`, row in `public.review_photos` (server only).
 - `reviewsAPI.submit({ ..., photoIds })` — only photos this customer uploaded for this product and not attached yet; `images` links are refused.
+- Cleanup of the private bucket `review-photos`: `POST /api/admin/review-photos/cleanup` (admin Bearer token; body `{ apply: true }` to remove, otherwise dry run) → `src/lib/reviewPhotoCleanup.js`. Removes only unattached photos (deleted review / form never sent) and files without a row, older than 24 h; attached photos (moderation or published) and other buckets are never touched; safe to repeat after a storage failure. Not scheduled — run by hand.
 - `GET /api/review-photos/<id>` serves the file: everyone after approval, before that only the author (cookie) or an admin (`Authorization: Bearer`); admin cards load them with `components/admin/shared/ReviewPhotos.jsx`.
 - `product-images` accepts INSERT from admins only (restrictive policy `product_images_insert_admins_only`).
