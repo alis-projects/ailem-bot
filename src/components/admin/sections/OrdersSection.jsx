@@ -130,6 +130,17 @@ const OrdersSection = ({ onImageClick, focusOrderId = null, onFocusOrderHandled 
   // already started) — based on the order as it is now
   const rejectErrorMessage = (error, order) => rejectRefusalMessage(error, error?.order || order);
 
+  // Telegram message to the referrer whose commission the approval credited.
+  // Never throws (the approval itself is already done).
+  const notifyReferrer = async (referrer) => {
+    if (!referrer?.telegram_id || !(referrer.commission > 0)) return;
+    try {
+      await notifyReferrerReward(referrer, referrer.commission, referrer.referrals || 0);
+    } catch (notifyError) {
+      console.error('Failed to notify referrer:', notifyError);
+    }
+  };
+
   const handleApprove = async (orderId) => {
     const order = orders.find(o => o.id === orderId);
     if (!order) return;
@@ -148,13 +159,7 @@ const OrdersSection = ({ onImageClick, focusOrderId = null, onFocusOrderHandled 
         // transaction (admin_approve_order); the customer is notified there too.
         const { referrer } = await approveOrder(orderId);
         toast.success('Buyurtma muvaffaqiyatli tasdiqlandi');
-        if (referrer?.telegram_id && referrer.commission > 0) {
-          try {
-            await notifyReferrerReward(referrer, referrer.commission, referrer.referrals || 0);
-          } catch (notifyError) {
-            console.error('❌ Failed to notify referrer:', notifyError);
-          }
-        }
+        await notifyReferrer(referrer);
       } catch (error) {
         console.error('❌ Failed to approve order:', error);
         toast.error(approveErrorMessage(error));
@@ -350,7 +355,11 @@ const OrdersSection = ({ onImageClick, focusOrderId = null, onFocusOrderHandled 
         const orderId = applicable[i].id;
         setBulkProgress(prev => ({ ...prev, current: i + 1 }));
         try {
-          if (action === 'Approve') await approveOrder(orderId);
+          if (action === 'Approve') {
+            // same as a single approval: the referrer hears about the commission
+            const res = await approveOrder(orderId);
+            await notifyReferrer(res?.referrer);
+          }
           else if (action === 'Reject') await rejectOrder(orderId);
           else await updateOrderStatus(orderId, action === 'Mark as Shipped' ? 'shipped' : 'delivered');
           updated++;

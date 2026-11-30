@@ -325,6 +325,18 @@ export const AdminProvider = ({ children }) => {
   // 'insufficient_stock' (+ .items) / 'already_fulfilled' / 'not_pending' /
   // 'not_found' when nothing was changed. Returns { referrer } when a referral
   // commission was credited (for the Telegram notification).
+  // Bonus balances change in the database on approve (buyer + referrer
+  // credited), refund and return: reload the users list so «Foydalanuvchilar»
+  // (balance, «Bonus ayirish» check) does not show the old numbers. Never throws.
+  const refreshUsers = async () => {
+    try {
+      const fresh = await usersAPI.getAll();
+      if (Array.isArray(fresh)) setUsers(fresh);
+    } catch (e) {
+      console.error('Failed to reload users:', e);
+    }
+  };
+
   const approveOrder = async (orderId) => {
     const order = orders.find(o => o.id === orderId || o.dbId === orderId);
     const result = await ordersAPI.approveAsAdmin(order?.dbId || orderId);
@@ -348,6 +360,7 @@ export const AdminProvider = ({ children }) => {
     } catch (e) {
       console.error('Failed to reload products after approval:', e);
     }
+    await refreshUsers();
 
     if (order) {
       try {
@@ -423,18 +436,24 @@ export const AdminProvider = ({ children }) => {
     } catch (e) {
       console.error('Failed to reload order after return:', e);
     }
+    let freshRefund = null;
+    try {
+      freshRefund = (await ordersAPI.getById(order?.dbId || orderId))?.refund || null;
+    } catch { /* journal falls back below */ }
     try {
       await refreshCatalog();
     } catch (e) {
       console.error('Failed to reload products after return:', e);
     }
+    await refreshUsers();
     if (result.result === 'received') {
       logAuditAction({
         action: AUDIT_ACTIONS.ORDER_RETURN_RECEIVED,
         entityType: 'order',
         entityId: order?.dbId || orderId,
         oldData: { status: 'return_pending' },
-        newData: { status: 'refunded', stock: 'returned' },
+        // what the database recorded (fix-refund-stock-report.sql: partly / not returned)
+        newData: { status: 'refunded', stock: freshRefund?.stock || 'returned' },
         metadata: { order_number: order?.orderNumber || orderId }
       });
     }

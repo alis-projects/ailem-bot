@@ -476,12 +476,13 @@ export const productsAPI = {
         console.error('Failed to fetch reviews:', e);
       }
 
-      // Map database fields to match app expectations
-      return {
+      // Map database fields to match app expectations. rating / reviewCount
+      // from the approved reviews, like getAll / getById (products.rating /
+      // review_count are not kept up to date: a save showed 0 stars).
+      return withReviewStats({
         ...data,
         category: data.category_name,
         originalPrice: data.original_price,
-        reviewCount: data.review_count,
         variants: data.variants || [],
         uzumUrl: data.uzum_url,
         aPlusContent: data.a_plus_content,
@@ -495,7 +496,7 @@ export const productsAPI = {
           date: r.created_at?.split('T')[0],
           approved: r.approved
         }))
-      };
+      });
     } catch (err) {
       clearTimeout(timeoutId);
       throw err;
