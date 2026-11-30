@@ -14,6 +14,15 @@ import { notifyReferrerReward } from '../../../services/telegram';
 import { printShippingLabel, printMultipleLabels } from '../../../utils/shippingLabel';
 import { printPackingSlip, printMultiplePackingSlips } from '../../../utils/packingSlip';
 
+// an order item the refund / return could not put back into stock
+// (fix-refund-stock-report.sql)
+export function stockMissedLabel(m) {
+  const variant = [m?.color || m?.selectedColor, m?.size || m?.selectedSize].filter(Boolean).join(' / ');
+  const what = [m?.name || 'mahsulot', variant].filter(Boolean).join(', ');
+  const why = m?.reason === 'product not found' ? "mahsulot o'chirilgan" : m?.reason === 'variant not found' ? "variant o'chirilgan" : 'mahsulot aniqlanmadi';
+  return `${what} × ${m?.quantity ?? '?'} (${why})`;
+}
+
 const OrdersSection = ({ onImageClick, focusOrderId = null, onFocusOrderHandled }) => {
   const { orders, approveOrder, rejectOrder, updateOrderStatus, loadAllData, confirmReturn, getBonusRecords, getOrderEvents } = useContext(AdminContext);
   const toast = useToast();
@@ -1032,6 +1041,10 @@ const OrdersSection = ({ onImageClick, focusOrderId = null, onFocusOrderHandled 
                           ? 'mahsulot qaytarildi'
                           : selectedOrder.refund?.stock === 'awaiting_return'
                           ? "mahsulot qaytib kelishi kutilmoqda — kelganda «Qabul qilindi» ni bosing"
+                          : selectedOrder.refund?.stock === 'partly_returned'
+                          ? "qisman qaytarildi — quyidagi pozitsiyalar omborga qaytarilmadi"
+                          : selectedOrder.refund?.stock === 'not_returned'
+                          ? "qaytarilmadi — variant yoki mahsulot endi yo'q"
                           : "o'zgartirilmadi (buyurtma tizimda yakunlanmagan edi)"}
                       </div>
                       <div className="a-muted">
@@ -1048,6 +1061,8 @@ const OrdersSection = ({ onImageClick, focusOrderId = null, onFocusOrderHandled 
                                 ? `Buyurtmada ishlatilgan ${selectedOrder.bonusPointsUsed || 0} ball tarixda tasdiqlanmagan — qaytarilmadi.`
                                 : r === 'not_fulfilled'
                                 ? "Buyurtma tizimda yakunlanmagan — ombor va bonuslar o'zgartirilmadi."
+                                : r === 'stock_not_returned'
+                                ? `Omborga qaytarilmadi (qoldiqni qo'lda tekshiring): ${(selectedOrder.refund.stock_missed || []).map(stockMissedLabel).join('; ') || "ma'lumot yo'q"}.`
                                 : r}
                             </div>
                           ))}
