@@ -71,8 +71,9 @@ describe('priceOrder', () => {
     expect(q).toMatchObject({ deliveryFee: 25000, shippingPaymentType: 'postpaid', total: 100000 });
   });
 
-  test('Yandex is a flat Tashkent rate; BTS is free; a courier/state without a rate costs 0 (as before)', () => {
-    expect(priceOrder(base({ lines: [{ productId: P1, quantity: 3 }], delivery: { courier: 'Yandex' } })).deliveryFee).toBe(25000);
+  test('Yandex is never added (paid separately, postpaid) even with a rate; BTS is free; a courier/state without a rate costs 0 (as before)', () => {
+    const y = priceOrder(base({ lines: [{ productId: P1, quantity: 3 }], delivery: { courier: 'Yandex' } }));
+    expect(y).toMatchObject({ deliveryFee: 0, shippingPaymentType: 'postpaid', total: y.subtotal });
     expect(priceOrder(base({ lines: [{ productId: P1, quantity: 3 }], delivery: { courier: 'BTS' } })).deliveryFee).toBe(0);
     expect(priceOrder(base({ lines: [{ productId: P1, quantity: 3 }], delivery: { courier: 'UzPost', state: 'Nowhere' } })).deliveryFee).toBe(0);
   });

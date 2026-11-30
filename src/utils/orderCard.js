@@ -78,7 +78,7 @@ export function deliveryInfo(order) {
   const shippingType = order?.shipping_payment_type || order?.shippingPaymentType;
   const courier = courierName(order);
   const has = d && typeof d === 'object' && Object.keys(d).length > 0;
-  if (!has && !courier) return { kind: NO_DATA, lines: [], postpaid: false, postpaidUnknown: false };
+  if (!has && !courier) return { kind: NO_DATA, lines: [], postpaid: false, postpaidNote: null, postpaidUnknown: false };
   const dd = has ? d : {};
   const type = dd.type;
   const lines = [];
@@ -111,7 +111,12 @@ export function deliveryInfo(order) {
     if (courier && /^bts$/i.test(courier.trim()) && shippingType !== 'postpaid') postpaidUnknown = true;
   }
   const postpaid = type === 'bts_delivery' || shippingType === 'postpaid';
-  return { kind, lines, postpaid, postpaidUnknown };
+  // what the postpaid note says: Yandex is paid to Yandex at the actual price
+  const postpaidNote = !postpaid ? null
+    : type === 'home_delivery' ? "Yetkazib berish Yandex'ga haqiqiy narx bo'yicha alohida to'lanadi"
+    : type === 'bts_delivery' ? "Yetkazib berish narxi qabul qilishda to'lanadi (BTS)"
+    : "Yetkazib berish narxi qabul qilishda to'lanadi";
+  return { kind, lines, postpaid, postpaidNote, postpaidUnknown };
 }
 
 // ---------------------------------------------------------------- bonuses

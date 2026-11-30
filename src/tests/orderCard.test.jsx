@@ -77,7 +77,7 @@ describe('card data helpers', () => {
   });
   test('delivery of old orders (no type; courier in orders.courier, sometimes JSON)', () => {
     const oldBts = { courier: '{"name":"BTS","duration":"Pickup"}', shipping_payment_type: 'prepaid', deliveryInfo: { address: 'Namangan', city: 'Namangan', fullName: 'X', phone: '1' } };
-    expect(deliveryInfo(oldBts)).toEqual({ kind: 'BTS', lines: [['Shahar', 'Namangan'], ['Manzil', 'Namangan']], postpaid: false, postpaidUnknown: true });
+    expect(deliveryInfo(oldBts)).toEqual({ kind: 'BTS', lines: [['Shahar', 'Namangan'], ['Manzil', 'Namangan']], postpaid: false, postpaidNote: null, postpaidUnknown: true });
     expect(deliveryInfo({ courier: 'Aktiv', deliveryInfo: { address: 'A', city: 'C' } })).toMatchObject({ kind: 'Aktiv', postpaidUnknown: false });
     expect(deliveryInfo({ courier: '{"name":"Yandex","duration":"Home Delivery"}', deliveryInfo: { address: 'A' } }).kind).toBe('Yandex');
     expect(deliveryInfo({ deliveryInfo: {} })).toMatchObject({ kind: NO_DATA, lines: [] });

@@ -792,7 +792,7 @@ const OrdersSection = ({ onImageClick, focusOrderId = null, onFocusOrderHandled 
                           ))}
                           {dlv.postpaid && (
                             <div className="text-sm font-medium" data-testid="bts-postpaid" style={{ color: 'var(--warn)' }}>
-                              Yetkazib berish narxi qabul qilishda to'lanadi (BTS)
+                              {dlv.postpaidNote}
                             </div>
                           )}
                           {dlv.postpaidUnknown && (

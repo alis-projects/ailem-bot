@@ -12,8 +12,9 @@
 //                whose first tier has the same min_qty share their combined
 //                quantity (calculateItemTotalWithTierGrouping)
 //   weight       variant.weight || product.weight || 0.5 kg per unit
-//   delivery     self-pickup and BTS: 0; Yandex: shipping_rates(Yandex,
-//                Tashkent).first_kg; other couriers: first_kg +
+//   delivery     self-pickup and BTS: 0; Yandex: 0 and 'postpaid' — paid to
+//                Yandex separately at the actual price, never added to the
+//                total, whatever shipping_rates says; other couriers: first_kg +
 //                ceil(weight - 1) * additional_kg for the pickup point's state;
 //                no rate row -> 0 (same as before); postpaid rates are stored
 //                but not added to the total
@@ -176,14 +177,16 @@ export function priceOrder({ lines, products, shippingRates = [], bonusConfig = 
   if (!courier) throw new PricingError('BAD_DELIVERY', 'Yetkazib berish turi tanlanmagan');
   let deliveryFee = 0;
   let shippingPaymentType = 'prepaid';
-  if (courier !== SELF_PICKUP_COURIER && courier !== 'BTS') {
-    const state = courier === 'Yandex' ? 'Tashkent' : (typeof delivery?.state === 'string' ? delivery.state.trim() : '');
+  if (courier === 'Yandex') {
+    shippingPaymentType = 'postpaid';
+  } else if (courier !== SELF_PICKUP_COURIER && courier !== 'BTS') {
+    const state = typeof delivery?.state === 'string' ? delivery.state.trim() : '';
     if (!state) throw new PricingError('BAD_DELIVERY', 'Hudud tanlanmagan');
     const rate = (shippingRates || []).find(r => r.courier === courier && r.state?.trim() === state);
     if (rate) {
       const first = num(rate.first_kg) || 0;
       const additional = num(rate.additional_kg) || 0;
-      deliveryFee = courier === 'Yandex' || totalWeight <= 1
+      deliveryFee = totalWeight <= 1
         ? first
         : first + Math.ceil(totalWeight - 1) * additional;
       shippingPaymentType = rate.payment_type || 'prepaid';

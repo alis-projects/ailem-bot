@@ -45,7 +45,7 @@ Delivery types (stored as `deliveryInfo.type`):
 | Type | Value | Fee | Notes |
 |------|-------|-----|-------|
 | Self-pickup | `'self_pickup'` | 0 | Static store card shown |
-| Yandex | `'home_delivery'` | calculated | Tashkent only, 11 districts |
+| Yandex | `'home_delivery'` | 0, `postpaid` | Tashkent only, 11 districts. Paid to Yandex separately at the actual price — never added to the total (even if `shipping_rates` has a Yandex row); screens say «Alohida to'lanadi», never «Bepul» (`src/utils/deliveryCharge.js`) |
 | BTS | `'bts_delivery'` | 0 | Postpaid — paid on pickup, manual address textarea |
 | Other couriers | `'pickup'` | calculated | Cascading state → city → pickup point |
 
