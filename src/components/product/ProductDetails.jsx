@@ -9,6 +9,7 @@ import DOMPurify from 'dompurify';
 import { useToast } from '../../context/ToastContext';
 import APlusContent from './APlusContent';
 import { productPageTotal } from '../../utils/cartPricing';
+import { approvedReviewStats, formatRating } from '../../utils/reviewStats';
 
 const ProductDetails = ({ product, onAddToCart, onNavigate }) => {
   const { user } = useContext(UserContext);
@@ -394,19 +395,9 @@ const ProductDetails = ({ product, onAddToCart, onNavigate }) => {
   // tier that applies (the variant's own tiers, else the product's)
   const { unitPrice: buttonUnitPrice, total: totalPrice, bulk: buttonBulk } = productPageTotal(product, currentVariant, quantity);
 
-  // Calculate actual approved reviews count
-  const approvedReviewsCount = product.reviews?.filter(r => r.approved).length || 0;
-
-  // Calculate average rating from approved reviews
-  const calculateAverageRating = () => {
-    if (approvedReviewsCount === 0) return 0;
-    const totalRating = product.reviews
-      ?.filter(r => r.approved)
-      .reduce((sum, r) => sum + r.rating, 0) || 0;
-    return (totalRating / approvedReviewsCount).toFixed(1);
-  };
-
-  const averageRating = calculateAverageRating();
+  // rating and count from the approved reviews (same rule as «Ommabop» and recommendations)
+  const { rating: ratingValue, count: approvedReviewsCount } = approvedReviewStats(product.reviews);
+  const averageRating = formatRating(ratingValue);
 
   return (
     <>

@@ -111,7 +111,8 @@ export const useProducts = () => {
         filtered.sort((a, b) => b.price - a.price);
         break;
       case 'popular':
-        filtered.sort((a, b) => b.reviewCount - a.reviewCount);
+        // «Ommabop»: approved reviews first, then their average rating
+        filtered.sort((a, b) => ((b.reviewCount || 0) - (a.reviewCount || 0)) || ((b.rating || 0) - (a.rating || 0)));
         break;
       case 'newest':
       default:
