@@ -141,3 +141,13 @@ test('concurrent first requests share one login', async () => {
   await Promise.all([c.estimate({ receiverCityCode: '1001', weightKg: 1 }), c.estimate({ receiverCityCode: '7001', weightKg: 2 })]);
   expect(f.calls.filter(x => x.path === '/auth/login')).toHaveLength(1);
 });
+
+test('directory: branches of a region / city', async () => {
+  const f = fakeFetch({
+    '/auth/login': LOGIN,
+    '/v1/directory/branches?regionCode=70&cityCode=7001&per-page=500': ok({ items: [{ code: '700101', name: 'Chilonzor filiali', regionCode: '70', cityCode: '7001', address: 'X', working_hours: { 1: '09:00-18:00' } }] })
+  });
+  const c = createBtsClient({ config: CONFIG, fetchImpl: f });
+  expect(await c.branches('70', '7001')).toEqual([{ code: '700101', name: 'Chilonzor filiali', cityCode: '7001', address: 'X' }]);
+  await expect(c.branches('../x')).rejects.toBeInstanceOf(BtsUnavailable);
+});

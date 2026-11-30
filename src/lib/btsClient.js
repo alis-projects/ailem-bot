@@ -133,6 +133,16 @@ export function createBtsClient({ config = btsConfig(), fetchImpl = globalThis.f
         .map(i => ({ code: String(i.code), name: String(i.name), hasOffice: i.office_exists !== false }));
     },
 
+    // BTS branches of a region / city (docs: GET /v1/directory/branches?regionCode=&cityCode=)
+    async branches(regionCode, cityCode) {
+      const ok = (v) => /^[0-9A-Za-z-]{1,20}$/.test(String(v || ''));
+      if (!ok(regionCode) || (cityCode && !ok(cityCode))) throw new BtsUnavailable('rejected', 'bad region / city');
+      const q = `regionCode=${encodeURIComponent(regionCode)}${cityCode ? `&cityCode=${encodeURIComponent(cityCode)}` : ''}&per-page=500`;
+      return items(await authed(`/v1/directory/branches?${q}`))
+        .filter(i => i && i.code)
+        .map(i => ({ code: String(i.code), name: String(i.name || ''), cityCode: i.cityCode != null ? String(i.cityCode) : null, address: i.address || null }));
+    },
+
     // → { branch: price|null, courier: price|null } — at least one price, otherwise throws
     async estimate({ receiverCityCode, weightKg, parcel = config.parcel }) {
       if (!/^[0-9A-Za-z-]{1,20}$/.test(String(receiverCityCode || ''))) throw new BtsUnavailable('rejected', 'bad city');
