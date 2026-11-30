@@ -9,7 +9,7 @@ import SkeletonCard from '../common/SkeletonCard';
 import CountdownTimer from '../common/CountdownTimer';
 import Carousel from '../common/Carousel';
 import { settingsAPI } from '../../services/api';
-import { loadFromLocalStorage, saveToLocalStorage } from '../../utils/helpers';
+import { loadFromLocalStorage, saveToLocalStorage, parseSaleEnd } from '../../utils/helpers';
 import { useProducts } from '../../hooks/useProducts';
 
 const HomePage = ({ onNavigate, ssrProducts, ssrCategories, ssrBanners, ssrSaleTimer }) => {
@@ -81,7 +81,8 @@ const HomePage = ({ onNavigate, ssrProducts, ssrCategories, ssrBanners, ssrSaleT
     loadSettings();
   }, []);
 
-  const saleEndDate = saleTimer ? new Date(saleTimer.endDate) : null;
+  // Tashkent wall clock (parseSaleEnd); unreadable → no countdown
+  const saleEndDate = saleTimer && Number.isFinite(parseSaleEnd(saleTimer.endDate)) ? new Date(parseSaleEnd(saleTimer.endDate)) : null;
 
   // Show loading state if no data yet (AFTER all hooks are called)
   if (loading && displayCategories.length === 0 && displayProducts.length === 0) {

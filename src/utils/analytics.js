@@ -1,6 +1,39 @@
 /**
- * Analytics utility functions for calculating business metrics
+ * Analytics utility functions for calculating business metrics.
+ *
+ * Days, weeks (Monday first) and months are Tashkent calendar periods
+ * (UTC+5, no daylight saving), whatever the admin's computer clock zone is.
+ * Revenue counts orders the shop has (approved, shipped, delivered and POS
+ * «completed»); refunded / rejected / pending never count.
  */
+import { getTotalVariantStock } from './variants';
+
+const TASHKENT_OFFSET_MS = 5 * 60 * 60 * 1000;
+export const REVENUE_STATUSES = ['approved', 'shipped', 'delivered', 'completed'];
+
+// the instant a Tashkent calendar day starts (y, m 0-based, d may overflow)
+const tashkentStart = (y, m, d) => new Date(Date.UTC(y, m, d) - TASHKENT_OFFSET_MS);
+// Tashkent calendar date of an instant
+const tashkentParts = (date) => {
+  const t = new Date(date.getTime() + TASHKENT_OFFSET_MS);
+  return { y: t.getUTCFullYear(), m: t.getUTCMonth(), d: t.getUTCDate(), wd: (t.getUTCDay() + 6) % 7 }; // wd: Monday = 0
+};
+export function tashkentPeriods(now = new Date()) {
+  const { y, m, d, wd } = tashkentParts(now);
+  return {
+    today: tashkentStart(y, m, d),
+    week: tashkentStart(y, m, d - wd),
+    month: tashkentStart(y, m, 1),
+    lastMonth: tashkentStart(y, m - 1, 1)
+  };
+}
+const orderTime = (order) => new Date(order.createdAt || order.created_at || order.date);
+
+// stock of a product: its variants' total when it has variants (the form
+// keeps products.stock at 0 for them), else products.stock
+export const productStock = (p) => (Array.isArray(p?.variants) && p.variants.length > 0
+  ? getTotalVariantStock(p.variants)
+  : (Number(p?.stock) || 0));
 
 /**
  * Calculate sales analytics from orders
@@ -9,16 +42,13 @@
  * @param {Array} products - Array of all products
  * @returns {Object} Analytics data
  */
-export const calculateAnalytics = (orders = [], users = [], products = []) => {
+export const calculateAnalytics = (orders = [], users = [], products = [], { now = new Date(), lowStockThreshold = 10 } = {}) => {
   // Filter out demo/test orders if needed
-  const realOrders = orders.filter(order =>
-    order.userId && !String(order.userId).startsWith('demo-')
-  );
+  // POS sales have no userId — they are real orders too
+  const realOrders = orders.filter(order => !String(order.userId || '').startsWith('demo-'));
 
   // Total revenue (only approved, shipped, delivered orders)
-  const completedOrders = realOrders.filter(order =>
-    ['approved', 'shipped', 'delivered'].includes(order.status)
-  );
+  const completedOrders = realOrders.filter(order => REVENUE_STATUSES.includes(order.status));
 
   const totalRevenue = completedOrders.reduce((sum, order) => sum + (order.total || 0), 0);
 
@@ -45,29 +75,11 @@ export const calculateAnalytics = (orders = [], users = [], products = []) => {
     rejected: realOrders.filter(o => o.status === 'rejected').length,
   };
 
-  // Revenue by time period
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-
-  const thisWeekStart = new Date(today);
-  thisWeekStart.setDate(today.getDate() - today.getDay()); // Start of week (Sunday)
-
-  const thisMonthStart = new Date(today.getFullYear(), today.getMonth(), 1);
-
-  const todayOrders = completedOrders.filter(order => {
-    const orderDate = new Date(order.created_at || order.date);
-    return orderDate >= today;
-  });
-
-  const weekOrders = completedOrders.filter(order => {
-    const orderDate = new Date(order.created_at || order.date);
-    return orderDate >= thisWeekStart;
-  });
-
-  const monthOrders = completedOrders.filter(order => {
-    const orderDate = new Date(order.created_at || order.date);
-    return orderDate >= thisMonthStart;
-  });
+  // Revenue by time period (Tashkent calendar)
+  const { today, week: thisWeekStart, month: thisMonthStart, lastMonth: lastMonthStart } = tashkentPeriods(now);
+  const todayOrders = completedOrders.filter(order => orderTime(order) >= today);
+  const weekOrders = completedOrders.filter(order => orderTime(order) >= thisWeekStart);
+  const monthOrders = completedOrders.filter(order => orderTime(order) >= thisMonthStart);
 
   const todayRevenue = todayOrders.reduce((sum, order) => sum + (order.total || 0), 0);
   const weekRevenue = weekOrders.reduce((sum, order) => sum + (order.total || 0), 0);
@@ -87,7 +99,7 @@ export const calculateAnalytics = (orders = [], users = [], products = []) => {
         let productName = item.productName || item.name;
         if (!productName || productName === productKey) {
           const product = products.find(p => p.id === productKey);
-          productName = product?.name || `Product #${productKey}`;
+          productName = product?.name || "Noma'lum mahsulot";
         }
 
         productSales[productKey] = {
@@ -166,16 +178,15 @@ export const calculateAnalytics = (orders = [], users = [], products = []) => {
 
   // Product metrics
   const totalProducts = products.length;
-  const lowStockProducts = products.filter(p => (p.stock || 0) < 10);
-  const outOfStockProducts = products.filter(p => (p.stock || 0) === 0);
+  // variant products by their variants' stock; «kam qoldi» excludes «tugagan»
+  const lowStockProducts = products.filter(p => { const s = productStock(p); return s > 0 && s <= lowStockThreshold; });
+  const outOfStockProducts = products.filter(p => productStock(p) <= 0);
 
-  // Calculate growth (comparing this month vs last month)
-  const lastMonthStart = new Date(today.getFullYear(), today.getMonth() - 1, 1);
-  const lastMonthEnd = new Date(today.getFullYear(), today.getMonth(), 0);
-
+  // Growth: this month so far vs the WHOLE previous month (its last day was
+  // left out before: the range ended at 00:00 of that day)
   const lastMonthOrders = completedOrders.filter(order => {
-    const orderDate = new Date(order.created_at || order.date);
-    return orderDate >= lastMonthStart && orderDate <= lastMonthEnd;
+    const t = orderTime(order);
+    return t >= lastMonthStart && t < thisMonthStart;
   });
 
   const lastMonthRevenue = lastMonthOrders.reduce((sum, order) => sum + (order.total || 0), 0);
@@ -214,6 +225,7 @@ export const calculateAnalytics = (orders = [], users = [], products = []) => {
     // Product metrics
     totalProducts,
     lowStockProducts: lowStockProducts.length,
+    lowStockThreshold,
     outOfStockProducts: outOfStockProducts.length,
     topProducts,
     topVariants,
@@ -228,38 +240,29 @@ export const calculateAnalytics = (orders = [], users = [], products = []) => {
  * @param {Array} orders - Array of all orders
  * @returns {Array} Array of {date, revenue} objects
  */
-export const getRevenueChartData = (orders = []) => {
+export const getRevenueChartData = (orders = [], { now = new Date() } = {}) => {
   const completedOrders = orders.filter(order =>
-    ['approved', 'shipped', 'delivered'].includes(order.status) &&
-    !String(order.userId).startsWith('demo-')
+    REVENUE_STATUSES.includes(order.status) &&
+    !String(order.userId || '').startsWith('demo-')
   );
-
+  const { y, m, d } = tashkentParts(now);
   const last7Days = [];
-  const today = new Date();
-
   for (let i = 6; i >= 0; i--) {
-    const date = new Date(today);
-    date.setDate(date.getDate() - i);
-    date.setHours(0, 0, 0, 0);
-
-    const nextDay = new Date(date);
-    nextDay.setDate(date.getDate() + 1);
-
+    const start = tashkentStart(y, m, d - i);
+    const end = tashkentStart(y, m, d - i + 1);
     const dayOrders = completedOrders.filter(order => {
-      const orderDate = new Date(order.created_at || order.date);
-      return orderDate >= date && orderDate < nextDay;
+      const t = orderTime(order);
+      return t >= start && t < end;
     });
-
     const revenue = dayOrders.reduce((sum, order) => sum + (order.total || 0), 0);
-
+    const p = tashkentParts(start);
     last7Days.push({
       // "DD.MM" — the 'uz-UZ' short month renders as "M07", which is unreadable
-      date: `${String(date.getDate()).padStart(2, '0')}.${String(date.getMonth() + 1).padStart(2, '0')}`,
+      date: `${String(p.d).padStart(2, '0')}.${String(p.m + 1).padStart(2, '0')}`,
       revenue,
       orders: dayOrders.length,
     });
   }
-
   return last7Days;
 };
 

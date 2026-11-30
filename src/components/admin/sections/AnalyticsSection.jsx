@@ -111,7 +111,7 @@ const AnalyticsSection = () => {
                 <div className="w-10 h-10 rounded-lg flex items-center justify-center text-green-600" style={{ background: 'color-mix(in srgb, currentColor 13%, transparent)' }}>
                   <CheckCircle className="w-5 h-5" />
                 </div>
-                <span className="a-muted">Bajarilgan</span>
+                <span className="a-muted" title="Tasdiqlangan, jo'natilgan, yetkazilgan va kassa savdolari (qaytarilganlarsiz)">Daromadga kirgan</span>
               </div>
               <span className="a-num" style={{ fontSize: 20, fontWeight: 700, color: 'var(--text)' }}>{analytics.totalOrders}</span>
             </div>
@@ -258,7 +258,7 @@ const AnalyticsSection = () => {
                 )}
                 {analytics.lowStockProducts > 0 && (
                   <p className="a-muted">
-                    <strong style={{ color: 'var(--text)' }}>{analytics.lowStockProducts}</strong> ta mahsulot kam qoldi (&lt;10 dona)
+                    <strong style={{ color: 'var(--text)' }}>{analytics.lowStockProducts}</strong> ta mahsulot kam qoldi (≤ {analytics.lowStockThreshold} dona)
                   </p>
                 )}
               </div>

@@ -4,6 +4,7 @@ import {
   validateProduct,
   validateCategory,
   validateShippingRate,
+  imageTypeForExtension,
   validatePickupPoint,
   validateReview,
   normalizeCategoryName,
@@ -19,6 +20,23 @@ import { withReviewStats } from '../utils/reviewStats';
 
 // Review columns anyone may read (secure-public-reviews-and-order-status.sql):
 // no user_id / order_id of the author
+
+// Every row of an admin list. PostgREST returns at most 1000 rows per request
+// (Supabase default max-rows), so a plain select silently cut the list — and
+// the dashboard totals — once a table grew past it. Pages of 1000 with a
+// stable order (created_at, then id) until a short page.
+const PAGE_SIZE = 1000;
+export async function fetchAllRows(build, { pageSize = PAGE_SIZE, maxPages = 200 } = {}) {
+  const rows = [];
+  for (let page = 0; page < maxPages; page++) {
+    const { data, error } = await build().range(page * pageSize, page * pageSize + pageSize - 1);
+    if (error) throw error;
+    rows.push(...(data || []));
+    if (!data || data.length < pageSize) return rows;
+  }
+  throw new Error('fetchAllRows: too many rows');
+}
+
 export const PUBLIC_REVIEW_COLUMNS = 'id, product_id, user_name, rating, comment, images, verified, approved, created_at';
 
 export const essentialDataAPI = {
@@ -476,12 +494,13 @@ export const productsAPI = {
         console.error('Failed to fetch reviews:', e);
       }
 
-      // Map database fields to match app expectations
-      return {
+      // Map database fields to match app expectations. rating / reviewCount
+      // from the approved reviews, like getAll / getById (products.rating /
+      // review_count are not kept up to date: a save showed 0 stars).
+      return withReviewStats({
         ...data,
         category: data.category_name,
         originalPrice: data.original_price,
-        reviewCount: data.review_count,
         variants: data.variants || [],
         uzumUrl: data.uzum_url,
         aPlusContent: data.a_plus_content,
@@ -495,7 +514,7 @@ export const productsAPI = {
           date: r.created_at?.split('T')[0],
           approved: r.approved
         }))
-      };
+      });
     } catch (err) {
       clearTimeout(timeoutId);
       throw err;
@@ -824,13 +843,8 @@ export const usersAPI = {
 
   // Get all users (admin)
   async getAll() {
-    const { data, error } = await supabase
-      .from('users')
-      .select('*')
-      .order('created_at', { ascending: false });
-
-    if (error) throw error;
-    return (data || []).map(user => this._mapUserFromDB(user));
+    const data = await fetchAllRows(() => supabase.from('users').select('*').order('created_at', { ascending: false }).order('id'));
+    return data.map(user => this._mapUserFromDB(user));
   },
 
   // Get user by ID (duplicate method, keeping for compatibility)
@@ -1077,12 +1091,7 @@ export const ordersAPI = {
 
   // Get all orders
   async getAll() {
-    const { data, error } = await supabase
-      .from('orders')
-      .select('*')
-      .order('created_at', { ascending: false });
-
-    if (error) throw error;
+    const data = await fetchAllRows(() => supabase.from('orders').select('*').order('created_at', { ascending: false }).order('id'));
 
     console.log('📦 Orders fetched from database (first 3):',
       (data || []).slice(0, 3).map(o => ({
@@ -1509,6 +1518,7 @@ export const pickupPointsAPI = {
   _mapPickupPointFromDB(point) {
     return {
       id: point.id,
+      name: point.name,
       courierService: point.courier_service,
       state: point.state,
       city: point.city,
@@ -1558,113 +1568,28 @@ export const pickupPointsAPI = {
     return (data || []).map(point => this._mapPickupPointFromDB(point));
   },
 
-  // Create pickup point
+  // Create (no id) / edit / switch on-off through admin_save_pickup_point:
+  // validated, saved and written to «Audit tarixi» in one transaction
+  // (add-delivery-admin-rpcs.sql). Only the given fields change.
+  // → the point as saved, plus hasRate (false: no shipping price for its
+  //   courier and region — checkout would charge 0 for delivery)
+  async save(id, point) {
+    const data = {};
+    for (const k of ['name', 'courierService', 'state', 'city', 'address', 'workingHours', 'phone', 'active']) {
+      if (point?.[k] !== undefined) data[k] = point[k];
+    }
+    const res = await deliveryRpc('admin_save_pickup_point', { p_id: id || null, p_data: data });
+    return { ...this._mapPickupPointFromDB(res.point), hasRate: res.hasRate !== false };
+  },
   async create(pickupPoint) {
-    // Validate pickup point data
-    validatePickupPoint(pickupPoint);
-
-    // Get the max display_order to append new point at the end
-    const { data: maxOrderData } = await supabase
-      .from('pickup_points')
-      .select('display_order')
-      .order('display_order', { ascending: false })
-      .limit(1)
-      .single();
-
-    const nextOrder = (maxOrderData?.display_order || 0) + 1;
-
-    const dbPoint = {
-      courier_service: pickupPoint.courierService,
-      state: pickupPoint.state,
-      city: pickupPoint.city,
-      address: pickupPoint.address,
-      working_hours: pickupPoint.workingHours,
-      phone: pickupPoint.phone,
-      active: pickupPoint.active !== false,
-      display_order: nextOrder
-    };
-
-    const { data, error } = await supabase
-      .from('pickup_points')
-      .insert([dbPoint])
-      .select()
-      .single();
-
-    if (error) throw error;
-
-    return this._mapPickupPointFromDB(data);
+    return this.save(null, pickupPoint);
   },
-
-  // Update pickup point
   async update(id, updates) {
-    console.log('🔍 API update called with:', { id, updates });
-
-    const dbUpdates = {};
-    if (updates.courierService !== undefined) dbUpdates.courier_service = updates.courierService;
-    if (updates.state !== undefined) dbUpdates.state = updates.state;
-    if (updates.city !== undefined) dbUpdates.city = updates.city;
-    if (updates.address !== undefined) dbUpdates.address = updates.address;
-    if (updates.workingHours !== undefined) dbUpdates.working_hours = updates.workingHours;
-    if (updates.phone !== undefined) dbUpdates.phone = updates.phone;
-    if (updates.active !== undefined) dbUpdates.active = updates.active;
-
-    console.log('📝 Mapped to database fields:', dbUpdates);
-    console.log('🔧 Executing Supabase update query...');
-
-    const updateResult = supabase
-      .from('pickup_points')
-      .update(dbUpdates)
-      .eq('id', id)
-      .select()
-      .single();
-
-    console.log('⏳ Waiting for Supabase response...');
-    const { data, error } = await updateResult;
-    console.log('📬 Supabase response received:', { data, error });
-
-    if (error) {
-      console.error('❌ Supabase update error:', error);
-      console.error('Error details:', {
-        message: error.message,
-        details: error.details,
-        hint: error.hint,
-        code: error.code
-      });
-      throw error;
-    }
-
-    console.log('✅ Update successful, returned data:', data);
-    return this._mapPickupPointFromDB(data);
+    return this.save(id, updates);
   },
-
-  // Delete pickup point
   async delete(id) {
-    console.log('🗑️ API delete called with:', { id });
-    console.log('🔧 Executing Supabase delete query...');
-
-    const deleteResult = supabase
-      .from('pickup_points')
-      .delete()
-      .eq('id', id)
-      .select();
-
-    console.log('⏳ Waiting for Supabase response...');
-    const { data, error } = await deleteResult;
-    console.log('📬 Supabase response received:', { data, error });
-
-    if (error) {
-      console.error('❌ Supabase delete error:', error);
-      console.error('Error details:', {
-        message: error.message,
-        details: error.details,
-        hint: error.hint,
-        code: error.code
-      });
-      throw error;
-    }
-
-    console.log('✅ Delete successful, deleted rows:', data);
-    return data;
+    await deliveryRpc('admin_delete_pickup_point', { p_id: id });
+    return true;
   }
 };
 
@@ -1712,11 +1637,11 @@ export const storageAPI = {
       console.log(`📤 Uploading to Supabase Storage: ${bucket}/${fileName}`);
       console.log(`📄 File type: ${file.type}, Extension: ${fileExt}`);
 
-      // Determine content type
-      let contentType = file.type;
-      if (fileExt === 'svg') {
-        contentType = 'image/svg+xml';
-      }
+      // Content type = what validateImageFile accepted: some browsers report
+      // an empty type (e.g. HEIC), then the extension decides. An empty type
+      // would be refused by the bucket's allowed_mime_types
+      // (restrict-product-images-bucket.sql).
+      const contentType = fileExt === 'svg' ? 'image/svg+xml' : (file.type || imageTypeForExtension(fileExt));
 
       // Upload file
       const { data, error } = await supabase.storage
@@ -1848,28 +1773,10 @@ export const settingsAPI = {
       .eq('id', 1)
       .single();
 
-    if (error) {
-      console.error('Failed to fetch settings:', error);
-      // Return defaults if table doesn't exist yet
-      return {
-        banners: [{
-          title: 'Summer Sale',
-          subtitle: 'Up to 50% Off on Selected Items',
-          imageUrl: 'https://images.unsplash.com/photo-1522771739844-6a9f6d5f14af?w=800&h=400&fit=crop',
-          enabled: true
-        }],
-        sale_banner: {
-          title: 'Summer Sale',
-          subtitle: 'Up to 50% Off on Selected Items',
-          imageUrl: 'https://images.unsplash.com/photo-1522771739844-6a9f6d5f14af?w=800&h=400&fit=crop',
-          enabled: true
-        },
-        sale_timer: {
-          endDate: '2025-12-31T23:59:59',
-          enabled: true
-        }
-      };
-    }
+    // A failed read throws: callers keep what they already show (HomePage
+    // keeps its cached banners). It used to return an English «Summer Sale»
+    // banner and an expired timer, which the home page then cached.
+    if (error) throw error;
 
     return {
       banners: data.banners || (data.sale_banner ? [data.sale_banner] : []),
@@ -1943,6 +1850,51 @@ export const settingsAPI = {
 // SHIPPING RATES API
 // ============================================
 
+// ---- delivery admin writes (add-delivery-admin-rpcs.sql)
+const mapShippingRate = (rate) => ({
+  id: rate.id,
+  courier: rate.courier,
+  state: rate.state,
+  firstKg: rate.first_kg,
+  additionalKg: rate.additional_kg,
+  paymentType: rate.payment_type || 'prepaid' // Default to prepaid for backward compatibility
+});
+
+const DELIVERY_FIELD_UZ = {
+  courier: 'kuryer xizmati', courier_service: 'kuryer xizmati', state: 'viloyat', city: 'shahar',
+  address: 'manzil', name: 'punkt nomi', firstKg: "birinchi kg narxi (0 yoki musbat butun son)",
+  additionalKg: "qo'shimcha kg narxi (0 yoki musbat butun son)", paymentType: "to'lov turi", active: 'holat', data: "ma'lumotlar"
+};
+
+export class DeliveryWriteError extends Error {
+  constructor(message, code, extra = {}) {
+    super(message);
+    this.name = 'DeliveryWriteError';
+    this.code = code;
+    Object.assign(this, extra);
+  }
+}
+
+async function deliveryRpc(fn, args) {
+  const { data, error } = await supabase.rpc(fn, args);
+  if (error) {
+    if (error.code === 'PGRST202' || /Could not find the function/i.test(error.message || '')) {
+      throw new DeliveryWriteError("Ma'lumotlar bazasi yangilanmagan: add-delivery-admin-rpcs.sql migratsiyasini ishga tushiring.", 'migration_required');
+    }
+    throw new DeliveryWriteError(`Saqlanmadi: server xatosi (${error.code || error.message || "noma'lum"}). Qayta urinib ko'ring.`, 'server', { cause: error });
+  }
+  const result = data?.result;
+  if (result === 'ok') return data;
+  if (result === 'forbidden') throw new DeliveryWriteError("Ruxsat yo'q: administrator sifatida qayta kiring.", 'forbidden');
+  if (result === 'not_found') throw new DeliveryWriteError("Yozuv topilmadi — u boshqa joyda o'chirilgan bo'lishi mumkin. Sahifani yangilang.", 'not_found');
+  if (result === 'duplicate') throw new DeliveryWriteError(`${data.courier} — ${data.state}: bu kuryer va viloyat uchun narx allaqachon bor.`, 'duplicate', { courier: data.courier, state: data.state });
+  if (result === 'invalid') {
+    const fields = (data.errors || []).map(f => DELIVERY_FIELD_UZ[f] || f);
+    throw new DeliveryWriteError(`Noto'g'ri yoki bo'sh: ${fields.join(', ')}.`, 'invalid', { fields: data.errors || [] });
+  }
+  throw new DeliveryWriteError("Saqlanmadi: serverdan kutilmagan javob.", 'unknown');
+}
+
 export const shippingRatesAPI = {
   // Get all shipping rates
   async getAll() {
@@ -1951,114 +1903,33 @@ export const shippingRatesAPI = {
       .select('*')
       .order('courier', { ascending: true });
 
-    if (error) {
-      console.error('Failed to fetch shipping rates:', error);
-      // Return defaults if table doesn't exist
-      return [
-        { id: 1, courier: 'BTS', state: 'Tashkent Region', firstKg: 15000, additionalKg: 5000 },
-        { id: 2, courier: 'BTS', state: 'Samarkand Region', firstKg: 20000, additionalKg: 7000 },
-        { id: 3, courier: 'Starex', state: 'Tashkent Region', firstKg: 18000, additionalKg: 6000 },
-        { id: 4, courier: 'EMU', state: 'Tashkent Region', firstKg: 12000, additionalKg: 4000 },
-        { id: 5, courier: 'UzPost', state: 'Tashkent Region', firstKg: 10000, additionalKg: 3000 },
-        { id: 6, courier: 'Yandex', state: 'Tashkent', firstKg: 25000, additionalKg: 0 }
-      ];
-    }
+    if (error) throw error;
 
-    return data.map(rate => ({
-      id: rate.id,
-      courier: rate.courier,
-      state: rate.state,
-      firstKg: rate.first_kg,
-      additionalKg: rate.additional_kg,
-      paymentType: rate.payment_type || 'prepaid' // Default to prepaid for backward compatibility
-    }));
+    return (data || []).map(mapShippingRate);
   },
 
-  // Create shipping rate
+  // Create (no id) / edit a rate through admin_save_shipping_rate: validated,
+  // saved and written to «Audit tarixi» in one transaction
+  // (add-delivery-admin-rpcs.sql). The browser has no direct write access.
+  async save(id, rate) {
+    const data = {};
+    for (const k of ['courier', 'state', 'firstKg', 'additionalKg', 'paymentType']) {
+      if (rate?.[k] !== undefined) data[k] = rate[k];
+    }
+    const res = await deliveryRpc('admin_save_shipping_rate', { p_id: id || null, p_data: data });
+    return mapShippingRate(res.rate);
+  },
   async create(rate) {
-    // Validate shipping rate data
-    validateShippingRate(rate);
-
-    const dbRate = {
-      courier: rate.courier,
-      state: rate.state,
-      first_kg: rate.firstKg,
-      additional_kg: rate.additionalKg,
-      payment_type: rate.paymentType || 'prepaid' // Default to prepaid
-    };
-
-    const { data, error } = await supabase
-      .from('shipping_rates')
-      .insert([dbRate])
-      .select()
-      .single();
-
-    if (error) throw error;
-
-    return {
-      id: data.id,
-      courier: data.courier,
-      state: data.state,
-      firstKg: data.first_kg,
-      additionalKg: data.additional_kg,
-      paymentType: data.payment_type || 'prepaid'
-    };
+    return this.save(null, rate);
   },
-
-  // Update shipping rate
   async update(id, updates) {
-    const dbUpdates = {};
-    if (updates.courier !== undefined) dbUpdates.courier = updates.courier;
-    if (updates.state !== undefined) dbUpdates.state = updates.state;
-    if (updates.firstKg !== undefined) dbUpdates.first_kg = updates.firstKg;
-    if (updates.additionalKg !== undefined) dbUpdates.additional_kg = updates.additionalKg;
-    if (updates.paymentType !== undefined) dbUpdates.payment_type = updates.paymentType;
-
-    const { data, error } = await supabase
-      .from('shipping_rates')
-      .update(dbUpdates)
-      .eq('id', id)
-      .select()
-      .single();
-
-    if (error) throw error;
-
-    return {
-      id: data.id,
-      courier: data.courier,
-      state: data.state,
-      firstKg: data.first_kg,
-      additionalKg: data.additional_kg,
-      paymentType: data.payment_type || 'prepaid'
-    };
+    return this.save(id, updates);
   },
 
-  // Delete shipping rate
+  // → { pointsWithoutRate }: active pickup points of that courier and region
   async delete(id) {
-    console.log('🗑️ API delete shipping rate called with:', { id });
-    console.log('🔧 Executing Supabase delete query...');
-
-    const deleteResult = supabase
-      .from('shipping_rates')
-      .delete()
-      .eq('id', id);
-
-    console.log('⏳ Waiting for Supabase response...');
-    const { error } = await deleteResult;
-    console.log('📬 Supabase response received:', { error });
-
-    if (error) {
-      console.error('❌ Supabase delete error:', error);
-      console.error('Error details:', {
-        message: error.message,
-        details: error.details,
-        hint: error.hint,
-        code: error.code
-      });
-      throw error;
-    }
-
-    console.log('✅ Delete successful');
+    const res = await deliveryRpc('admin_delete_shipping_rate', { p_id: id });
+    return { pointsWithoutRate: Number(res.pointsWithoutRate) || 0 };
   }
 };
 
@@ -2197,6 +2068,17 @@ export const referralsAPI = {
 // STOCK NOTIFICATIONS API
 // ============================================
 
+const normVariant = (v) => (v === null || v === undefined || String(v).trim() === '' ? null : String(v).trim().toLowerCase());
+// does a «Omborda bo'lganda xabar bering» request match the restocked variant?
+export function subscriptionMatches(row, variantColor = null, variantSize = null) {
+  const color = normVariant(variantColor);
+  const size = normVariant(variantSize);
+  if (color === null && size === null) return true;            // product without variants
+  const rc = normVariant(row?.variant_color);
+  const rs = normVariant(row?.variant_size);
+  return (rc === null || rc === color) && (rs === null || rs === size);
+}
+
 export const stockNotificationsAPI = {
   // The signed-in customer's own subscriptions go through the server
   // (/api/stock-notifications): it takes the customer from the session
@@ -2262,8 +2144,12 @@ export const stockNotificationsAPI = {
   },
 
   // Get all users waiting for a specific product/variant
+  // Waiting customers for a product, or for one variant of it.
+  // Variant restock: requests for that colour + size, and requests that did
+  // not name a colour / size (any variant will do). Before: a variant with no
+  // size sent variant_size=eq.undefined and nobody was notified.
   async getSubscribersForProduct(productId, variantColor = null, variantSize = null) {
-    let query = supabase
+    const { data, error } = await supabase
       .from('stock_notifications')
       .select(`
         *,
@@ -2275,19 +2161,8 @@ export const stockNotificationsAPI = {
       `)
       .eq('product_id', productId)
       .eq('notified', false);
-
-    // Filter by variant if specified
-    if (variantColor !== null) {
-      query = query.eq('variant_color', variantColor);
-    }
-
-    if (variantSize !== null) {
-      query = query.eq('variant_size', variantSize);
-    }
-
-    const { data, error } = await query;
     if (error) throw error;
-    return data || [];
+    return (data || []).filter(row => subscriptionMatches(row, variantColor, variantSize));
   },
 
   // Mark notifications as sent
@@ -2437,11 +2312,8 @@ export const uzumClicksAPI = {
   },
 
   async getStats() {
-    const { data, error } = await supabase
-      .from('uzum_clicks')
-      .select('product_id, clicked_at');
-
-    if (error) throw error;
+    // admin only (secure-uzum-clicks.sql); every page, not the first 1000
+    const data = await fetchAllRows(() => supabase.from('uzum_clicks').select('product_id, clicked_at').order('id'));
 
     // Aggregate by product
     const stats = {};

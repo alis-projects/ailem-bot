@@ -114,3 +114,20 @@ describe('status changed after selecting', () => {
     expect(m.toast.warning).toHaveBeenCalledWith("Yangilandi: 0 · Holati mos emas (o'tkazildi): 0 · Server rad etdi: 2");
   });
 });
+
+describe('bulk «Tasdiqlash» notifies the referrer like a single approval', () => {
+  test('one message per credited commission, none without', async () => {
+    const telegram = await import('../services/telegram');
+    renderWith([ord('P1', 'pending'), ord('P2', 'pending')], {
+      approveOrder: vi.fn()
+        .mockResolvedValueOnce({ referrer: { telegram_id: '42', commission: 1500, referrals: 3 } })
+        .mockResolvedValueOnce({ referrer: null })
+    });
+    fireEvent.change(statusFilter(), { target: { value: 'pending' } });
+    selectAll();
+    await apply('Approve');
+    expect(value.approveOrder).toHaveBeenCalledTimes(2);
+    expect(telegram.notifyReferrerReward).toHaveBeenCalledTimes(1);
+    expect(telegram.notifyReferrerReward).toHaveBeenCalledWith({ telegram_id: '42', commission: 1500, referrals: 3 }, 1500, 3);
+  });
+});

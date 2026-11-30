@@ -394,6 +394,8 @@ const EXTENSION_TYPES = {
   avif: 'image/avif', svg: 'image/svg+xml', heic: 'image/heic', heif: 'image/heif'
 };
 
+export const imageTypeForExtension = (ext) => EXTENSION_TYPES[String(ext || '').toLowerCase()] || '';
+
 /**
  * Validate a file before uploading it. Throws ValidationError with an
  * Uzbek message suitable for showing to the admin.

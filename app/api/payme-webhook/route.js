@@ -515,9 +515,18 @@ async function notifyAdminRefund(transactionId, data) {
       ? `📦 Mahsulot jo'natilgan: qaytib kelganda admin panelda «Qabul qilindi» ni bosing (ombor shundan keyin to'ldiriladi).`
       : r.stock === 'returned'
       ? `📦 Mahsulot omborga qaytarildi.`
+      : r.stock === 'partly_returned'
+      ? `📦 Mahsulot omborga qisman qaytarildi: ba'zi variantlar yoki mahsulotlar endi yo'q — qoldiqni qo'lda tekshiring.`
+      : r.stock === 'not_returned'
+      ? `📦 Mahsulot omborga qaytarilmadi: variant yoki mahsulot endi yo'q — qoldiqni qo'lda tekshiring.`
       : `📦 Ombor o'zgartirilmadi.`,
     `🎁 Bonus: ${r.bonus_returned || 0} qaytarildi, ${r.bonus_revoked || 0} bekor qilindi${r.bonus_shortfall ? `, ${r.bonus_shortfall} allaqachon sarflangan — bonus qarzi yozildi` : ''}${r.bonus_debt_restored ? `, ${r.bonus_debt_restored} eski qarzga qaytarildi` : ''}.`
   ];
-  if (r.needs_reconciliation) lines.push(`⚠️ <b>Sverka talab qilinadi</b>: bonus miqdori tarixda tasdiqlanmagan, balans o'zgartirilmadi.`);
+  if (r.needs_reconciliation) {
+    const why = (Array.isArray(r.reconcile) ? r.reconcile : []).some(x => String(x).startsWith('bonus'))
+      ? `bonus miqdori tarixda tasdiqlanmagan, balans o'zgartirilmadi`
+      : `admin paneldagi buyurtma kartasini tekshiring`;
+    lines.push(`⚠️ <b>Sverka talab qilinadi</b>: ${why}.`);
+  }
   await sendTelegramNotification(ADMIN_CHAT_ID, lines.join('\n'));
 }

@@ -53,12 +53,22 @@ export const generateReferralCode = (userName) => {
 };
 
 // Calculate time remaining for countdown
-export const calculateTimeRemaining = (endDate) => {
-  const now = new Date().getTime();
-  const end = new Date(endDate).getTime();
-  const difference = end - now;
+// «Aksiyalar» stores the end as Tashkent wall clock without a zone
+// ("YYYY-MM-DD HH:MM:SS"); read it as +05:00 so every device counts down to
+// the same moment (a bare "YYYY-MM-DD HH:MM:SS" was device-local time and
+// Invalid Date — shown as NaN — in older iOS WebViews).
+export const parseSaleEnd = (endDate) => {
+  if (endDate instanceof Date) return endDate.getTime();
+  const v = String(endDate ?? '').trim();
+  const m = v.match(/^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2})(:\d{2})?$/);
+  return m ? new Date(`${m[1]}T${m[2]}${m[3] || ':00'}+05:00`).getTime() : new Date(v).getTime();
+};
 
-  if (difference <= 0) {
+export const calculateTimeRemaining = (endDate, nowMs = Date.now()) => {
+  const difference = parseSaleEnd(endDate) - nowMs;
+
+  // a missing / unreadable date counts as ended (never «NaN»)
+  if (!Number.isFinite(difference) || difference <= 0) {
     return { days: 0, hours: 0, minutes: 0, seconds: 0, expired: true };
   }
 

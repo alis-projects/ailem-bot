@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import React, { useState, useEffect } from 'react';
 import { AlertCircle, RotateCw } from 'lucide-react';
 import { supabase } from '../../../lib/supabase';
 import { useToast } from '../../../context/ToastContext';
@@ -119,9 +119,9 @@ const StockRequestsSection = () => {
               </tr>
             </thead>
             <tbody>
-              {stockRequests.map((item) => (
-                <>
-                  <tr key={item.product.id}>
+              {stockRequests.filter(item => item?.product?.id).map((item) => (
+                <React.Fragment key={item.product.id}>
+                  <tr>
                     <td>
                       <div className="flex items-center">
                         {item.product.image && (
@@ -175,7 +175,7 @@ const StockRequestsSection = () => {
                                 </div>
                               </div>
                               <div className="a-faint" style={{ fontSize: 12 }}>
-                                Telegram: {request.users?.telegram_id || 'N/A'}
+                                Telegram: {request.users?.telegram_id || "ko'rsatilmagan"}
                               </div>
                             </div>
                           ))}
@@ -183,7 +183,7 @@ const StockRequestsSection = () => {
                       </td>
                     </tr>
                   )}
-                </>
+                </React.Fragment>
               ))}
             </tbody>
           </table>

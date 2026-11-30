@@ -62,8 +62,6 @@ app/                         # Next.js App Router
 │   └── page.jsx             # Admin panel (?admin=true redirects here via middleware.js)
 ├── api/                     # Next.js API Routes (serverless)
 │   ├── auth/telegram-login/route.js
-│   ├── admin/pickup-points/route.js
-│   ├── admin/shipping-rates/route.js
 │   ├── payme-webhook/route.js
 │   ├── click-webhook/route.js
 │   ├── payme-debug/route.js
@@ -303,8 +301,7 @@ https://api.telegram.org/bot{TOKEN}/setWebhook?url=https://www.ailem.uz/api/supp
 | `/api/payme-debug` | GET | Debug Payme integration |
 | `/api/orders` | POST | Customer checkout: server-side pricing (`src/lib/orderPricing.js`) + order insert (service role); `quote` / `create` with `expectedTotal` (409 on mismatch) |
 | `/api/create-invoice` | POST | Invoice generation |
-| `/api/admin/pickup-points` | GET/POST | Admin CRUD for pickup points |
-| `/api/admin/shipping-rates` | GET/POST | Admin CRUD for shipping rates |
+| — | — | Shipping rates / pickup points: admin writes go through RPCs `admin_save_shipping_rate`, `admin_delete_shipping_rate`, `admin_save_pickup_point`, `admin_delete_pickup_point` (`add-delivery-admin-rpcs.sql`, change + audit row in one transaction) |
 | `/api/support/message` | POST | Send user message + forward to Telegram |
 | `/api/support/messages` | GET | Poll messages by session_id |
 | `/api/support/webhook` | POST | Receive Telegram replies from admin |

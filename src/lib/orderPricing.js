@@ -12,12 +12,9 @@
 //                whose first tier has the same min_qty share their combined
 //                quantity (calculateItemTotalWithTierGrouping)
 //   weight       variant.weight || product.weight || 0.5 kg per unit
-//   delivery     self-pickup and BTS: 0; Yandex: 0 and 'postpaid' — paid to
-//                Yandex separately at the actual price, never added to the
-//                total, whatever shipping_rates says; other couriers: first_kg +
-//                ceil(weight - 1) * additional_kg for the pickup point's state;
-//                no rate row -> 0 (same as before); postpaid rates are stored
-//                but not added to the total
+//   delivery     self-pickup: 0; BTS and Yandex: 0 and 'postpaid'; other
+//                couriers require a rate for the pickup point's state.
+//                Postpaid rates are stored outside the payable total.
 //   bonus        at most 20% of the subtotal, at most the buyer's balance in
 //                the database; 1 point = bonus_config.pointValue UZS (default 1)
 //   total        subtotal - bonus discount + (prepaid ? delivery fee : 0)
@@ -28,8 +25,9 @@
 //                (supabase-migrations/add-stock-reservation.sql).
 import { calculateItemTotalWithTierGrouping, getEffectivePriceWithTierGrouping } from '../utils/volumePricing';
 import { ownVariantPrice } from '../utils/variants';
+import { calculatePickupPointFee, DELIVERY_RATE_UNAVAILABLE, findPickupPointRate, fixedDeliveryPaymentType } from '../utils/deliveryCharge';
 
-export const SELF_PICKUP_COURIER = "O'zi olib ketish";
+export { SELF_PICKUP_COURIER } from '../utils/deliveryCharge';
 export const MAX_LINES = 50;
 export const MAX_QUANTITY = 999;
 export const UNAVAILABLE_MESSAGE = "Savatdagi mahsulotlardan biri endi mavjud emas. Uni savatdan olib tashlang";
@@ -176,21 +174,15 @@ export function priceOrder({ lines, products, shippingRates = [], bonusConfig = 
   const courier = typeof delivery?.courier === 'string' ? delivery.courier.trim() : '';
   if (!courier) throw new PricingError('BAD_DELIVERY', 'Yetkazib berish turi tanlanmagan');
   let deliveryFee = 0;
-  let shippingPaymentType = 'prepaid';
-  if (courier === 'Yandex') {
-    shippingPaymentType = 'postpaid';
-  } else if (courier !== SELF_PICKUP_COURIER && courier !== 'BTS') {
-    const state = typeof delivery?.state === 'string' ? delivery.state.trim() : '';
-    if (!state) throw new PricingError('BAD_DELIVERY', 'Hudud tanlanmagan');
-    const rate = (shippingRates || []).find(r => r.courier === courier && r.state?.trim() === state);
-    if (rate) {
-      const first = num(rate.first_kg) || 0;
-      const additional = num(rate.additional_kg) || 0;
-      deliveryFee = totalWeight <= 1
-        ? first
-        : first + Math.ceil(totalWeight - 1) * additional;
-      shippingPaymentType = rate.payment_type || 'prepaid';
+  let shippingPaymentType = fixedDeliveryPaymentType(courier);
+  if (!shippingPaymentType) {
+    if (typeof delivery?.state !== 'string' || !delivery.state.trim()) {
+      throw new PricingError('BAD_DELIVERY', 'Hudud tanlanmagan');
     }
+    const rate = findPickupPointRate(shippingRates, courier, delivery?.state);
+    deliveryFee = calculatePickupPointFee(rate?.first_kg, rate?.additional_kg, totalWeight);
+    if (deliveryFee === null) throw new PricingError('DELIVERY_RATE_UNAVAILABLE', DELIVERY_RATE_UNAVAILABLE);
+    shippingPaymentType = rate.payment_type || 'prepaid';
   }
   const prepaid = shippingPaymentType !== 'postpaid';
 
