@@ -2067,6 +2067,17 @@ export const referralsAPI = {
 // STOCK NOTIFICATIONS API
 // ============================================
 
+const normVariant = (v) => (v === null || v === undefined || String(v).trim() === '' ? null : String(v).trim().toLowerCase());
+// does a «Omborda bo'lganda xabar bering» request match the restocked variant?
+export function subscriptionMatches(row, variantColor = null, variantSize = null) {
+  const color = normVariant(variantColor);
+  const size = normVariant(variantSize);
+  if (color === null && size === null) return true;            // product without variants
+  const rc = normVariant(row?.variant_color);
+  const rs = normVariant(row?.variant_size);
+  return (rc === null || rc === color) && (rs === null || rs === size);
+}
+
 export const stockNotificationsAPI = {
   // The signed-in customer's own subscriptions go through the server
   // (/api/stock-notifications): it takes the customer from the session
@@ -2132,8 +2143,12 @@ export const stockNotificationsAPI = {
   },
 
   // Get all users waiting for a specific product/variant
+  // Waiting customers for a product, or for one variant of it.
+  // Variant restock: requests for that colour + size, and requests that did
+  // not name a colour / size (any variant will do). Before: a variant with no
+  // size sent variant_size=eq.undefined and nobody was notified.
   async getSubscribersForProduct(productId, variantColor = null, variantSize = null) {
-    let query = supabase
+    const { data, error } = await supabase
       .from('stock_notifications')
       .select(`
         *,
@@ -2145,19 +2160,8 @@ export const stockNotificationsAPI = {
       `)
       .eq('product_id', productId)
       .eq('notified', false);
-
-    // Filter by variant if specified
-    if (variantColor !== null) {
-      query = query.eq('variant_color', variantColor);
-    }
-
-    if (variantSize !== null) {
-      query = query.eq('variant_size', variantSize);
-    }
-
-    const { data, error } = await query;
     if (error) throw error;
-    return data || [];
+    return (data || []).filter(row => subscriptionMatches(row, variantColor, variantSize));
   },
 
   // Mark notifications as sent
@@ -2307,11 +2311,8 @@ export const uzumClicksAPI = {
   },
 
   async getStats() {
-    const { data, error } = await supabase
-      .from('uzum_clicks')
-      .select('product_id, clicked_at');
-
-    if (error) throw error;
+    // admin only (secure-uzum-clicks.sql); every page, not the first 1000
+    const data = await fetchAllRows(() => supabase.from('uzum_clicks').select('product_id, clicked_at').order('id'));
 
     // Aggregate by product
     const stats = {};
