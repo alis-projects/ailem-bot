@@ -60,7 +60,11 @@ async function resolveDelivery(supabase, d) {
   if (courier === 'BTS') {
     const address = str(d?.address, 500);
     if (!address) throw new PricingError('BAD_DELIVERY', 'Manzilni kiriting');
-    return { pricing: { courier }, info: { courier, address, type: 'bts_delivery', fullName, phone } };
+    // optional: the BTS region / city chosen for the price estimate (display only)
+    const region = str(d?.region, 100);
+    const city = str(d?.city, 100);
+    const btsCityCode = /^[0-9A-Za-z-]{1,20}$/.test(str(d?.btsCityCode, 20)) ? str(d?.btsCityCode, 20) : '';
+    return { pricing: { courier }, info: { courier, address, ...(region ? { region } : {}), ...(city ? { city } : {}), ...(btsCityCode ? { btsCityCode } : {}), type: 'bts_delivery', fullName, phone } };
   }
   // Other couriers: the pickup point (and so the state that sets the fee)
   // comes from the database, not from the request.

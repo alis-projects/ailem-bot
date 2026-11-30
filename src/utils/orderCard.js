@@ -93,6 +93,7 @@ export function deliveryInfo(order) {
     lines.push(['Manzil', dd.address || NO_DATA]);
   } else if (type === 'bts_delivery') {
     kind = 'BTS';
+    if (dd.region || dd.city) lines.push(['Viloyat / shahar (BTS)', [dd.region, dd.city].filter(Boolean).join(', ')]);
     lines.push(['Manzil / filial', dd.address || NO_DATA]);
   } else if (type === 'pickup') {
     kind = courier || 'Kuryer xizmati';
