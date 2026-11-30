@@ -16,7 +16,8 @@ const m = vi.hoisted(() => ({
 }));
 
 // Minimal PostgREST-like builder over the in-memory tables
-vi.mock('../lib/supabase', () => {
+vi.mock('../lib/supabase', async () => {
+  const { productRpcShim } = await import('./helpers/productRpcShim');
   const builder = (table) => {
     const q = { table, op: 'select', filters: [], payload: null, single: false };
     const exec = async () => {
@@ -51,7 +52,7 @@ vi.mock('../lib/supabase', () => {
     };
     return chain;
   };
-  return { supabase: { from: (t) => builder(t), rpc: vi.fn(), auth: {} } };
+  return { supabase: { from: (t) => builder(t), rpc: productRpcShim((t) => builder(t)), auth: {} } };
 });
 vi.mock('../context/ToastContext', () => ({ useToast: () => m.toast }));
 vi.mock('../context/ConfirmContext', () => ({ useConfirm: () => m.confirm }));

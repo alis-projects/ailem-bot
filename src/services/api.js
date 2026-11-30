@@ -279,6 +279,28 @@ export function productSaveError(error) {
   return Object.assign(new Error(message), { code: 'reserved_variant_changed', variants, orders, cause: error });
 }
 
+// Admin product writes (add-product-admin-rpcs.sql): the change and its
+// «Audit tarixi» row in ONE transaction. A refused or failed call leaves the
+// product as it was and writes no journal row.
+async function productRpc(fn, args) {
+  const { data, error } = await supabase.rpc(fn, args);
+  if (error) {
+    if (error.code === 'PGRST202' || /Could not find the function/i.test(error.message || '')) {
+      throw Object.assign(new Error("Ma'lumotlar bazasi yangilanmagan: add-product-admin-rpcs.sql migratsiyasini ishga tushiring. Mahsulot saqlanmadi."), { code: 'migration_required' });
+    }
+    throw productSaveError(error);
+  }
+  const result = data?.result;
+  if (result === 'ok') return data;
+  if (result === 'stale') {
+    throw Object.assign(new Error("Mahsulot siz ochganingizdan keyin o'zgargan (masalan, buyurtma uchun ombor band qilingan yoki boshqa admin saqlagan). Saqlanmadi: formani yopib, qayta oching."), { code: 'product_stale' });
+  }
+  if (result === 'forbidden') throw Object.assign(new Error("Ruxsat yo'q: administrator sifatida qayta kiring. Mahsulot saqlanmadi."), { code: 'forbidden' });
+  if (result === 'not_found') throw Object.assign(new Error("Mahsulot topilmadi — u boshqa joyda o'chirilgan bo'lishi mumkin."), { code: 'product_not_found' });
+  if (result === 'invalid') throw Object.assign(new Error(`Saqlanmadi: noto'g'ri maydonlar (${(data.errors || []).join(', ')}).`), { code: 'invalid', fields: data.errors || [] });
+  throw Object.assign(new Error('Saqlanmadi: serverdan kutilmagan javob.'), { code: 'unknown' });
+}
+
 export const productsAPI = {
   // Get all products (accepts optional pre-fetched reviews to avoid duplicate fetch)
   async getAll(preloadedReviews, { lightweight = true } = {}) {
@@ -375,7 +397,8 @@ export const productsAPI = {
   },
 
   // Create product
-  async create(product) {
+  //   meta: journal extras, e.g. { copied_from_id, copied_from_name } for «Nusxa»
+  async create(product, { meta } = {}) {
     // Validate product data
     validateProduct(product);
 
@@ -404,13 +427,12 @@ export const productsAPI = {
       review_count: 0
     };
 
-    const { data, error} = await supabase
-      .from('products')
-      .insert([dbProduct])
-      .select()
-      .single();
-
-    if (error) throw productSaveError(error);
+    // rating / review_count: column defaults (counted from approved reviews)
+    delete dbProduct.rating;
+    delete dbProduct.review_count;
+    const { product: data } = await productRpc('admin_save_product', {
+      p_id: null, p_data: dbProduct, p_expected_updated_at: null, p_meta: meta || {}
+    });
 
     // Map database fields back to match app expectations
     return {
@@ -466,21 +488,12 @@ export const productsAPI = {
       // Optimistic concurrency: with expectedUpdatedAt the row is written only
       // if nobody changed it since the form loaded it (payments change stock
       // and bump updated_at), so stale stock is never written back.
-      let query = supabase
-        .from('products')
-        .update(dbUpdates)
-        .eq('id', id);
-      if (expectedUpdatedAt) query = query.eq('updated_at', expectedUpdatedAt);
-      const updatePromise = query.select().maybeSingle();
-
+      const updatePromise = productRpc('admin_save_product', {
+        p_id: id, p_data: dbUpdates, p_expected_updated_at: expectedUpdatedAt || null, p_meta: {}
+      });
       const result = await Promise.race([updatePromise, timeoutPromise]);
       clearTimeout(timeoutId);
-
-      if (result.error) throw productSaveError(result.error);
-      const data = result.data;
-      if (!data) {
-        throw Object.assign(new Error("Mahsulot siz ochganingizdan keyin o'zgargan (masalan, buyurtma uchun ombor band qilingan yoki boshqa admin saqlagan). Saqlanmadi: formani yopib, qayta oching."), { code: 'product_stale' });
-      }
+      const data = result.product;
 
       // Fetch reviews (skip if main update timed out)
       let reviews = [];
@@ -524,28 +537,19 @@ export const productsAPI = {
   // Delete product. Throws unless a row was really deleted (RLS or an already
   // deleted product return no error and no row): callers log only real deletes.
   async delete(id) {
-    const { data, error } = await supabase
-      .from('products')
-      .delete()
-      .eq('id', id)
-      .select('id');
-
-    if (error) throw productSaveError(error);
-    if (!data || data.length === 0) {
-      throw Object.assign(new Error('Mahsulot o\'chirilmadi: u topilmadi yoki ruxsat yo\'q'), { code: 'product_not_deleted' });
+    try {
+      await productRpc('admin_delete_product', { p_id: id });
+    } catch (e) {
+      if (e.code === 'product_not_found' || e.code === 'forbidden') {
+        throw Object.assign(new Error('Mahsulot o\'chirilmadi: u topilmadi yoki ruxsat yo\'q'), { code: 'product_not_deleted', cause: e });
+      }
+      throw e;
     }
   },
 
   // Toggle product visibility
   async toggleVisibility(id, visible) {
-    const { data, error } = await supabase
-      .from('products')
-      .update({ visible })
-      .eq('id', id)
-      .select()
-      .single();
-
-    if (error) throw error;
+    const { product: data } = await productRpc('admin_set_product_visible', { p_id: id, p_visible: visible === true });
 
     // Map database fields back to app format
     return {
