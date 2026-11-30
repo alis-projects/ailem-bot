@@ -141,7 +141,7 @@ const ReviewSection = ({ product, onNavigate }) => {
                     <img
                       key={index}
                       src={img}
-                      alt={`Review image ${index + 1}`}
+                      alt={`Sharh rasmi ${index + 1}`}
                       className="w-full h-20 object-cover rounded-lg cursor-pointer hover:opacity-80"
                       onClick={() => window.open(img, '_blank')}
                     />

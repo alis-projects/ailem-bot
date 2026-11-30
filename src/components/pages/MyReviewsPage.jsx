@@ -166,8 +166,8 @@ const ReviewCard = ({ review, status }) => (
     {/* own photos: served to the author by /api/review-photos (session cookie) */}
     {Array.isArray(review.images) && review.images.length > 0 && (
       <div className="grid grid-cols-4 gap-2 mt-2" data-own-photos>
-        {review.images.map((img) => (
-          <img key={img} src={img} alt="Sharh rasmi" className="w-full h-16 object-cover rounded-lg" />
+        {review.images.map((img, index) => (
+          <img key={img} src={img} alt={`Sharh rasmi ${index + 1}`} className="w-full h-16 object-cover rounded-lg" />
         ))}
       </div>
     )}

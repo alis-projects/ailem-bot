@@ -7,6 +7,17 @@ import { formatDate } from '../../../utils/helpers';
 import { exportReviews } from '../../../utils/csvExport';
 import ReviewPhotos from '../shared/ReviewPhotos';
 
+// Order linked to a review, for the admin card only (customers never get
+// order ids of reviews — secure-public-reviews-and-order-status.sql).
+//   → { number } when the order is among the loaded orders,
+//     { id } when it is not loaded (yet), null when the review has no order
+export function reviewOrderLabel(review, orders) {
+  const orderId = review?.orderId ?? review?.order_id;
+  if (!orderId) return null;
+  const order = (orders || []).find(o => String(o.dbId) === String(orderId) || String(o.id) === String(orderId));
+  return order ? { number: order.orderNumber || order.id } : { id: String(orderId) };
+}
+
 const ReviewsSection = () => {
   const { reviews, orders, approveReview, deleteReview } = useContext(AdminContext);
   const toast = useToast();
@@ -163,6 +174,23 @@ const ReviewsSection = () => {
                     </div>
                   </div>
                 )}
+
+                {(() => {
+                  const order = reviewOrderLabel(review, orders);
+                  if (!order && review.verified !== true) return null;
+                  return (
+                    <div className="mb-3 flex flex-wrap items-center gap-2" data-review-purchase>
+                      {order && (
+                        <span className="a-muted" style={{ fontSize: 13 }} data-review-order>
+                          {order.number ? `Buyurtma #${order.number}` : `Buyurtma ID: ${order.id}`}
+                        </span>
+                      )}
+                      {review.verified === true && (
+                        <span className="a-pill a-pill-ok" data-review-verified>✓ Tasdiqlangan xarid</span>
+                      )}
+                    </div>
+                  );
+                })()}
 
                 {review.comment && (
                   <div className="mb-4">

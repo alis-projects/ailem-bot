@@ -252,7 +252,7 @@ const WriteReviewPage = ({ onNavigate, pageData }) => {
                   <div key={photo.id} className="relative">
                     <img
                       src={photo.preview}
-                      alt={`Review ${index + 1}`}
+                      alt={`Yuklangan rasm ${index + 1}`}
                       className="w-full h-24 object-cover rounded-lg"
                     />
                     <button
