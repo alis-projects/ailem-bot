@@ -17,7 +17,7 @@
 -- Results: {result: ok | forbidden | not_found | invalid | duplicate, ...}
 --
 -- Also: shipping prices can no longer be negative (CHECK); a negative first_kg
--- lowered a prepaid order's total.
+-- lowered a prepaid order's total. An explicit 0 is a valid (free) price.
 --
 -- Before running (read-only):  select count(*) from shipping_rates where first_kg < 0 or additional_kg < 0;  -- must be 0
 -- Safe to run twice. Run in the Supabase SQL Editor.
@@ -50,6 +50,17 @@ RETURNS bigint LANGUAGE sql IMMUTABLE SET search_path TO 'pg_catalog' AS $$
   END
 $$;
 REVOKE ALL ON FUNCTION public.delivery_json_int(jsonb) FROM PUBLIC, anon;
+
+-- Same rule as checkout (src/utils/deliveryCharge.js findPickupPointRate):
+-- a rate of that courier whose region equals the point's region (trimmed), or
+-- the only one that equals it ignoring case.
+CREATE OR REPLACE FUNCTION public.delivery_has_rate(p_courier text, p_state text)
+RETURNS boolean LANGUAGE sql STABLE SET search_path TO 'public', 'pg_temp' AS $$
+  SELECT btrim(COALESCE(p_state, '')) <> '' AND (
+    EXISTS (SELECT 1 FROM public.shipping_rates r WHERE r.courier = p_courier AND btrim(r.state) = btrim(p_state))
+    OR (SELECT count(*) FROM public.shipping_rates r WHERE r.courier = p_courier AND lower(btrim(r.state)) = lower(btrim(p_state))) = 1)
+$$;
+REVOKE ALL ON FUNCTION public.delivery_has_rate(text, text) FROM PUBLIC, anon;
 
 -- ------------------------------------------------------------ shipping rates
 CREATE OR REPLACE FUNCTION public.admin_save_shipping_rate(p_id uuid, p_data jsonb)
@@ -135,9 +146,12 @@ BEGIN
     RETURN jsonb_build_object('result', 'not_found');
   END IF;
   DELETE FROM public.shipping_rates WHERE id = p_id;
-  -- active pickup points of this courier and region now have no price
+  -- active pickup points of this courier left without a price (checkout
+  -- refuses orders to them until a rate is added)
   SELECT count(*) INTO v_points FROM public.pickup_points
-  WHERE COALESCE(active, true) AND courier_service = old.courier AND btrim(state) = btrim(old.state);
+  WHERE COALESCE(active, true) AND courier_service = old.courier
+    AND lower(btrim(state)) = lower(btrim(old.state))
+    AND NOT public.delivery_has_rate(courier_service, state);
   INSERT INTO public.audit_logs (action, entity_type, entity_id, old_data, new_data, metadata)
   VALUES ('shipping_rate.delete', 'shipping_rate', old.id::text, (to_jsonb(old) - 'created_at' - 'updated_at')::text, NULL,
     jsonb_build_object('result', 'deleted', 'via', 'admin_delete_shipping_rate', 'name', old.courier || ' — ' || old.state,
@@ -221,9 +235,9 @@ BEGIN
     (to_jsonb(new_row) - 'created_at' - 'updated_at')::text,
     jsonb_build_object('result', 'ok', 'via', 'admin_save_pickup_point',
       'name', new_row.courier_service || ' — ' || new_row.city || ', ' || new_row.name,
-      'hasRate', EXISTS (SELECT 1 FROM public.shipping_rates r WHERE r.courier = new_row.courier_service AND btrim(r.state) = btrim(new_row.state)))::text);
+      'hasRate', public.delivery_has_rate(new_row.courier_service, new_row.state))::text);
   RETURN jsonb_build_object('result', 'ok', 'point', to_jsonb(new_row),
-    'hasRate', EXISTS (SELECT 1 FROM public.shipping_rates r WHERE r.courier = new_row.courier_service AND btrim(r.state) = btrim(new_row.state)));
+    'hasRate', public.delivery_has_rate(new_row.courier_service, new_row.state));
 END;
 $$;
 REVOKE ALL ON FUNCTION public.admin_save_pickup_point(uuid, jsonb) FROM PUBLIC, anon;

@@ -109,9 +109,9 @@ describe('«Yetkazib berish narxlari»', () => {
     fireEvent.click(screen.getByText('UzPost'));
     const del = await screen.findByTitle(/o'chirish/i).catch(() => null) || [...document.querySelectorAll('button')].find(b => b.querySelector('svg') && b.style.color.includes('danger'));
     await act(async () => { fireEvent.click(del); });
-    expect(m.confirm.mock.calls[0][0].message).toMatch(/UzPost — Toshkent narxi o'chiriladi\. Bu viloyatda 1 ta faol punkt bor/);
+    expect(m.confirm.mock.calls[0][0].message).toMatch(/UzPost — Toshkent narxi o'chiriladi\. Bu viloyatda 1 ta faol punkt bor: narx bo'lmasa, ularga buyurtma berib bo'lmaydi/);
     expect(m.rpc).toHaveBeenCalledWith('admin_delete_shipping_rate', { p_id: 'r1' });
-    expect(m.toast.warning).toHaveBeenCalledWith("1 ta faol punkt narxsiz qoldi — ularga yetkazish 0 so'm.");
+    expect(m.toast.warning).toHaveBeenCalledWith("1 ta faol punkt narxsiz qoldi — ularga buyurtma berib bo'lmaydi.");
   });
 });
 

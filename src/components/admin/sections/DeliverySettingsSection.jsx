@@ -23,6 +23,7 @@ import {
 import { AdminContext } from '../../../context/AdminContext';
 import { PickupPointsContext } from '../../../context/PickupPointsContext';
 import { ShippingRatesContext } from '../../../context/ShippingRatesContext';
+import { findPickupPointRate } from '../../../utils/deliveryCharge';
 import { useToast } from '../../../context/ToastContext';
 import { useConfirm } from '../../../context/ConfirmContext';
 import { formatPrice, formatDate, loadFromLocalStorage, saveToLocalStorage } from '../../../utils/helpers';
@@ -72,10 +73,10 @@ export function PickupPointsContent() {
     });
 
     // a point whose courier + region has no price in «Yetkazib berish narxlari»:
-    // checkout charges 0 for delivery to it
+    // checkout refuses orders to it (same matching rule as checkout)
     const { shippingRates = [] } = useContext(ShippingRatesContext) || {};
-    const hasRate = (point) => shippingRates.some(r => r.courier === point.courierService && r.state?.trim() === point.state?.trim());
-    const warnNoRate = (point) => toast.warning(`${point.courierService} — ${point.state}: bu kuryer va viloyat uchun yetkazib berish narxi yo'q. Narx qo'shilmaguncha bu punktga yetkazish buyurtmada 0 so'm bo'ladi.`);
+    const hasRate = (point) => !!findPickupPointRate(shippingRates, point.courierService, point.state);
+    const warnNoRate = (point) => toast.warning(`${point.courierService} — ${point.state}: bu kuryer va viloyat uchun yetkazib berish narxi yo'q. Narx qo'shilmaguncha bu punktga buyurtma berib bo'lmaydi.`);
     const runAction = async (fn, okText, errText) => {
       try {
         const res = await fn();
@@ -536,7 +537,7 @@ export function PickupPointsContent() {
                                                       {point.active ? 'Faol' : 'Faol emas'}
                                                     </span>
                                                     {point.active && !hasRate(point) && (
-                                                      <span className="a-pill a-pill-danger" title="Yetkazib berish narxlari bo'limida bu kuryer va viloyat uchun narx yo'q — buyurtmada yetkazish 0 so'm">Narx yo'q</span>
+                                                      <span className="a-pill a-pill-danger" title="Yetkazib berish narxlari bo'limida bu kuryer va viloyat uchun narx yo'q — bu punktga buyurtma berib bo'lmaydi">Narx yo'q</span>
                                                     )}
                                                     {point.name && <span className="text-sm font-semibold" style={{ color: 'var(--text)' }}>{point.name}</span>}
                                                   </div>
@@ -712,11 +713,11 @@ export function ShippingRatesContent() {
 
     const handleDelete = async (rateId) => {
       const rate = shippingRates.find(r => r.id === rateId);
-      const points = rate ? pickupPoints.filter(p => p.active && p.courierService === rate.courier && p.state?.trim() === rate.state?.trim()).length : 0;
+      const points = rate ? pickupPoints.filter(p => p.active && p.courierService === rate.courier && p.state?.trim().toLowerCase() === rate.state?.trim().toLowerCase()).length : 0;
       const confirmed = await confirm({
         title: 'Yetkazib berish narxini o\'chirish',
         message: rate
-          ? `${rate.courier} — ${rate.state} narxi o'chiriladi.${points ? ` Bu viloyatda ${points} ta faol punkt bor: narx bo'lmasa, ularga yetkazish buyurtmada 0 so'm bo'ladi.` : ''}`
+          ? `${rate.courier} — ${rate.state} narxi o'chiriladi.${points ? ` Bu viloyatda ${points} ta faol punkt bor: narx bo'lmasa, ularga buyurtma berib bo'lmaydi.` : ''}`
           : 'Ushbu yetkazib berish narxini o\'chirishga ishonchingiz komilmi?',
         type: 'danger',
         confirmText: 'O\'chirish',
@@ -726,7 +727,7 @@ export function ShippingRatesContent() {
       try {
         const res = await deleteShippingRate(rateId);
         toast.success('Yetkazib berish narxi o\'chirildi');
-        if (res?.pointsWithoutRate > 0) toast.warning(`${res.pointsWithoutRate} ta faol punkt narxsiz qoldi — ularga yetkazish 0 so'm.`);
+        if (res?.pointsWithoutRate > 0) toast.warning(`${res.pointsWithoutRate} ta faol punkt narxsiz qoldi — ularga buyurtma berib bo'lmaydi.`);
       } catch (error) {
         console.error('Failed to delete shipping rate:', error);
         toast.error(`Narx o'chirilmadi. ${error.message}`);
