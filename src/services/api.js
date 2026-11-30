@@ -45,7 +45,7 @@ export const essentialDataAPI = {
     // Map reviews to match app field names
     const reviews = (data.reviews || []).map(review => ({
       ...review,
-      productName: review.product_name || 'Unknown Product',
+      productName: review.product_name || "Noma'lum mahsulot",
       productImage: review.product_image || null,
       date: review.created_at ? new Date(review.created_at).toISOString() : new Date().toISOString(),
       userId: review.user_id,
@@ -1343,7 +1343,7 @@ export const reviewsAPI = {
   _mapReviewFromDB(review) {
     return {
       ...review,
-      productName: review.products?.name || 'Unknown Product',
+      productName: review.products?.name || "Noma'lum mahsulot",
       productImage: review.products?.image || null,
       date: review.created_at ? new Date(review.created_at).toISOString() : new Date().toISOString(),
       userId: review.user_id,
@@ -1458,7 +1458,7 @@ export const reviewsAPI = {
   _mapOwnReview(r) {
     return {
       ...r,
-      productName: r.product_name || 'Unknown Product',
+      productName: r.product_name || "Noma'lum mahsulot",
       productImage: r.product_image || null,
       date: r.created_at ? new Date(r.created_at).toISOString() : new Date().toISOString(),
       userId: r.user_id,

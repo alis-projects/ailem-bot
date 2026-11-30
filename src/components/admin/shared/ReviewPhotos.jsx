@@ -41,7 +41,7 @@ export default function ReviewPhotos({ images }) {
         Rasmlar ({list.length})
       </p>
       <div className="flex flex-wrap gap-2">
-        {list.map((url) => {
+        {list.map((url, index) => {
           if (!OWN.test(url)) {
             return (
               <span key={url} className="a-pill a-pill-warn" title={url} style={{ maxWidth: 260, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
@@ -52,7 +52,7 @@ export default function ReviewPhotos({ images }) {
           const src = shown[url];
           if (src === 'error') return <span key={url} className="a-pill a-pill-danger">Rasm yuklanmadi</span>;
           return src
-            ? <a key={url} href={src} target="_blank" rel="noreferrer"><img src={src} alt="Sharh rasmi" data-photo-loaded className="w-24 h-24 object-cover rounded-lg" style={{ border: '1px solid var(--border)' }} /></a>
+            ? <a key={url} href={src} target="_blank" rel="noreferrer"><img src={src} alt={`Sharh rasmi ${index + 1}`} data-photo-loaded className="w-24 h-24 object-cover rounded-lg" style={{ border: '1px solid var(--border)' }} /></a>
             : <span key={url} className="a-faint" style={{ fontSize: 12 }}>Yuklanmoqda...</span>;
         })}
       </div>

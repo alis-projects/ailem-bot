@@ -10,7 +10,8 @@ export const RECEIVED_STATUSES = ['delivered', 'completed'];
 
 export const itemProductId = (it) => String(it?.productId ?? it?.product_id ?? it?.id ?? '');
 const clean = (v) => (typeof v === 'string' && v.trim() ? v.trim() : null);
-const UNKNOWN = 'Unknown Product';
+// placeholder names the API puts in when a product has no name (old and current)
+const UNKNOWN = new Set(['Unknown Product', "Noma'lum mahsulot"]);
 
 export function itemName(it, product) {
   return clean(it?.productName) || clean(it?.product_name) || clean(it?.name) || clean(product?.name) || '';
@@ -60,7 +61,7 @@ export function buildMyReviews({ orders, reviews, userId, products }) {
     const pid = reviewProductId(r);
     const product = byId.get(pid);
     const fromOrder = itemInfo.get(pid);
-    const ownName = clean(r.productName) && r.productName !== UNKNOWN ? clean(r.productName) : null;
+    const ownName = clean(r.productName) && !UNKNOWN.has(clean(r.productName)) ? clean(r.productName) : null;
     return {
       ...r,
       productId: pid,

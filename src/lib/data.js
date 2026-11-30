@@ -30,7 +30,7 @@ export async function getEssentialData({ lightweight = true } = {}) {
   // Map reviews to match app field names (same as api.js:34-44)
   const reviews = (data.reviews || []).map((review) => ({
     ...review,
-    productName: review.product_name || 'Unknown Product',
+    productName: review.product_name || "Noma'lum mahsulot",
     productImage: review.product_image || null,
     date: review.created_at
       ? new Date(review.created_at).toISOString()
