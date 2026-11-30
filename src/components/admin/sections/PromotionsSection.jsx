@@ -25,6 +25,7 @@ import { PickupPointsContext } from '../../../context/PickupPointsContext';
 import { ShippingRatesContext } from '../../../context/ShippingRatesContext';
 import { useToast } from '../../../context/ToastContext';
 import { useConfirm } from '../../../context/ConfirmContext';
+import { useAdminExitGuard, useBrowserExitGuard } from '../exitGuard';
 import { formatPrice, formatDate, loadFromLocalStorage, saveToLocalStorage } from '../../../utils/helpers';
 import { calculateAnalytics, getRevenueChartData } from '../../../utils/analytics';
 import { generateVariants, updateVariantStock, updateVariantImage, updateVariantPrice, getTotalVariantStock, getLowStockVariants, getOutOfStockVariants } from '../../../utils/variants';
@@ -42,62 +43,96 @@ import { ErrorBoundary } from '../shared';
 
 // «Aksiyalar» (banners + sale timer). Was defined inside DesktopAdminPanel:
 // every parent re-render — e.g. a toast — remounted it and dropped unsaved edits.
+const DEFAULT_TIMER = { endDate: '', enabled: false };
+
+// «YYYY-MM-DD HH:MM:SS» (Tashkent wall clock). Enabled timer needs a real date.
+export function saleTimerError(timer) {
+  if (!timer || timer.enabled === false) return null;
+  const v = String(timer.endDate || '');
+  if (!/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(:\d{2})?$/.test(v) || Number.isNaN(new Date(v.replace(' ', 'T')).getTime())) {
+    return "Aksiya taymeri yoqilgan, lekin tugash sanasi tanlanmagan. Sanani tanlang yoki taymerni o'chiring.";
+  }
+  return null;
+}
+
 export function PromotionsContent() {
   const toast = useToast();
   const confirm = useConfirm();
     const [banners, setBanners] = useState([]);
-    const [saleTimer, setSaleTimer] = useState({
-      endDate: '2025-12-31T23:59:59',
-      enabled: true
-    });
+    const [saleTimer, setSaleTimer] = useState(DEFAULT_TIMER);
 
     const [loading, setLoading] = useState(true);
+    const [loadError, setLoadError] = useState(null);
     const [uploadingImage, setUploadingImage] = useState(null);
     const [saving, setSaving] = useState(false);
-    const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
     const [savedBanners, setSavedBanners] = useState(null);
     const [savedTimer, setSavedTimer] = useState(null);
     const [editingBannerIndex, setEditingBannerIndex] = useState(null);
 
-    // Load from Supabase
-    useEffect(() => {
-      const loadSettings = async () => {
-        try {
-          const settings = await settingsAPI.getAdminSettings();
-          const loadedBanners = settings.banners || (settings.sale_banner ? [settings.sale_banner] : []);
-          setBanners(loadedBanners);
-          setSavedBanners(loadedBanners);
-          if (settings.sale_timer) {
-            setSaleTimer(settings.sale_timer);
-            setSavedTimer(settings.sale_timer);
-          }
-          console.log('✅ Settings loaded from Supabase');
-        } catch (error) {
-          console.error('Failed to load settings:', error);
-        } finally {
-          setLoading(false);
-        }
-      };
-      loadSettings();
-    }, []);
+    // Load from Supabase. A failed load shows an error and nothing can be
+    // saved, so an empty list never overwrites the real banners.
+    const loadSettings = async () => {
+      setLoading(true);
+      setLoadError(null);
+      try {
+        const settings = await settingsAPI.getAdminSettings();
+        const loadedBanners = settings.banners || (settings.sale_banner ? [settings.sale_banner] : []);
+        // no saved timer yet: start from the default (before, the save bar
+        // never appeared and banner edits could not be saved at all)
+        const timer = settings.sale_timer && typeof settings.sale_timer === 'object' ? settings.sale_timer : DEFAULT_TIMER;
+        setBanners(loadedBanners);
+        setSavedBanners(loadedBanners);
+        setSaleTimer(timer);
+        setSavedTimer(timer);
+      } catch (error) {
+        console.error('Failed to load settings:', error);
+        setLoadError(error?.message || 'xatolik');
+      } finally {
+        setLoading(false);
+      }
+    };
+    useEffect(() => { loadSettings(); }, []);
 
-    // Track unsaved changes
-    useEffect(() => {
-      if (!savedBanners || !savedTimer) return;
-      const bannersChanged = JSON.stringify(banners) !== JSON.stringify(savedBanners);
-      const timerChanged = JSON.stringify(saleTimer) !== JSON.stringify(savedTimer);
-      setHasUnsavedChanges(bannersChanged || timerChanged);
-    }, [banners, saleTimer, savedBanners, savedTimer]);
+    const hasUnsavedChanges = !!savedBanners && !!savedTimer && (
+      JSON.stringify(banners) !== JSON.stringify(savedBanners) ||
+      JSON.stringify(saleTimer) !== JSON.stringify(savedTimer)
+    );
+
+    // Leaving the section / logging out / reload with unsaved changes asks first
+    const askToLeave = async () => {
+      if (saving) {
+        toast.info('Aksiyalar saqlanmoqda, biroz kuting');
+        return false;
+      }
+      if (uploadingImage !== null) {
+        toast.info('Rasm yuklanmoqda, biroz kuting');
+        return false;
+      }
+      if (!hasUnsavedChanges) return true;
+      return confirm({
+        title: "Saqlanmagan o'zgarishlar",
+        message: "Bannerlar yoki taymerdagi o'zgarishlar saqlanmagan. Ularni bekor qilib chiqasizmi?",
+        type: 'warning',
+        confirmText: 'Chiqish',
+        cancelText: 'Qolish'
+      });
+    };
+    useAdminExitGuard(askToLeave);
+    useBrowserExitGuard(hasUnsavedChanges || saving || uploadingImage !== null, askToLeave);
 
     const handleSaveAll = async () => {
+      if (saving) return;
+      const timerError = saleTimerError(saleTimer);
+      if (timerError) {
+        toast.error(timerError);
+        return;
+      }
       setSaving(true);
       try {
         // one server call: banners and timer are saved (and audited) together
         await settingsAPI._adminUpdate({ banners, sale_timer: saleTimer });
         setSavedBanners(banners);
         setSavedTimer(saleTimer);
-        setHasUnsavedChanges(false);
-        console.log('✅ All settings saved to Supabase');
         toast.success('Aksiyalar muvaffaqiyatli saqlandi!');
       } catch (error) {
         console.error('Failed to save settings:', error);
@@ -118,7 +153,6 @@ export function PromotionsContent() {
       if (confirmed) {
         setBanners(savedBanners);
         setSaleTimer(savedTimer);
-        setHasUnsavedChanges(false);
       }
     };
 
@@ -132,10 +166,9 @@ export function PromotionsContent() {
       setEditingBannerIndex(banners.length);
     };
 
+    // functional: an upload that finishes later must not undo edits made meanwhile
     const handleUpdateBanner = (index, updates) => {
-      const newBanners = [...banners];
-      newBanners[index] = { ...newBanners[index], ...updates };
-      setBanners(newBanners);
+      setBanners(prev => prev.map((b, i) => (i === index ? { ...b, ...updates } : b)));
     };
 
     const handleDeleteBanner = async (index) => {
@@ -204,6 +237,16 @@ export function PromotionsContent() {
         setUploadingImage(null);
       }
     };
+
+    if (!loading && loadError) {
+      return (
+        <div role="alert" className="a-card" style={{ padding: 16 }}>
+          <p className="font-semibold" style={{ color: 'var(--danger)' }}>Aksiyalar yuklanmadi — o'zgartirish mumkin emas</p>
+          <p className="text-sm a-muted" style={{ margin: '4px 0 12px' }}>Saqlangan bannerlar ustidan bo'sh ro'yxat yozilmasligi uchun tahrirlash yopildi. ({loadError})</p>
+          <button className="a-btn a-btn-primary" onClick={loadSettings}>Qayta yuklash</button>
+        </div>
+      );
+    }
 
     if (loading) {
       return (
@@ -503,9 +546,10 @@ export function PromotionsContent() {
                 </label>
                 <input
                   type="datetime-local"
-                  value={saleTimer.endDate.replace(' ', 'T').slice(0, 16)}
+                  value={String(saleTimer.endDate || '').replace(' ', 'T').slice(0, 16)}
                   onChange={(e) => {
-                    const newValue = e.target.value.replace('T', ' ') + ':00';
+                    // cleared input → '' (save refuses it), never ":00"
+                    const newValue = e.target.value ? e.target.value.replace('T', ' ') + ':00' : '';
                     setSaleTimer({ ...saleTimer, endDate: newValue });
                   }}
                   className="a-input"
@@ -513,7 +557,7 @@ export function PromotionsContent() {
                 <div className="mt-2 p-3 rounded-lg" style={{ background: 'var(--info-weak)' }}>
                   <p className="text-xs font-medium" style={{ color: 'var(--info)' }}>📅 Tanlangan sana:</p>
                   <p className="text-sm font-semibold" style={{ color: 'var(--info)' }}>
-                    {new Date(saleTimer.endDate).toLocaleString('uz-UZ', {
+                    {saleTimerError({ ...saleTimer, enabled: true }) ? "sana tanlanmagan" : new Date(String(saleTimer.endDate).replace(' ', 'T')).toLocaleString('uz-UZ', {
                       weekday: 'long',
                       year: 'numeric',
                       month: 'long',
@@ -536,7 +580,7 @@ export function PromotionsContent() {
                 </div>
                 <p className="text-sm a-muted mb-2 font-medium">Aksiya tugashiga</p>
                 <p className="text-4xl font-bold" style={{ color: 'var(--accent)' }}>
-                  {Math.ceil((new Date(saleTimer.endDate) - new Date()) / (1000 * 60 * 60 * 24))}
+                  {saleTimerError({ ...saleTimer, enabled: true }) ? '—' : Math.ceil((new Date(String(saleTimer.endDate).replace(' ', 'T')) - new Date()) / (1000 * 60 * 60 * 24))}
                 </p>
                 <p className="text-lg font-semibold a-muted mt-1">kun qoldi</p>
               </div>

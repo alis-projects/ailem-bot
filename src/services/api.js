@@ -1764,28 +1764,10 @@ export const settingsAPI = {
       .eq('id', 1)
       .single();
 
-    if (error) {
-      console.error('Failed to fetch settings:', error);
-      // Return defaults if table doesn't exist yet
-      return {
-        banners: [{
-          title: 'Summer Sale',
-          subtitle: 'Up to 50% Off on Selected Items',
-          imageUrl: 'https://images.unsplash.com/photo-1522771739844-6a9f6d5f14af?w=800&h=400&fit=crop',
-          enabled: true
-        }],
-        sale_banner: {
-          title: 'Summer Sale',
-          subtitle: 'Up to 50% Off on Selected Items',
-          imageUrl: 'https://images.unsplash.com/photo-1522771739844-6a9f6d5f14af?w=800&h=400&fit=crop',
-          enabled: true
-        },
-        sale_timer: {
-          endDate: '2025-12-31T23:59:59',
-          enabled: true
-        }
-      };
-    }
+    // A failed read throws: callers keep what they already show (HomePage
+    // keeps its cached banners). It used to return an English «Summer Sale»
+    // banner and an expired timer, which the home page then cached.
+    if (error) throw error;
 
     return {
       banners: data.banners || (data.sale_banner ? [data.sale_banner] : []),
