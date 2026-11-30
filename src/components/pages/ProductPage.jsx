@@ -72,7 +72,7 @@ const ProductPage = ({ productId, onNavigate }) => {
       <ProductDetails product={product} onAddToCart={handleAddToCart} onNavigate={onNavigate} />
 
       {/* Review Section */}
-      <ReviewSection product={product} />
+      <ReviewSection product={product} onNavigate={onNavigate} />
 
       {/* Related Products */}
       <RelatedProducts currentProduct={product} onNavigate={onNavigate} />

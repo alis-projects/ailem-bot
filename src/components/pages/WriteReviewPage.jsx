@@ -159,7 +159,7 @@ const WriteReviewPage = ({ onNavigate, pageData }) => {
               />
               <div>
                 <p className="font-semibold text-gray-900">{productName}</p>
-                <p className="text-sm text-gray-500">Buyurtma #{orderId}</p>
+                {orderId && <p className="text-sm text-gray-500">Buyurtma #{orderId}</p>}
               </div>
             </div>
           </div>

@@ -1,125 +1,102 @@
-import { useState, useContext } from 'react';
+import { useState, useEffect, useContext } from 'react';
 import { t } from "../../utils/translation-fallback";
-import { Star } from 'lucide-react';
+import { Star, Clock, CheckCircle, LogIn, Package } from 'lucide-react';
 import { formatDate } from '../../utils/helpers';
 import { UserContext } from '../../context/UserContext';
-import { AdminContext } from '../../context/AdminContext';
+import { reviewsAPI } from '../../services/api';
 
-const ReviewSection = ({ product }) => {
+// What the review block tells this visitor (Sharhlar audit item 6). The state
+// comes from the server — the same check POST /api/reviews makes:
+//   login        → offer to sign in
+//   can_write    → «Sharh yozish» (opens the review page, photos included)
+//   pending      → «Moderatsiyada»
+//   published    → «E'lon qilingan»
+//   not_received → a review is possible after the product is received
+// While the state is unknown (loading / error) nothing is claimed.
+export function useReviewState(productId, user) {
+  const isGuest = !user || user.isGuest !== false;
+  const [state, setState] = useState(isGuest ? 'login' : null);
+  useEffect(() => {
+    if (isGuest) { setState('login'); return undefined; }
+    if (!productId) return undefined;
+    let active = true;
+    setState(null);
+    reviewsAPI.getEligibility(productId)
+      .then(s => { if (active) setState(s); })
+      .catch(() => { if (active) setState(null); });
+    return () => { active = false; };
+  }, [productId, isGuest, user?.id]);
+  return state;
+}
+
+const ReviewHint = ({ state, product, onNavigate }) => {
+  if (state === 'login') {
+    return (
+      <div className="mb-4 p-3 bg-gray-50 rounded-lg flex items-center justify-between gap-3" data-review-state="login">
+        <p className="text-sm text-gray-600">{t('reviews.loginToReview')}</p>
+        <button
+          onClick={() => onNavigate?.('login', { returnTo: `product/${product.id}` })}
+          className="inline-flex items-center gap-1 text-accent font-semibold hover:underline whitespace-nowrap"
+        >
+          <LogIn className="w-4 h-4" /> {t('reviews.login')}
+        </button>
+      </div>
+    );
+  }
+  if (state === 'can_write') {
+    return (
+      <div className="mb-4" data-review-state="can_write">
+        <button
+          onClick={() => onNavigate?.('writeReview', { productId: product.id, productName: product.name, productImage: product.image })}
+          className="w-full bg-accent text-white py-2 rounded-xl font-semibold hover:bg-red-700 transition-colors"
+        >
+          {t('reviews.writeReview')}
+        </button>
+      </div>
+    );
+  }
+  if (state === 'pending') {
+    return (
+      <div className="mb-4 p-3 bg-amber-50 rounded-lg flex items-start gap-2 text-amber-800" data-review-state="pending">
+        <Clock className="w-4 h-4 mt-0.5 flex-shrink-0" />
+        <div>
+          <p className="text-sm font-semibold">{t('reviews.yourReviewPending')}</p>
+          <p className="text-xs">{t('reviews.pendingHint')}</p>
+        </div>
+      </div>
+    );
+  }
+  if (state === 'published') {
+    return (
+      <div className="mb-4 p-3 bg-green-50 rounded-lg flex items-center gap-2 text-green-800" data-review-state="published">
+        <CheckCircle className="w-4 h-4 flex-shrink-0" />
+        <p className="text-sm font-semibold">{t('reviews.yourReviewPublished')}</p>
+      </div>
+    );
+  }
+  if (state === 'not_received') {
+    return (
+      <div className="mb-4 p-3 bg-gray-50 rounded-lg flex items-start gap-2 text-gray-600" data-review-state="not_received">
+        <Package className="w-4 h-4 mt-0.5 flex-shrink-0" />
+        <p className="text-sm">{t('reviews.afterReceiving')}</p>
+      </div>
+    );
+  }
+  return null;
+};
+
+const ReviewSection = ({ product, onNavigate }) => {
   const { user } = useContext(UserContext);
-  const { orders, addReview } = useContext(AdminContext);
-  const [showForm, setShowForm] = useState(false);
-  const [rating, setRating] = useState(5);
-  const [comment, setComment] = useState('');
-
+  const state = useReviewState(product?.id, user);
   const approvedReviews = product.reviews?.filter(r => r.approved) || [];
-
-  // Check if user has purchased this product
-  const hasPurchased = orders?.some(order =>
-    order.userId === user.id &&
-    order.status === 'approved' &&
-    order.items.some(item => item.productId === product.id)
-  ) || false;
-
-  const handleSubmitReview = async (e) => {
-    e.preventDefault();
-
-    if (!hasPurchased) {
-      alert(t('reviews.purchaseRequired') || 'You can only review products you have purchased.');
-      return;
-    }
-
-    const newReview = {
-      userId: user.id,
-      userName: user.name,
-      rating,
-      comment,
-      date: new Date().toISOString().split('T')[0]
-    };
-
-    try {
-      await addReview(product.id, newReview);
-    } catch (error) {
-      alert({
-        login_required: 'Iltimos, tizimga kiring',
-        purchase_required: t('reviews.purchaseRequired') || 'You can only review products you have purchased.',
-        already_reviewed: 'Bu mahsulotga sharh yozgansiz',
-        invalid_comment: 'Sharh kamida 10 ta belgi bo\'lishi kerak'
-      }[error?.code] || 'Sharh yuborilmadi. Qayta urinib ko\'ring.');
-      return;
-    }
-
-    // Reset form
-    setComment('');
-    setRating(5);
-    setShowForm(false);
-
-    alert(t('reviews.thankYou') || 'Review submitted! It will appear after admin approval.');
-  };
 
   return (
     <div className="bg-white p-4">
       <div className="flex items-center justify-between mb-4">
         <h2 className="text-xl font-bold">{t('reviews.title')} ({approvedReviews.length})</h2>
-        {hasPurchased ? (
-          <button
-            onClick={() => setShowForm(!showForm)}
-            className="text-accent font-semibold hover:underline"
-          >
-            {showForm ? t('common.cancel') : t('reviews.writeReview')}
-          </button>
-        ) : (
-          <span className="text-sm text-gray-500">{t('reviews.purchaseToReview') || 'Purchase to review'}</span>
-        )}
       </div>
 
-      {/* Review Form */}
-      {showForm && hasPurchased && (
-        <form onSubmit={handleSubmitReview} className="mb-6 p-4 bg-gray-50 rounded-lg">
-          <div className="mb-4">
-            <label className="block text-sm font-semibold mb-2">{t('reviews.rating')}</label>
-            <div className="flex gap-2">
-              {[1, 2, 3, 4, 5].map((star) => (
-                <button
-                  key={star}
-                  type="button"
-                  onClick={() => setRating(star)}
-                  className="focus:outline-none"
-                >
-                  <Star
-                    className={`w-8 h-8 ${
-                      star <= rating
-                        ? 'fill-warning text-warning'
-                        : 'text-gray-300'
-                    }`}
-                  />
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="mb-4">
-            <label className="block text-sm font-semibold mb-2">{t('reviews.comment')}</label>
-            <textarea
-              value={comment}
-              onChange={(e) => setComment(e.target.value)}
-              required
-              rows="4"
-              placeholder={t('reviews.placeholder') || 'Share your experience with this product...'}
-              className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-accent"
-            />
-          </div>
-
-          {/* Photos are added on the «Sharh yozish» page (uploaded through the server) */}
-
-          <button
-            type="submit"
-            className="w-full bg-accent text-white py-2 rounded-lg font-semibold hover:bg-red-700 transition-colors"
-          >
-            {t('reviews.submit')}
-          </button>
-        </form>
-      )}
+      <ReviewHint state={state} product={product} onNavigate={onNavigate} />
 
       {/* Reviews List */}
       <div className="space-y-4 lg:grid lg:grid-cols-2 lg:gap-6 lg:space-y-0">
@@ -136,7 +113,7 @@ const ReviewSection = ({ product }) => {
                     <h4 className="font-semibold">{review.userName}</h4>
                     {review.verified && (
                       <span className="inline-flex items-center gap-1 bg-green-50 text-green-700 px-2 py-0.5 rounded text-xs font-semibold">
-                        ✓ Verified
+                        ✓ {t('myReviews.verified')}
                       </span>
                     )}
                   </div>
