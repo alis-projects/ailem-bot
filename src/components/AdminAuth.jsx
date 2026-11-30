@@ -182,7 +182,7 @@ const AdminAuth = ({ children, onAuthSuccess }) => {
           isAuthenticatedRef.current = true;
         } else {
           await supabase.auth.signOut();
-          setError('You are not authorized as an admin');
+          setError("Bu hisob administrator emas");
         }
       }
     });
@@ -208,7 +208,7 @@ const AdminAuth = ({ children, onAuthSuccess }) => {
 
       if (authError) {
         console.error('Login error:', authError);
-        setError(authError.message || 'Invalid email or password');
+        setError(/invalid login credentials/i.test(authError.message || '') ? "Email yoki parol noto'g'ri" : "Kirib bo'lmadi. Qayta urinib ko'ring.");
         setLoading(false);
         return;
       }
@@ -222,7 +222,7 @@ const AdminAuth = ({ children, onAuthSuccess }) => {
 
       if (adminError || !adminData) {
         console.error('Not an admin:', adminError);
-        setError('You are not authorized as an admin');
+        setError("Bu hisob administrator emas");
         // Sign out if not admin
         await supabase.auth.signOut();
         setLoading(false);
@@ -238,7 +238,7 @@ const AdminAuth = ({ children, onAuthSuccess }) => {
       }
     } catch (err) {
       console.error('Login exception:', err);
-      setError('Authentication failed. Please try again.');
+      setError("Kirib bo'lmadi. Qayta urinib ko'ring.");
     } finally {
       setLoading(false);
     }
@@ -262,7 +262,7 @@ const AdminAuth = ({ children, onAuthSuccess }) => {
       <div className="min-h-screen bg-gray-50 flex items-center justify-center">
         <div className="text-center">
           <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary mx-auto mb-4"></div>
-          <p className="text-gray-600">Checking authentication...</p>
+          <p className="text-gray-600">Kirish tekshirilmoqda...</p>
         </div>
       </div>
     );
@@ -279,16 +279,16 @@ const AdminAuth = ({ children, onAuthSuccess }) => {
       <div className="max-w-md w-full bg-white rounded-lg shadow-lg p-6">
         <div className="text-center mb-6">
           <div className="text-4xl mb-2">🔐</div>
-          <h2 className="text-2xl font-bold text-gray-800">Admin Login</h2>
+          <h2 className="text-2xl font-bold text-gray-800">Admin panelga kirish</h2>
           <p className="text-gray-600 text-sm mt-2">
-            Enter admin password to access the panel
+            Administrator email va parolini kiriting
           </p>
         </div>
 
         <form onSubmit={handleLogin} className="space-y-4">
           <div>
             <label htmlFor="email" className="block text-sm font-medium text-gray-700 mb-2">
-              Email Address
+              Email
             </label>
             <input
               type="email"
@@ -305,7 +305,7 @@ const AdminAuth = ({ children, onAuthSuccess }) => {
 
           <div>
             <label htmlFor="password" className="block text-sm font-medium text-gray-700 mb-2">
-              Password
+              Parol
             </label>
             <input
               type="password"
@@ -313,7 +313,7 @@ const AdminAuth = ({ children, onAuthSuccess }) => {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-accent focus:border-accent"
-              placeholder="Enter your password"
+              placeholder="Parolingizni kiriting"
               required
               disabled={loading}
               autoComplete="current-password"
@@ -331,13 +331,13 @@ const AdminAuth = ({ children, onAuthSuccess }) => {
             disabled={loading || !email || !password}
             className="w-full bg-primary hover:bg-gray-800 disabled:bg-gray-400 text-white font-semibold py-2 px-4 rounded-lg transition-colors"
           >
-            {loading ? 'Authenticating...' : 'Login to Admin Panel'}
+            {loading ? 'Tekshirilmoqda...' : 'Kirish'}
           </button>
         </form>
 
         <div className="mt-6 text-center">
           <div className="text-xs text-gray-500">
-            Secure authentication powered by Supabase Auth
+            Xavfsiz kirish (Supabase Auth)
           </div>
           {process.env.NODE_ENV === 'development' && (
             <div className="mt-2 p-2 bg-red-50 border border-blue-200 rounded text-xs text-blue-700">

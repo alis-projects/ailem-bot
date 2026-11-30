@@ -307,35 +307,33 @@ export const notifyAdminLowStockSummary = async (lowStockProducts, outOfStockPro
   const adminChatId = getAdminChatId();
 
   if (!adminChatId) {
-    console.warn('⚠️ Admin chat ID not configured. Skipping low stock summary.');
-    return { success: false, error: 'Admin chat ID not configured' };
+    return { success: false, error: "Admin chati sozlanmagan (NEXT_PUBLIC_ADMIN_CHAT_ID) — xabar yuborilmadi" };
   }
 
   if (lowStockProducts.length === 0 && outOfStockProducts.length === 0) {
-    return { success: false, error: 'No low stock items to report' };
+    return { success: false, error: "Tugagan yoki kam qolgan mahsulot yo'q — xabar yuborilmadi" };
   }
 
-  let message = `
-📊 <b>Inventory Alert Summary</b>
-
-`;
+  // product names go into an HTML message: «&», «<» made Telegram refuse it
+  const esc = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  let message = `📊 <b>Ombor holati</b>\n\n`;
 
   if (outOfStockProducts.length > 0) {
-    message += `🚨 <b>OUT OF STOCK (${outOfStockProducts.length}):</b>\n`;
+    message += `🚨 <b>Tugagan (${outOfStockProducts.length}):</b>\n`;
     outOfStockProducts.forEach(p => {
-      message += `  • ${p.name}\n`;
+      message += `  • ${esc(p.name)}\n`;
     });
     message += `\n`;
   }
 
   if (lowStockProducts.length > 0) {
-    message += `⚠️ <b>LOW STOCK (${lowStockProducts.length}):</b>\n`;
+    message += `⚠️ <b>Kam qolgan (${lowStockProducts.length}):</b>\n`;
     lowStockProducts.forEach(p => {
-      message += `  • ${p.name} (${p.stock} left)\n`;
+      message += `  • ${esc(p.name)} — ${Number(p.stock) || 0} dona\n`;
     });
   }
 
-  message += `\nPlease review your inventory and restock as needed.`;
+  message += `\nOmborni tekshirib, kerak bo'lsa to'ldiring.`;
 
   return await sendTelegramMessage(adminChatId, message.trim());
 };
