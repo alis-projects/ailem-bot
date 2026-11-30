@@ -1509,6 +1509,7 @@ export const pickupPointsAPI = {
   _mapPickupPointFromDB(point) {
     return {
       id: point.id,
+      name: point.name,
       courierService: point.courier_service,
       state: point.state,
       city: point.city,
@@ -1558,113 +1559,28 @@ export const pickupPointsAPI = {
     return (data || []).map(point => this._mapPickupPointFromDB(point));
   },
 
-  // Create pickup point
+  // Create (no id) / edit / switch on-off through admin_save_pickup_point:
+  // validated, saved and written to «Audit tarixi» in one transaction
+  // (add-delivery-admin-rpcs.sql). Only the given fields change.
+  // → the point as saved, plus hasRate (false: no shipping price for its
+  //   courier and region — checkout would charge 0 for delivery)
+  async save(id, point) {
+    const data = {};
+    for (const k of ['name', 'courierService', 'state', 'city', 'address', 'workingHours', 'phone', 'active']) {
+      if (point?.[k] !== undefined) data[k] = point[k];
+    }
+    const res = await deliveryRpc('admin_save_pickup_point', { p_id: id || null, p_data: data });
+    return { ...this._mapPickupPointFromDB(res.point), hasRate: res.hasRate !== false };
+  },
   async create(pickupPoint) {
-    // Validate pickup point data
-    validatePickupPoint(pickupPoint);
-
-    // Get the max display_order to append new point at the end
-    const { data: maxOrderData } = await supabase
-      .from('pickup_points')
-      .select('display_order')
-      .order('display_order', { ascending: false })
-      .limit(1)
-      .single();
-
-    const nextOrder = (maxOrderData?.display_order || 0) + 1;
-
-    const dbPoint = {
-      courier_service: pickupPoint.courierService,
-      state: pickupPoint.state,
-      city: pickupPoint.city,
-      address: pickupPoint.address,
-      working_hours: pickupPoint.workingHours,
-      phone: pickupPoint.phone,
-      active: pickupPoint.active !== false,
-      display_order: nextOrder
-    };
-
-    const { data, error } = await supabase
-      .from('pickup_points')
-      .insert([dbPoint])
-      .select()
-      .single();
-
-    if (error) throw error;
-
-    return this._mapPickupPointFromDB(data);
+    return this.save(null, pickupPoint);
   },
-
-  // Update pickup point
   async update(id, updates) {
-    console.log('🔍 API update called with:', { id, updates });
-
-    const dbUpdates = {};
-    if (updates.courierService !== undefined) dbUpdates.courier_service = updates.courierService;
-    if (updates.state !== undefined) dbUpdates.state = updates.state;
-    if (updates.city !== undefined) dbUpdates.city = updates.city;
-    if (updates.address !== undefined) dbUpdates.address = updates.address;
-    if (updates.workingHours !== undefined) dbUpdates.working_hours = updates.workingHours;
-    if (updates.phone !== undefined) dbUpdates.phone = updates.phone;
-    if (updates.active !== undefined) dbUpdates.active = updates.active;
-
-    console.log('📝 Mapped to database fields:', dbUpdates);
-    console.log('🔧 Executing Supabase update query...');
-
-    const updateResult = supabase
-      .from('pickup_points')
-      .update(dbUpdates)
-      .eq('id', id)
-      .select()
-      .single();
-
-    console.log('⏳ Waiting for Supabase response...');
-    const { data, error } = await updateResult;
-    console.log('📬 Supabase response received:', { data, error });
-
-    if (error) {
-      console.error('❌ Supabase update error:', error);
-      console.error('Error details:', {
-        message: error.message,
-        details: error.details,
-        hint: error.hint,
-        code: error.code
-      });
-      throw error;
-    }
-
-    console.log('✅ Update successful, returned data:', data);
-    return this._mapPickupPointFromDB(data);
+    return this.save(id, updates);
   },
-
-  // Delete pickup point
   async delete(id) {
-    console.log('🗑️ API delete called with:', { id });
-    console.log('🔧 Executing Supabase delete query...');
-
-    const deleteResult = supabase
-      .from('pickup_points')
-      .delete()
-      .eq('id', id)
-      .select();
-
-    console.log('⏳ Waiting for Supabase response...');
-    const { data, error } = await deleteResult;
-    console.log('📬 Supabase response received:', { data, error });
-
-    if (error) {
-      console.error('❌ Supabase delete error:', error);
-      console.error('Error details:', {
-        message: error.message,
-        details: error.details,
-        hint: error.hint,
-        code: error.code
-      });
-      throw error;
-    }
-
-    console.log('✅ Delete successful, deleted rows:', data);
-    return data;
+    await deliveryRpc('admin_delete_pickup_point', { p_id: id });
+    return true;
   }
 };
 
@@ -1943,6 +1859,51 @@ export const settingsAPI = {
 // SHIPPING RATES API
 // ============================================
 
+// ---- delivery admin writes (add-delivery-admin-rpcs.sql)
+const mapShippingRate = (rate) => ({
+  id: rate.id,
+  courier: rate.courier,
+  state: rate.state,
+  firstKg: rate.first_kg,
+  additionalKg: rate.additional_kg,
+  paymentType: rate.payment_type || 'prepaid' // Default to prepaid for backward compatibility
+});
+
+const DELIVERY_FIELD_UZ = {
+  courier: 'kuryer xizmati', courier_service: 'kuryer xizmati', state: 'viloyat', city: 'shahar',
+  address: 'manzil', name: 'punkt nomi', firstKg: "birinchi kg narxi (0 yoki musbat butun son)",
+  additionalKg: "qo'shimcha kg narxi (0 yoki musbat butun son)", paymentType: "to'lov turi", active: 'holat', data: "ma'lumotlar"
+};
+
+export class DeliveryWriteError extends Error {
+  constructor(message, code, extra = {}) {
+    super(message);
+    this.name = 'DeliveryWriteError';
+    this.code = code;
+    Object.assign(this, extra);
+  }
+}
+
+async function deliveryRpc(fn, args) {
+  const { data, error } = await supabase.rpc(fn, args);
+  if (error) {
+    if (error.code === 'PGRST202' || /Could not find the function/i.test(error.message || '')) {
+      throw new DeliveryWriteError("Ma'lumotlar bazasi yangilanmagan: add-delivery-admin-rpcs.sql migratsiyasini ishga tushiring.", 'migration_required');
+    }
+    throw new DeliveryWriteError(`Saqlanmadi: server xatosi (${error.code || error.message || "noma'lum"}). Qayta urinib ko'ring.`, 'server', { cause: error });
+  }
+  const result = data?.result;
+  if (result === 'ok') return data;
+  if (result === 'forbidden') throw new DeliveryWriteError("Ruxsat yo'q: administrator sifatida qayta kiring.", 'forbidden');
+  if (result === 'not_found') throw new DeliveryWriteError("Yozuv topilmadi — u boshqa joyda o'chirilgan bo'lishi mumkin. Sahifani yangilang.", 'not_found');
+  if (result === 'duplicate') throw new DeliveryWriteError(`${data.courier} — ${data.state}: bu kuryer va viloyat uchun narx allaqachon bor.`, 'duplicate', { courier: data.courier, state: data.state });
+  if (result === 'invalid') {
+    const fields = (data.errors || []).map(f => DELIVERY_FIELD_UZ[f] || f);
+    throw new DeliveryWriteError(`Noto'g'ri yoki bo'sh: ${fields.join(', ')}.`, 'invalid', { fields: data.errors || [] });
+  }
+  throw new DeliveryWriteError("Saqlanmadi: serverdan kutilmagan javob.", 'unknown');
+}
+
 export const shippingRatesAPI = {
   // Get all shipping rates
   async getAll() {
@@ -1951,114 +1912,33 @@ export const shippingRatesAPI = {
       .select('*')
       .order('courier', { ascending: true });
 
-    if (error) {
-      console.error('Failed to fetch shipping rates:', error);
-      // Return defaults if table doesn't exist
-      return [
-        { id: 1, courier: 'BTS', state: 'Tashkent Region', firstKg: 15000, additionalKg: 5000 },
-        { id: 2, courier: 'BTS', state: 'Samarkand Region', firstKg: 20000, additionalKg: 7000 },
-        { id: 3, courier: 'Starex', state: 'Tashkent Region', firstKg: 18000, additionalKg: 6000 },
-        { id: 4, courier: 'EMU', state: 'Tashkent Region', firstKg: 12000, additionalKg: 4000 },
-        { id: 5, courier: 'UzPost', state: 'Tashkent Region', firstKg: 10000, additionalKg: 3000 },
-        { id: 6, courier: 'Yandex', state: 'Tashkent', firstKg: 25000, additionalKg: 0 }
-      ];
-    }
+    if (error) throw error;
 
-    return data.map(rate => ({
-      id: rate.id,
-      courier: rate.courier,
-      state: rate.state,
-      firstKg: rate.first_kg,
-      additionalKg: rate.additional_kg,
-      paymentType: rate.payment_type || 'prepaid' // Default to prepaid for backward compatibility
-    }));
+    return (data || []).map(mapShippingRate);
   },
 
-  // Create shipping rate
+  // Create (no id) / edit a rate through admin_save_shipping_rate: validated,
+  // saved and written to «Audit tarixi» in one transaction
+  // (add-delivery-admin-rpcs.sql). The browser has no direct write access.
+  async save(id, rate) {
+    const data = {};
+    for (const k of ['courier', 'state', 'firstKg', 'additionalKg', 'paymentType']) {
+      if (rate?.[k] !== undefined) data[k] = rate[k];
+    }
+    const res = await deliveryRpc('admin_save_shipping_rate', { p_id: id || null, p_data: data });
+    return mapShippingRate(res.rate);
+  },
   async create(rate) {
-    // Validate shipping rate data
-    validateShippingRate(rate);
-
-    const dbRate = {
-      courier: rate.courier,
-      state: rate.state,
-      first_kg: rate.firstKg,
-      additional_kg: rate.additionalKg,
-      payment_type: rate.paymentType || 'prepaid' // Default to prepaid
-    };
-
-    const { data, error } = await supabase
-      .from('shipping_rates')
-      .insert([dbRate])
-      .select()
-      .single();
-
-    if (error) throw error;
-
-    return {
-      id: data.id,
-      courier: data.courier,
-      state: data.state,
-      firstKg: data.first_kg,
-      additionalKg: data.additional_kg,
-      paymentType: data.payment_type || 'prepaid'
-    };
+    return this.save(null, rate);
   },
-
-  // Update shipping rate
   async update(id, updates) {
-    const dbUpdates = {};
-    if (updates.courier !== undefined) dbUpdates.courier = updates.courier;
-    if (updates.state !== undefined) dbUpdates.state = updates.state;
-    if (updates.firstKg !== undefined) dbUpdates.first_kg = updates.firstKg;
-    if (updates.additionalKg !== undefined) dbUpdates.additional_kg = updates.additionalKg;
-    if (updates.paymentType !== undefined) dbUpdates.payment_type = updates.paymentType;
-
-    const { data, error } = await supabase
-      .from('shipping_rates')
-      .update(dbUpdates)
-      .eq('id', id)
-      .select()
-      .single();
-
-    if (error) throw error;
-
-    return {
-      id: data.id,
-      courier: data.courier,
-      state: data.state,
-      firstKg: data.first_kg,
-      additionalKg: data.additional_kg,
-      paymentType: data.payment_type || 'prepaid'
-    };
+    return this.save(id, updates);
   },
 
-  // Delete shipping rate
+  // → { pointsWithoutRate }: active pickup points of that courier and region
   async delete(id) {
-    console.log('🗑️ API delete shipping rate called with:', { id });
-    console.log('🔧 Executing Supabase delete query...');
-
-    const deleteResult = supabase
-      .from('shipping_rates')
-      .delete()
-      .eq('id', id);
-
-    console.log('⏳ Waiting for Supabase response...');
-    const { error } = await deleteResult;
-    console.log('📬 Supabase response received:', { error });
-
-    if (error) {
-      console.error('❌ Supabase delete error:', error);
-      console.error('Error details:', {
-        message: error.message,
-        details: error.details,
-        hint: error.hint,
-        code: error.code
-      });
-      throw error;
-    }
-
-    console.log('✅ Delete successful');
+    const res = await deliveryRpc('admin_delete_shipping_rate', { p_id: id });
+    return { pointsWithoutRate: Number(res.pointsWithoutRate) || 0 };
   }
 };
 

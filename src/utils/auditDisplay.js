@@ -64,6 +64,18 @@ export function auditEntryView(log, usersById) {
     if (result) details.push({ key: 'result', label: 'Natija', text: result });
     if (clean(meta.productName)) details.push({ key: 'product', label: 'Mahsulot', text: clean(meta.productName) });
     if (isNum(meta.rating)) details.push({ key: 'rating', label: 'Baho', text: String(meta.rating) });
+  } else if (log?.entity_type === 'shipping_rate') {
+    // add-delivery-admin-rpcs.sql: old_data / new_data are the rate rows
+    const price = (r) => (isNum(r.first_kg) ? `${groupDigits(r.first_kg)} + ${groupDigits(isNum(r.additional_kg) ? r.additional_kg : 0)}/kg so'm` : null);
+    const before = price(oldData);
+    const after = price(newData);
+    if (before && after && before !== after) details.push({ key: 'price', label: 'Narx', text: `${before} → ${after}` });
+    else if (after || before) details.push({ key: 'price', label: 'Narx', text: after || before });
+    if (log?.action === 'shipping_rate.delete' && isNum(meta.pointsWithoutRate) && meta.pointsWithoutRate > 0) {
+      details.push({ key: 'points', label: 'Narxsiz qolgan faol punktlar', text: String(meta.pointsWithoutRate) });
+    }
+  } else if (log?.entity_type === 'pickup_point' && meta.hasRate === false) {
+    details.push({ key: 'rate', label: 'Narx', text: "bu kuryer va viloyat uchun narx yo'q" });
   } else {
     if (log?.action === 'user.update' && ('role' in oldData || 'role' in newData)) {
       details.push({ key: 'role', label: 'Rol', text: `${roleLabel(oldData.role)} → ${roleLabel(newData.role)}` });

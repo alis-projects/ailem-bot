@@ -1,7 +1,5 @@
 import { createContext, useState, useEffect } from 'react';
 import { shippingRatesAPI } from '../services/api';
-import { adminShippingRatesAPI } from '../services/adminApi';
-import { isAdminMode } from '../hooks/useAdminMode';
 
 export const ShippingRatesContext = createContext();
 
@@ -17,10 +15,9 @@ export const ShippingRatesProvider = ({ children }) => {
   ]);
   const [loading, setLoading] = useState(true);
 
-  // Use admin API if in admin mode, otherwise use regular API
-  const getAPI = () => {
-    return isAdminMode() ? adminShippingRatesAPI : shippingRatesAPI;
-  };
+  // Writes: admin RPCs (add-delivery-admin-rpcs.sql) — validated and written
+  // to «Audit tarixi» in the same transaction. State updates are functional,
+  // so several adds in a row (one per region) all stay in the list.
 
   // Load shipping rates from database on mount
   useEffect(() => {
@@ -40,40 +37,22 @@ export const ShippingRatesProvider = ({ children }) => {
   };
 
   const addShippingRate = async (rateData) => {
-    try {
-      const api = getAPI();
-      const newRate = await api.create(rateData);
-      setShippingRates([...shippingRates, newRate]);
-      return newRate;
-    } catch (error) {
-      console.error('Failed to add shipping rate:', error);
-      throw error;
-    }
+    const newRate = await shippingRatesAPI.create(rateData);
+    setShippingRates(prev => [...prev.filter(r => r.id !== newRate.id), newRate]);
+    return newRate;
   };
 
   const updateShippingRate = async (id, rateData) => {
-    try {
-      const api = getAPI();
-      const updatedRate = await api.update(id, rateData);
-      setShippingRates(shippingRates.map(rate =>
-        rate.id === id ? updatedRate : rate
-      ));
-      return updatedRate;
-    } catch (error) {
-      console.error('Failed to update shipping rate:', error);
-      throw error;
-    }
+    const updatedRate = await shippingRatesAPI.update(id, rateData);
+    setShippingRates(prev => prev.map(rate => (rate.id === id ? updatedRate : rate)));
+    return updatedRate;
   };
 
+  // → { pointsWithoutRate }
   const deleteShippingRate = async (id) => {
-    try {
-      const api = getAPI();
-      await api.delete(id);
-      setShippingRates(shippingRates.filter(rate => rate.id !== id));
-    } catch (error) {
-      console.error('Failed to delete shipping rate:', error);
-      throw error;
-    }
+    const res = await shippingRatesAPI.delete(id);
+    setShippingRates(prev => prev.filter(rate => rate.id !== id));
+    return res;
   };
 
   // Calculate shipping cost based on courier, state, and total weight
