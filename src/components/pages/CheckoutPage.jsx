@@ -13,6 +13,7 @@ import { useBackButton } from '../../hooks/useBackButton';
 import CustomDropdown from '../common/CustomDropdown';
 import { usersAPI } from '../../services/api';
 import { useToast } from '../../context/ToastContext';
+import { YANDEX_FEE_LABEL, YANDEX_PAID_SEPARATELY } from '../../utils/deliveryCharge';
 
 // Self-pickup store address
 const SELF_PICKUP_ADDRESS = {
@@ -184,14 +185,16 @@ const CheckoutPage = ({ onNavigate }) => {
     return pickupState || selectedPickupPoint?.state || '';
   };
 
-  const deliveryFee = (pickupCourier === "O'zi olib ketish" || pickupCourier === 'BTS')
+  // Yandex: paid to Yandex separately at the actual price — never in the total
+  const isYandex = pickupCourier === 'Yandex';
+  const deliveryFee = (pickupCourier === "O'zi olib ketish" || pickupCourier === 'BTS' || isYandex)
     ? 0
     : (pickupCourier && getDeliveryState()
       ? calculateShippingCost(pickupCourier, getDeliveryState(), totalWeight)
       : 0);
 
   // Get the shipping rate to check payment type
-  const selectedRate = (pickupCourier && pickupCourier !== "O'zi olib ketish" && pickupCourier !== 'BTS' && getDeliveryState())
+  const selectedRate = (pickupCourier && pickupCourier !== "O'zi olib ketish" && pickupCourier !== 'BTS' && !isYandex && getDeliveryState())
     ? getRate(pickupCourier, getDeliveryState())
     : null;
   const isShippingPrepaid = selectedRate?.paymentType !== 'postpaid';
@@ -472,6 +475,9 @@ const CheckoutPage = ({ onNavigate }) => {
                     </p>
                   </div>
                 )}
+                <div className="bg-blue-50 border border-blue-200 rounded-lg p-3 text-sm" data-yandex-note>
+                  <p className="text-blue-800 font-medium">{YANDEX_PAID_SEPARATELY}</p>
+                </div>
               </>
             )}
 
@@ -637,7 +643,7 @@ const CheckoutPage = ({ onNavigate }) => {
             <div className="flex justify-between">
               <span className="text-gray-700">{t('cart.delivery')}</span>
               <span className="font-semibold">
-                {deliveryFee === 0 ? t('cart.deliveryFree') : formatPrice(deliveryFee)}
+                {isYandex ? YANDEX_FEE_LABEL : deliveryFee === 0 ? t('cart.deliveryFree') : formatPrice(deliveryFee)}
               </span>
             </div>
 

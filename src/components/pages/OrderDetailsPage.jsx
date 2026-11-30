@@ -2,6 +2,7 @@ import { useOrders } from '../../hooks/useOrders';
 import { t } from '../../utils/translation-fallback';
 import { formatPrice, formatDate, getStatusColor } from '../../utils/helpers';
 import { useBackButton } from '../../hooks/useBackButton';
+import { isYandexDelivery, YANDEX_FEE_LABEL, YANDEX_PAID_SEPARATELY } from '../../utils/deliveryCharge';
 
 const OrderDetailsPage = ({ orderId, onNavigate }) => {
   const { getOrderById, orders } = useOrders();
@@ -183,8 +184,11 @@ const OrderDetailsPage = ({ orderId, onNavigate }) => {
 
             <div className="flex justify-between text-sm">
               <span className="text-gray-600">{t('checkout.deliveryFee')}:</span>
-              <span>{formatPrice(order.deliveryFee)}</span>
+              <span>{isYandexDelivery(order) && !(order.deliveryFee > 0) ? YANDEX_FEE_LABEL : formatPrice(order.deliveryFee)}</span>
             </div>
+            {isYandexDelivery(order) && !(order.deliveryFee > 0) && (
+              <p className="text-xs text-gray-500" data-yandex-note>{YANDEX_PAID_SEPARATELY}</p>
+            )}
 
             <div className="border-t border-gray-200 pt-2 mt-2">
               <div className="flex justify-between">
