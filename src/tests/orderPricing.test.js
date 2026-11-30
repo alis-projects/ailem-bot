@@ -71,11 +71,31 @@ describe('priceOrder', () => {
     expect(q).toMatchObject({ deliveryFee: 25000, shippingPaymentType: 'postpaid', total: 100000 });
   });
 
-  test('Yandex is never added (paid separately, postpaid) even with a rate; BTS is free; a courier/state without a rate costs 0 (as before)', () => {
-    const y = priceOrder(base({ lines: [{ productId: P1, quantity: 3 }], delivery: { courier: 'Yandex' } }));
-    expect(y).toMatchObject({ deliveryFee: 0, shippingPaymentType: 'postpaid', total: y.subtotal });
-    expect(priceOrder(base({ lines: [{ productId: P1, quantity: 3 }], delivery: { courier: 'BTS' } })).deliveryFee).toBe(0);
-    expect(priceOrder(base({ lines: [{ productId: P1, quantity: 3 }], delivery: { courier: 'UzPost', state: 'Nowhere' } })).deliveryFee).toBe(0);
+  test.each(['Yandex', 'BTS'])('%s delivery is paid separately, outside the order total', courier => {
+    const q = priceOrder(base({ lines: [{ productId: P1, quantity: 3 }], delivery: { courier } }));
+    expect(q).toMatchObject({ deliveryFee: 0, shippingPaymentType: 'postpaid', total: q.subtotal });
+  });
+
+  test('uses a regional match ignoring case, while preferring an exact tariff if one exists', () => {
+    const delivery = { courier: 'UzPost', state: 'JIzzax viloyat' };
+    const lines = [{ productId: P1, quantity: 1 }];
+    const rate = { ...rates[0], state: 'Jizzax viloyat' };
+    expect(priceOrder(base({ lines, delivery, shippingRates: [rate] })).deliveryFee).toBe(18000);
+    const exact = { ...rate, state: delivery.state, first_kg: 13000 };
+    expect(priceOrder(base({ lines, delivery, shippingRates: [rate, exact] })).deliveryFee).toBe(16000);
+    const ambiguous = { ...rate, state: 'JIZZAX VILOYAT' };
+    expect(err(() => priceOrder(base({ lines, delivery, shippingRates: [rate, ambiguous] }))).code)
+      .toBe('DELIVERY_RATE_UNAVAILABLE');
+  });
+
+  test('refuses an unavailable rate and accepts an explicitly configured zero rate', () => {
+    const delivery = { courier: 'UzPost', state: rates[0].state };
+    const lines = [{ productId: P1, quantity: 2 }];
+    for (const shippingRates of [[], [{ ...rates[0], first_kg: -1 }]]) {
+      expect(err(() => priceOrder(base({ lines, delivery, shippingRates }))).code).toBe('DELIVERY_RATE_UNAVAILABLE');
+    }
+    expect(priceOrder(base({ lines, delivery, shippingRates: [{ ...rates[0], first_kg: 0, additional_kg: 0 }] })))
+      .toMatchObject({ deliveryFee: 0, total: 200000 });
   });
 
   test('bonus: limited to 20% of the subtotal and to the balance in the database', () => {

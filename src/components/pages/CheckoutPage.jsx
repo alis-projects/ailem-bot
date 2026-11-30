@@ -13,7 +13,10 @@ import { useBackButton } from '../../hooks/useBackButton';
 import CustomDropdown from '../common/CustomDropdown';
 import { usersAPI } from '../../services/api';
 import { useToast } from '../../context/ToastContext';
-import { YANDEX_PAID_SEPARATELY, BTS_PAID_ON_RECEIPT, DELIVERY_NOT_CHOSEN_LABEL, DELIVERY_POINT_NOT_CHOSEN_LABEL, deliveryFeeLabel } from '../../utils/deliveryCharge';
+import {
+  YANDEX_PAID_SEPARATELY, BTS_PAID_ON_RECEIPT, DELIVERY_NOT_CHOSEN_LABEL, DELIVERY_POINT_NOT_CHOSEN_LABEL,
+  DELIVERY_RATE_UNAVAILABLE, calculatePickupPointFee, deliveryFeeLabel, fixedDeliveryPaymentType
+} from '../../utils/deliveryCharge';
 
 // Self-pickup store address
 const SELF_PICKUP_ADDRESS = {
@@ -49,7 +52,7 @@ const CheckoutPage = ({ onNavigate }) => {
     getCitiesByCourierAndState,
     getPickupPointsByCourierStateCity
   } = useContext(PickupPointsContext);
-  const { calculateShippingCost, getRate } = useContext(ShippingRatesContext);
+  const { getRate, loading: ratesLoading, loadError: ratesLoadError, loadShippingRates } = useContext(ShippingRatesContext);
 
   // Format phone number helper
   const formatPhoneNumber = (value) => {
@@ -173,38 +176,34 @@ const CheckoutPage = ({ onNavigate }) => {
 
   // Calculate total weight from cart items (default to 0.5kg if weight not specified)
   const totalWeight = liveCartItems.reduce((total, item) => {
-    const itemWeight = item.weight || 0.5; // Default 0.5kg per item if not specified
+    const weight = Number(item.weight);
+    const itemWeight = Number.isFinite(weight) && weight > 0 ? weight : 0.5;
     return total + (itemWeight * item.quantity);
   }, 0);
 
-  // Calculate delivery fee based on courier, state/city, and total weight
-  const getDeliveryState = () => {
-    if (pickupCourier === 'Yandex') {
-      return 'Tashkent'; // Yandex uses city as state
-    }
-    return pickupState || selectedPickupPoint?.state || '';
-  };
-
-  // Yandex: paid to Yandex separately at the actual price — never in the total
-  const isYandex = pickupCourier === 'Yandex';
-  const deliveryFee = (pickupCourier === "O'zi olib ketish" || pickupCourier === 'BTS' || isYandex)
-    ? 0
-    : (pickupCourier && getDeliveryState()
-      ? calculateShippingCost(pickupCourier, getDeliveryState(), totalWeight)
-      : 0);
-
-  // Get the shipping rate to check payment type
-  const selectedRate = (pickupCourier && pickupCourier !== "O'zi olib ketish" && pickupCourier !== 'BTS' && !isYandex && getDeliveryState())
-    ? getRate(pickupCourier, getDeliveryState())
+  const fixedPaymentType = fixedDeliveryPaymentType(pickupCourier);
+  const needsPickupPoint = Boolean(pickupCourier) && !fixedPaymentType;
+  const selectedRate = needsPickupPoint && selectedPickupPoint && !ratesLoading && !ratesLoadError
+    ? getRate(pickupCourier, selectedPickupPoint.state)
     : null;
-  const isShippingPrepaid = selectedRate?.paymentType !== 'postpaid';
+  const deliveryFee = needsPickupPoint
+    ? calculatePickupPointFee(selectedRate?.firstKg, selectedRate?.additionalKg, totalWeight)
+    : 0;
+  const shippingPaymentType = fixedPaymentType || selectedRate?.paymentType || 'prepaid';
+  const isShippingPrepaid = shippingPaymentType !== 'postpaid';
+  const rateUnavailable = needsPickupPoint && selectedPickupPoint && deliveryFee === null;
+  let shippingSummary = deliveryFeeLabel(pickupCourier);
+  if (!pickupCourier) shippingSummary = DELIVERY_NOT_CHOSEN_LABEL;
+  else if (needsPickupPoint && !selectedPickupPoint) shippingSummary = DELIVERY_POINT_NOT_CHOSEN_LABEL;
+  else if (rateUnavailable) shippingSummary = ratesLoading ? 'Hisoblanmoqda…' : "Narx mavjud emas";
+  else if (!shippingSummary) shippingSummary = deliveryFee === 0 ? t('cart.deliveryFree') : formatPrice(deliveryFee);
 
   const maxBonusPoints = calculateMaxBonusUsage(subtotal);
   const availableBonusPoints = Math.min(user.bonusPoints, maxBonusPoints);
   const bonusDiscount = useBonusPoints ? bonusPointsToDollars(availableBonusPoints) : 0;
 
   // Only include delivery fee in total if it's prepaid
-  const total = subtotal - bonusDiscount + (isShippingPrepaid ? deliveryFee : 0);
+  const total = deliveryFee === null ? null : subtotal - bonusDiscount + (isShippingPrepaid ? deliveryFee : 0);
 
   const handleInputChange = (e) => {
     const { name, value } = e.target;
@@ -266,6 +265,7 @@ const CheckoutPage = ({ onNavigate }) => {
         toast.warning(t('checkout.selectPickupPoint'));
         return;
       }
+      if (rateUnavailable) return;
     }
 
     // Save phone number to user profile if not already saved
@@ -337,7 +337,7 @@ const CheckoutPage = ({ onNavigate }) => {
         subtotal,
         deliveryFee,
         total,
-        shippingPaymentType: selectedRate?.paymentType || 'prepaid' // Track how shipping should be paid
+        shippingPaymentType
       }
     });
   };
@@ -642,13 +642,19 @@ const CheckoutPage = ({ onNavigate }) => {
 
             <div className="flex justify-between">
               <span className="text-gray-700">{t('cart.delivery')}</span>
-              <span className="font-semibold">
-                {!pickupCourier ? DELIVERY_NOT_CHOSEN_LABEL
-                  : deliveryFeeLabel(pickupCourier)
-                  || (pickupCourier !== "O'zi olib ketish" && !getDeliveryState() ? DELIVERY_POINT_NOT_CHOSEN_LABEL
-                  : deliveryFee === 0 ? t('cart.deliveryFree') : formatPrice(deliveryFee))}
-              </span>
+              <span className="font-semibold">{shippingSummary}</span>
             </div>
+
+            {rateUnavailable && !ratesLoading && (
+              <div role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">
+                {ratesLoadError ? "Yetkazib berish tariflarini yuklab bo'lmadi" : DELIVERY_RATE_UNAVAILABLE}
+                {ratesLoadError && (
+                  <button type="button" onClick={loadShippingRates} className="block mt-2 font-semibold underline">
+                    Qayta urinish
+                  </button>
+                )}
+              </div>
+            )}
 
             {/* Show notice if shipping is postpaid */}
             {deliveryFee > 0 && !isShippingPrepaid && (
@@ -665,7 +671,7 @@ const CheckoutPage = ({ onNavigate }) => {
             <div className="border-t border-gray-300 pt-2 mt-2">
               <div className="flex justify-between text-xl font-bold">
                 <span>{t('cart.total')}</span>
-                <span className="text-primary">{formatPrice(total)}</span>
+                <span className="text-primary">{total === null ? '—' : formatPrice(total)}</span>
               </div>
             </div>
           </div>
@@ -674,7 +680,8 @@ const CheckoutPage = ({ onNavigate }) => {
         {/* Continue Button */}
         <button
           type="submit"
-          className="w-full bg-accent text-white py-4 rounded-lg font-semibold hover:bg-red-700 transition-colors"
+          disabled={Boolean(rateUnavailable)}
+          className="w-full bg-accent text-white py-4 rounded-lg font-semibold hover:bg-red-700 transition-colors disabled:opacity-50"
         >
           {t('checkout.placeOrder')}
         </button>

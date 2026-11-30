@@ -100,6 +100,11 @@ const PaymentPage = ({ checkoutData, onNavigate }) => {
           setQuoteError(checkoutErrorMessage(e, cartItems));
           return;
         }
+        if (e.code === 'DELIVERY_RATE_UNAVAILABLE') {
+          setQuote(null);
+          setQuoteError(checkoutErrorMessage(e, cartItems));
+          return;
+        }
         if (e.code === 'TOTAL_MISMATCH' && e.quote) {
           setQuote(e.quote);
           setNotice("Buyurtma summasi yangilandi. Yangi summani tekshirib, qayta to'lang.");
