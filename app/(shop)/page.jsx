@@ -1,6 +1,7 @@
 import { getEssentialData, getAppSettings } from '../../src/lib/data';
 import HomePageClient from '../../src/components/pages/HomePageClient';
 import { isProductAvailable } from '../../src/utils/variants';
+import { formatRating } from '../../src/utils/reviewStats';
 
 export const metadata = {
   title: "Ailem — Uy tekstillari do'koni | ailem.uz",
@@ -63,11 +64,11 @@ export default async function HomePage() {
           priceCurrency: 'UZS',
           availability: 'https://schema.org/InStock',
         },
-        ...(product.reviews && product.reviews.length > 0 ? {
+        ...(product.reviewCount > 0 ? {
           aggregateRating: {
             '@type': 'AggregateRating',
-            ratingValue: (product.reviews.reduce((sum, r) => sum + r.rating, 0) / product.reviews.length).toFixed(1),
-            reviewCount: product.reviews.length,
+            ratingValue: formatRating(product.rating),
+            reviewCount: product.reviewCount,
           },
         } : {}),
       },

@@ -9,6 +9,7 @@ import { newOperationId } from '../utils/operationId';
 import { cleanupUnusedImage } from '../utils/storageCleanup';
 import { logAuditAction, AUDIT_ACTIONS } from '../services/auditLog';
 import { productSnapshot, productChanges } from '../utils/productAudit';
+import { applyModeration } from '../utils/reviewStats';
 
 export const AdminContext = createContext();
 
@@ -483,12 +484,16 @@ export const AdminProvider = ({ children }) => {
   // then nothing changed on the server and the local list stays as it was.
   const approveReview = async (reviewId) => {
     const result = await reviewsAPI.approve(reviewId);
+    const review = reviews.find(r => r.id === reviewId);
     if (result === 'ok' || result === 'already_approved') {
-      setReviews(prev => prev.map(review => (review.id === reviewId ? { ...review, approved: true } : review)));
+      setReviews(prev => prev.map(r => (r.id === reviewId ? { ...r, approved: true } : r)));
+      // card / «Ommabop» / recommendations in this session follow at once
+      if (review) setProducts(prev => applyModeration(prev, review, 'approve'));
       return result;
     }
     if (result === 'not_found') {
-      setReviews(prev => prev.filter(review => review.id !== reviewId));
+      setReviews(prev => prev.filter(r => r.id !== reviewId));
+      if (review) setProducts(prev => applyModeration(prev, review, 'delete'));
       return result;
     }
     const err = new Error(`review_approve_${result}`);
@@ -498,8 +503,10 @@ export const AdminProvider = ({ children }) => {
 
   const deleteReview = async (reviewId) => {
     const result = await reviewsAPI.delete(reviewId);
+    const review = reviews.find(r => r.id === reviewId);
     if (result === 'ok' || result === 'not_found') {
-      setReviews(prev => prev.filter(review => review.id !== reviewId));
+      setReviews(prev => prev.filter(r => r.id !== reviewId));
+      if (review) setProducts(prev => applyModeration(prev, review, 'delete'));
       return result;
     }
     const err = new Error(`review_delete_${result}`);

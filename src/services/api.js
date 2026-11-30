@@ -11,6 +11,7 @@ import {
   IMAGE_UPLOAD_RULES
 } from '../utils/validation';
 import { sortCategories } from '../utils/categories';
+import { withReviewStats } from '../utils/reviewStats';
 
 // ============================================
 // COMBINED RPC — single round-trip for essential data
@@ -70,6 +71,8 @@ export const essentialDataAPI = {
           approved: r.approved
         }));
     });
+    // rating / reviewCount from the approved reviews (products.rating / review_count are not kept up to date)
+    products.forEach((product, k) => { products[k] = withReviewStats(product); });
 
     return {
       products,
@@ -290,7 +293,7 @@ export const productsAPI = {
     return products.map(product => {
       const productReviews = reviews?.filter(r => r.product_id === product.id) || [];
 
-      return {
+      return withReviewStats({
         ...product,
         category: product.category_name,
         originalPrice: product.original_price,
@@ -308,7 +311,7 @@ export const productsAPI = {
           date: r.created_at?.split('T')[0],
           approved: r.approved
         }))
-      };
+      });
     });
   },
 
@@ -332,11 +335,11 @@ export const productsAPI = {
     if (reviewsError) console.error('Failed to fetch reviews:', reviewsError);
 
     // Map database fields to match app expectations
-    return {
+    // (rating / reviewCount from the approved reviews below)
+    return withReviewStats({
       ...data,
       category: data.category_name,
       originalPrice: data.original_price,
-      reviewCount: data.review_count,
       aPlusContent: data.a_plus_content,
       uzumUrl: data.uzum_url,
       variants: data.variants || [],
@@ -350,7 +353,7 @@ export const productsAPI = {
         date: r.created_at?.split('T')[0],
         approved: r.approved
       }))
-    };
+    });
   },
 
   // Create product

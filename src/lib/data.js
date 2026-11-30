@@ -1,5 +1,6 @@
 import * as React from 'react';
 import { createServerSupabaseClient } from './supabase-server';
+import { withReviewStats } from '../utils/reviewStats';
 
 // React.cache exists in the React build Next.js uses for server components;
 // elsewhere (unit tests) fall back to a plain call.
@@ -57,6 +58,8 @@ export async function getEssentialData({ lightweight = true } = {}) {
         approved: r.approved,
       }));
   });
+  // rating / reviewCount from the approved reviews (same as the client)
+  products.forEach((product, k) => { products[k] = withReviewStats(product); });
 
   return {
     products,

@@ -4,23 +4,14 @@ import { formatPrice, calculateDiscountPercentage, getColorHex } from '../../uti
 import { uzumClicksAPI } from '../../services/api';
 import { isProductAvailable } from '../../utils/variants';
 import { memo, useRef, useState, useEffect } from 'react';
+import { approvedReviewStats, formatRating } from '../../utils/reviewStats';
 
 const ProductCard = memo(({ product, onView, isFavorite, onToggleFavorite, onQuickAddToCart }) => {
   const discount = calculateDiscountPercentage(product.originalPrice, product.price);
 
-  // Calculate actual approved reviews count
-  const approvedReviewsCount = product.reviews?.filter(r => r.approved).length || 0;
-
-  // Calculate average rating from approved reviews
-  const calculateAverageRating = () => {
-    if (approvedReviewsCount === 0) return 0;
-    const totalRating = product.reviews
-      ?.filter(r => r.approved)
-      .reduce((sum, r) => sum + r.rating, 0) || 0;
-    return (totalRating / approvedReviewsCount).toFixed(1);
-  };
-
-  const averageRating = calculateAverageRating();
+  // rating and count from the approved reviews (same rule as «Ommabop» and recommendations)
+  const { rating: ratingValue, count: approvedReviewsCount } = approvedReviewStats(product.reviews);
+  const averageRating = formatRating(ratingValue);
 
   // Out of stock: no variant (or, without variants, the product) has stock
   const isOutOfStock = !isProductAvailable(product);
