@@ -11,7 +11,8 @@ export const AUDIT_ENTITY_LABELS = {
   promotion: 'Aksiya',
   settings: 'Sozlamalar',
   bonus_config: 'Bonus sozlamalari',
-  review: 'Sharh'
+  review: 'Sharh',
+  walk_in: "Do'kon mijozi"
 };
 
 export const formatAuditEntity = (type) => AUDIT_ENTITY_LABELS[type] || type || '';

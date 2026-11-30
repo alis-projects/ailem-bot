@@ -115,7 +115,13 @@ export function PickupPointsContent() {
       : uniqueCities;
 
     // Group pickup points by courier → state → city (using filtered points)
-    const groupedPoints = filteredPickupPoints.reduce((acc, point) => {
+    // old rows may have no courier / region / city: a readable group, not «null»
+    const groupedPoints = filteredPickupPoints.map(p => ({
+      ...p,
+      courierService: p.courierService || "Kuryer ko'rsatilmagan",
+      state: p.state || "Viloyat ko'rsatilmagan",
+      city: p.city || "Shahar ko'rsatilmagan"
+    })).reduce((acc, point) => {
       if (!acc[point.courierService]) {
         acc[point.courierService] = {};
       }

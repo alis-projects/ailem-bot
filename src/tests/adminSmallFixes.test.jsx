@@ -95,3 +95,12 @@ test('back-in-stock: which waiting requests a restock answers', async () => {
   expect(subscriptionMatches(row('Oq', null), 'Oq', undefined)).toBe(true);
   expect(subscriptionMatches(row("Ko'k", null), 'Oq', undefined)).toBe(false);
 });
+
+test('journal entity filter offers every entity the admin panel writes', async () => {
+  const { AUDIT_ACTIONS, formatAuditAction } = await import('../services/auditLog');
+  const { AUDIT_ENTITY_LABELS } = await import('../utils/auditDisplay');
+  const prefixes = [...new Set(Object.values(AUDIT_ACTIONS).map(a => a.split('.')[0]))];
+  for (const p of ['walk_in', 'shipping_rate', 'pickup_point', 'order']) expect(prefixes).toContain(p);
+  expect(AUDIT_ENTITY_LABELS.walk_in).toBe("Do'kon mijozi");
+  for (const a of ['walk_in.update', 'walk_in.delete', 'order.stock_return', 'pickup_point.deactivate']) expect(formatAuditAction(a)).not.toBe(a);
+});

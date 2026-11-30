@@ -17,6 +17,7 @@ import { walkInCustomersAPI } from '../../../services/api';
 import { formatPrice, formatDate } from '../../../utils/helpers';
 import { useToast } from '../../../context/ToastContext';
 import { exportWalkInCustomers } from '../../../utils/csvExport';
+import { logAuditAction, AUDIT_ACTIONS } from '../../../services/auditLog';
 import { useConfirm } from '../../../context/ConfirmContext';
 
 const WalkInCustomersSection = () => {
@@ -76,10 +77,12 @@ const WalkInCustomersSection = () => {
       return;
     }
 
-    const phones = customers
-      .map(c => c.phone)
-      .filter(Boolean)
-      .join('\n');
+    const phoneList = [...new Set(customers.map(c => String(c.phone || '').trim()).filter(Boolean))];
+    if (phoneList.length === 0) {
+      toast.warning("Telefon raqami bor mijoz yo'q");
+      return;
+    }
+    const phones = phoneList.join('\n');
 
     const blob = new Blob([phones], { type: 'text/plain;charset=utf-8;' });
     const link = document.createElement('a');
@@ -87,7 +90,7 @@ const WalkInCustomersSection = () => {
     link.download = `telefon_raqamlar_${new Date().toISOString().split('T')[0]}.txt`;
     link.click();
 
-    toast.success(`${customers.length} ta telefon raqam eksport qilindi`);
+    toast.success(`${phoneList.length} ta telefon raqam eksport qilindi`);
   };
 
   // Delete customer
@@ -105,6 +108,12 @@ const WalkInCustomersSection = () => {
         await walkInCustomersAPI.delete(customer.id);
         setCustomers(prev => prev.filter(c => c.id !== customer.id));
         toast.success('Mijoz o\'chirildi');
+        // «Audit tarixi» (never throws; the deletion is already done)
+        logAuditAction({
+          action: AUDIT_ACTIONS.WALK_IN_DELETE, entityType: 'walk_in', entityId: customer.id,
+          oldData: { name: customer.name, phone: customer.phone, notes: customer.notes || '', total_orders: customer.total_orders || 0 },
+          metadata: { name: customer.name }
+        });
       } catch (error) {
         console.error('Failed to delete customer:', error);
         toast.error('Mijozni o\'chirishda xatolik');
@@ -136,6 +145,17 @@ const WalkInCustomersSection = () => {
     try {
       const updated = await walkInCustomersAPI.update(editingCustomer.id, editForm);
       setCustomers(prev => prev.map(c => c.id === editingCustomer.id ? { ...c, ...updated } : c));
+      const before = { name: editingCustomer.name, phone: editingCustomer.phone, notes: editingCustomer.notes || '' };
+      const after = { name: updated?.name ?? editForm.name, phone: updated?.phone ?? editForm.phone, notes: updated?.notes ?? editForm.notes };
+      const changed = Object.keys(before).filter(k => String(before[k] ?? '') !== String(after[k] ?? ''));
+      if (changed.length) {
+        logAuditAction({
+          action: AUDIT_ACTIONS.WALK_IN_UPDATE, entityType: 'walk_in', entityId: editingCustomer.id,
+          oldData: Object.fromEntries(changed.map(k => [k, before[k]])),
+          newData: Object.fromEntries(changed.map(k => [k, after[k]])),
+          metadata: { name: after.name }
+        });
+      }
       setEditingCustomer(null);
       toast.success('Mijoz yangilandi');
     } catch (error) {
