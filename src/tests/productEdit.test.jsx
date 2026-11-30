@@ -20,7 +20,8 @@ const m = vi.hoisted(() => ({
 }));
 
 // Minimal PostgREST-like builder over the in-memory tables
-vi.mock('../lib/supabase', () => {
+vi.mock('../lib/supabase', async () => {
+  const { productRpcShim } = await import('./helpers/productRpcShim');
   const builder = (table) => {
     const q = { table, op: 'select', filters: [], payload: null, single: false };
     const exec = async () => {
@@ -55,7 +56,7 @@ vi.mock('../lib/supabase', () => {
     };
     return chain;
   };
-  return { supabase: { from: (t) => builder(t), rpc: vi.fn(), auth: {} } };
+  return { supabase: { from: (t) => builder(t), rpc: productRpcShim((t) => builder(t)), auth: {} } };
 });
 vi.mock('../context/ToastContext', () => ({ useToast: () => m.toast }));
 vi.mock('../context/ConfirmContext', () => ({ useConfirm: () => vi.fn().mockResolvedValue(true) }));
@@ -139,6 +140,29 @@ describe('Admin product edit keeps fields that were not changed', () => {
     expect(row.a_plus_content).toEqual(APLUS);
     expect(row.material).toBe('Paxta');
     expect(row.weight).toBe(1.2);
+  });
+
+  test('journal write fails (the whole RPC is rolled back): product unchanged, the form keeps the edits and the photo list; retry saves once', async () => {
+    renderSection();
+    fireEvent.click(editButtonFor('Choyshab'));
+    await screen.findByText('(2 ta rasm)');
+    fireEvent.change(stockInput(), { target: { value: '6' } });
+    fireEvent.click(screen.getAllByTitle("Rasmni o'chirish")[1]);
+    await screen.findByText('(1 ta rasm)');
+    m.failUpdate = { code: 'P0001', message: 'journal down (test)' };
+    await act(async () => { fireEvent.click(saveButton()); });
+    // nothing saved
+    const before = m.db.products.get('p1');
+    expect(before.stock).toBe(5);
+    expect(before.images).toEqual([IMG1, IMG2]);
+    // the form is still open with what the admin did
+    expect(saveButton()).toBeTruthy();
+    expect(stockInput()).toHaveValue(6);
+    expect(screen.getByText('(1 ta rasm)')).toBeTruthy();
+    // retry: saved once, with the same edits
+    await act(async () => { fireEvent.click(saveButton()); });
+    await waitFor(() => expect(m.db.products.get('p1').stock).toBe(6));
+    expect(m.db.products.get('p1').images).toEqual([IMG1]);
   });
 
   test('if the full record cannot be loaded, an error is shown and saving is blocked', async () => {
