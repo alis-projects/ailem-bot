@@ -41,6 +41,7 @@ export const AUDIT_ACTIONS = {
   PICKUP_POINT_DELETE: 'pickup_point.delete',
   PICKUP_POINT_TOGGLE: 'pickup_point.toggle',
   PICKUP_POINT_ACTIVATE: 'pickup_point.activate',
+  ORDER_STOCK_RETURN: 'order.stock_return',
   PICKUP_POINT_DEACTIVATE: 'pickup_point.deactivate',
 
   // User actions
@@ -219,6 +220,7 @@ export const AUDIT_ACTION_LABELS = {
   [AUDIT_ACTIONS.PICKUP_POINT_DELETE]: "Olib ketish punkti o'chirildi",
   [AUDIT_ACTIONS.PICKUP_POINT_TOGGLE]: "Olib ketish punkti holati o'zgartirildi",
   [AUDIT_ACTIONS.PICKUP_POINT_ACTIVATE]: 'Olib ketish punkti yoqildi',
+  [AUDIT_ACTIONS.ORDER_STOCK_RETURN]: 'Omborga qaytarish natijasi',
   [AUDIT_ACTIONS.PICKUP_POINT_DEACTIVATE]: "Olib ketish punkti o'chirildi (mijozlarga ko'rinmaydi)",
   [AUDIT_ACTIONS.USER_UPDATE]: "Mijoz ma'lumoti o'zgartirildi",
   [AUDIT_ACTIONS.USER_BONUS_ADJUST]: "Bonus ballari qo'lda o'zgartirildi",

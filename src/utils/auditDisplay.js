@@ -64,6 +64,20 @@ export function auditEntryView(log, usersById) {
     if (result) details.push({ key: 'result', label: 'Natija', text: result });
     if (clean(meta.productName)) details.push({ key: 'product', label: 'Mahsulot', text: clean(meta.productName) });
     if (isNum(meta.rating)) details.push({ key: 'rating', label: 'Baho', text: String(meta.rating) });
+  } else if (log?.action === 'order.stock_return') {
+    // fix-refund-stock-report.sql: what actually went back to stock
+    const STOCK = { returned: 'hammasi omborga qaytarildi', partly_returned: 'qisman qaytarildi', not_returned: 'omborga qaytarilmadi' };
+    const r = clean(meta.result);
+    if (r) details.push({ key: 'stock', label: 'Ombor', text: STOCK[r] || r });
+    details.push({ key: 'step', label: 'Bosqich', text: meta.step === 'return_received' ? "«Qabul qilindi» (tovar qaytib keldi)" : String(meta.source || '').startsWith('payme') ? "Payme orqali pul qaytarildi" : "pul qaytarildi" });
+    const missed = Array.isArray(meta.stock_missed) ? meta.stock_missed : [];
+    if (missed.length) {
+      details.push({ key: 'missed', label: 'Qaytarilmagan', text: missed.map(m => {
+        const v = [m?.color || m?.selectedColor, m?.size || m?.selectedSize].filter(Boolean).join(' / ');
+        const why = m?.reason === 'product not found' ? "mahsulot o'chirilgan" : "variant o'chirilgan";
+        return `${[m?.name || 'mahsulot', v].filter(Boolean).join(', ')} × ${m?.quantity ?? '?'} (${why})`;
+      }).join('; ') });
+    }
   } else if (log?.entity_type === 'shipping_rate') {
     // add-delivery-admin-rpcs.sql: old_data / new_data are the rate rows
     const price = (r) => (isNum(r.first_kg) ? `${groupDigits(r.first_kg)} + ${groupDigits(isNum(r.additional_kg) ? r.additional_kg : 0)}/kg so'm` : null);

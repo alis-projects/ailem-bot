@@ -21,7 +21,11 @@
 --      and the change_stock call right before it missed items, the record
 --      says 'partly_returned' / 'not_returned', needs_reconciliation = true,
 --      reconcile += 'stock_not_returned' and lists the items (stock_missed).
---      The order status, money and bonus handling are unchanged.
+--      Every stock outcome (also a full return) gets its own «Audit tarixi»
+--      row 'order.stock_return'.
+--   The refund itself is never held up: the trigger catches its own errors
+--   and a failed journal row is only a WARNING. Order status, money (Payme)
+--   and bonuses are unchanged; stock never goes to another variant.
 --
 -- Safe to run twice. Run in the Supabase SQL Editor. Does not touch any row.
 -- Rollback: re-run the change_stock definition from add-variant-ids.sql and
@@ -123,34 +127,70 @@ REVOKE ALL ON FUNCTION payment_internal.change_stock(jsonb, integer) FROM PUBLIC
 CREATE OR REPLACE FUNCTION payment_internal.orders_refund_stock_report()
 RETURNS trigger LANGUAGE plpgsql SET search_path = public, pg_temp AS $$
 DECLARE
-  v_missed jsonb;
   v_raw text := current_setting('ailem.stock_missed', true);
+  v_missed jsonb;
   v_count integer;
+  v_result text;
+  v_rec jsonb;
 BEGIN
+  -- only the moment the stock result is decided: refund.stock becomes 'returned'
+  -- (refund_order with restock, or admin_confirm_return «Qabul qilindi»)
   IF NEW.refund IS NULL OR NEW.refund IS NOT DISTINCT FROM OLD.refund
      OR NEW.refund ->> 'stock' IS DISTINCT FROM 'returned'
      OR OLD.refund ->> 'stock' IS NOT DISTINCT FROM 'returned' THEN
     RETURN NEW;
   END IF;
+
+  -- Never holds up the refund: any error here leaves the record as the
+  -- refund wrote it; money, bonus and status are not touched by this trigger.
   BEGIN
-    v_missed := NULLIF(v_raw, '')::jsonb;
+    BEGIN
+      v_missed := NULLIF(v_raw, '')::jsonb;
+    EXCEPTION WHEN others THEN
+      v_missed := NULL;
+    END;
+    IF v_missed IS NULL OR jsonb_typeof(v_missed) <> 'array' THEN
+      v_missed := '[]'::jsonb;   -- change_stock did not report (older function): nothing known missing
+    END IF;
+    SELECT count(*) INTO v_count
+    FROM jsonb_array_elements(CASE WHEN jsonb_typeof(NEW.items) = 'array' THEN NEW.items ELSE '[]'::jsonb END) e
+    WHERE COALESCE(payment_internal.json_int(e -> 'quantity'), 0) > 0;
+    v_result := CASE WHEN jsonb_array_length(v_missed) = 0 THEN 'returned'
+                     WHEN jsonb_array_length(v_missed) >= v_count THEN 'not_returned'
+                     ELSE 'partly_returned' END;
+    IF v_result <> 'returned' THEN
+      v_rec := NEW.refund || jsonb_build_object(
+        'stock', v_result,
+        'stock_missed', v_missed,
+        'needs_reconciliation', true,
+        'reconcile', (SELECT to_jsonb(array_agg(DISTINCT x)) FROM (
+                        SELECT jsonb_array_elements_text(CASE WHEN jsonb_typeof(NEW.refund -> 'reconcile') = 'array' THEN NEW.refund -> 'reconcile' ELSE '[]'::jsonb END) x
+                        UNION SELECT 'stock_not_returned') s));
+      NEW.refund := v_rec;
+    END IF;
+    PERFORM set_config('ailem.stock_missed', '[]', true);
   EXCEPTION WHEN others THEN
-    v_missed := NULL;
-  END;
-  IF v_missed IS NULL OR jsonb_typeof(v_missed) <> 'array' OR jsonb_array_length(v_missed) = 0 THEN
+    RAISE WARNING 'orders_refund_stock_report: % (order %)', SQLERRM, NEW.order_number;
     RETURN NEW;
-  END IF;
-  SELECT count(*) INTO v_count
-  FROM jsonb_array_elements(CASE WHEN jsonb_typeof(NEW.items) = 'array' THEN NEW.items ELSE '[]'::jsonb END) e
-  WHERE COALESCE(payment_internal.json_int(e -> 'quantity'), 0) > 0;
-  NEW.refund := NEW.refund || jsonb_build_object(
-    'stock', CASE WHEN jsonb_array_length(v_missed) >= v_count THEN 'not_returned' ELSE 'partly_returned' END,
-    'stock_missed', v_missed,
-    'needs_reconciliation', true,
-    'reconcile', (SELECT to_jsonb(array_agg(DISTINCT x)) FROM (
-                    SELECT jsonb_array_elements_text(CASE WHEN jsonb_typeof(NEW.refund -> 'reconcile') = 'array' THEN NEW.refund -> 'reconcile' ELSE '[]'::jsonb END) x
-                    UNION SELECT 'stock_not_returned') s));
-  PERFORM set_config('ailem.stock_missed', '[]', true);
+  END;
+
+  -- «Audit tarixi»: the stock outcome as its own row (money / bonus are in
+  -- the order's refund record and bonus_history). A failed journal write is
+  -- reported as a warning and does not undo or delay the refund.
+  BEGIN
+    INSERT INTO public.audit_logs (action, entity_type, entity_id, old_data, new_data, metadata)
+    VALUES ('order.stock_return', 'order', NEW.id::text,
+      jsonb_build_object('status', OLD.status, 'stock', OLD.refund ->> 'stock')::text,
+      jsonb_build_object('status', NEW.status, 'stock', v_result,
+        'positions', v_count, 'missed', jsonb_array_length(v_missed))::text,
+      jsonb_build_object('result', v_result, 'via', 'orders_refund_stock_report',
+        'name', NEW.order_number, 'order_number', NEW.order_number,
+        'source', COALESCE(NEW.refund ->> 'source', ''),
+        'step', CASE WHEN OLD.refund IS NULL THEN 'refund' ELSE 'return_received' END,
+        'stock_missed', v_missed)::text);
+  EXCEPTION WHEN others THEN
+    RAISE WARNING 'orders_refund_stock_report: journal row not written: % (order %)', SQLERRM, NEW.order_number;
+  END;
   RETURN NEW;
 END;
 $$;

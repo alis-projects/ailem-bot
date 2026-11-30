@@ -141,3 +141,13 @@ describe('delivery entries (add-delivery-admin-rpcs.sql)', () => {
     expect(v.details[0].text).toBe("bu kuryer va viloyat uchun narx yo'q");
   });
 });
+
+test('order.stock_return: the stock outcome is its own entry', () => {
+  const v = auditEntryView({ action: 'order.stock_return', entity_type: 'order', entity_id: 'o1',
+    metadata: JSON.stringify({ result: 'partly_returned', name: 'RC-1', step: 'refund', source: 'payme:tx',
+      stock_missed: [{ name: 'Choyshab', color: 'Qora', size: '2', quantity: 3, reason: 'variant not found' }] }) });
+  expect(v.name).toBe('RC-1');
+  expect(v.details.map(d => `${d.label}: ${d.text}`)).toEqual([
+    'Ombor: qisman qaytarildi', 'Bosqich: Payme orqali pul qaytarildi', "Qaytarilmagan: Choyshab, Qora / 2 × 3 (variant o'chirilgan)"
+  ]);
+});
