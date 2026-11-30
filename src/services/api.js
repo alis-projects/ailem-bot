@@ -4,6 +4,7 @@ import {
   validateProduct,
   validateCategory,
   validateShippingRate,
+  imageTypeForExtension,
   validatePickupPoint,
   validateReview,
   normalizeCategoryName,
@@ -1636,11 +1637,11 @@ export const storageAPI = {
       console.log(`📤 Uploading to Supabase Storage: ${bucket}/${fileName}`);
       console.log(`📄 File type: ${file.type}, Extension: ${fileExt}`);
 
-      // Determine content type
-      let contentType = file.type;
-      if (fileExt === 'svg') {
-        contentType = 'image/svg+xml';
-      }
+      // Content type = what validateImageFile accepted: some browsers report
+      // an empty type (e.g. HEIC), then the extension decides. An empty type
+      // would be refused by the bucket's allowed_mime_types
+      // (restrict-product-images-bucket.sql).
+      const contentType = fileExt === 'svg' ? 'image/svg+xml' : (file.type || imageTypeForExtension(fileExt));
 
       // Upload file
       const { data, error } = await supabase.storage
