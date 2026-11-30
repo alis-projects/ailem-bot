@@ -16,6 +16,7 @@ import {
 import { walkInCustomersAPI } from '../../../services/api';
 import { formatPrice, formatDate } from '../../../utils/helpers';
 import { useToast } from '../../../context/ToastContext';
+import { exportWalkInCustomers } from '../../../utils/csvExport';
 import { useConfirm } from '../../../context/ConfirmContext';
 
 const WalkInCustomersSection = () => {
@@ -58,34 +59,13 @@ const WalkInCustomersSection = () => {
     );
   });
 
-  // Export to CSV
-  const exportToCSV = () => {
+  // Export: .xlsx for Excel (phones and names as text), CSV for import
+  const exportCustomers = (format) => {
     if (customers.length === 0) {
       toast.warning('Eksport qilish uchun mijozlar yo\'q');
       return;
     }
-
-    const headers = ['Ism', 'Telefon', 'Buyurtmalar soni', 'Jami xarid', 'Izoh', 'Qo\'shilgan sana'];
-    const rows = customers.map(c => [
-      c.name,
-      c.phone,
-      c.total_orders || 0,
-      c.total_spent || 0,
-      c.notes || '',
-      c.created_at ? new Date(c.created_at).toLocaleDateString('uz-UZ') : ''
-    ]);
-
-    const csvContent = [
-      headers.join(','),
-      ...rows.map(row => row.map(cell => `"${String(cell).replace(/"/g, '""')}"`).join(','))
-    ].join('\n');
-
-    const blob = new Blob(['\uFEFF' + csvContent], { type: 'text/csv;charset=utf-8;' });
-    const link = document.createElement('a');
-    link.href = URL.createObjectURL(blob);
-    link.download = `mijozlar_${new Date().toISOString().split('T')[0]}.csv`;
-    link.click();
-
+    exportWalkInCustomers(customers, { format });
     toast.success(`${customers.length} ta mijoz eksport qilindi`);
   };
 
@@ -193,10 +173,19 @@ const WalkInCustomersSection = () => {
               </button>
               <div className="absolute right-0 mt-1 w-48 rounded-lg opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all z-10" style={{ background: 'var(--surface)', border: '1px solid var(--border)', boxShadow: '0 8px 24px rgba(0,0,0,.12)' }}>
                 <button
-                  onClick={exportToCSV}
+                  onClick={() => exportCustomers('xlsx')}
                   className="a-muted w-full px-4 py-2 text-left text-sm"
+                  title="Excel uchun: ism va telefon matn sifatida"
                 >
-                  CSV (Excel uchun)
+                  Excel (.xlsx)
+                </button>
+                <button
+                  onClick={() => exportCustomers('csv')}
+                  className="a-muted w-full px-4 py-2 text-left text-sm"
+                  style={{ borderTop: '1px solid var(--border)' }}
+                  title="Boshqa tizimlarga import qilish uchun (UTF-8, vergul bilan)"
+                >
+                  CSV (import)
                 </button>
                 <button
                   onClick={exportPhoneNumbers}
