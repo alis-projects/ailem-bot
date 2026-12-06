@@ -32,14 +32,15 @@ import { PickupPointsProvider } from '../context/PickupPointsContext';
 import { PickupPointsContent, ShippingRatesContent } from '../components/admin/sections/DeliverySettingsSection';
 
 const dbRate = (o) => ({ id: o.id, courier: o.courier, state: o.state, first_kg: o.first_kg ?? 21000, additional_kg: o.additional_kg ?? 5000, payment_type: 'prepaid' });
-const dbPoint = (o) => ({ id: o.id, name: o.name, courier_service: o.courier, state: o.state, city: o.city, address: o.address, working_hours: '9-18', phone: null, active: o.active ?? true });
+// production pickup_points: integer id, no name column
+const dbPoint = (o) => ({ id: o.id, courier_service: o.courier, state: o.state, city: o.city, address: o.address, working_hours: '9-18', phone: null, active: o.active ?? true, display_order: 1 });
 
 beforeEach(() => {
   vi.clearAllMocks();
   m.rates = [dbRate({ id: 'r1', courier: 'UzPost', state: 'Toshkent' })];
   m.points = [
-    dbPoint({ id: 'p1', name: 'Punkt 91', courier: 'UzPost', state: 'Toshkent', city: 'Chilonzor', address: 'Manzil 1' }),
-    dbPoint({ id: 'p2', name: 'Punkt 7', courier: 'UzPost', state: 'Samarqand', city: 'Samarqand', address: 'Manzil 2' })
+    dbPoint({ id: 1, courier: 'UzPost', state: 'Toshkent', city: 'Chilonzor', address: 'Manzil 1' }),
+    dbPoint({ id: 2, courier: 'UzPost', state: 'Samarqand', city: 'Samarqand', address: 'Manzil 2' })
   ];
   m.confirm.mockResolvedValue(true);
 });
@@ -66,8 +67,9 @@ describe('api: RPC results → Uzbek errors', () => {
     await expect(pickupPointsAPI.delete('p1')).rejects.toMatchObject({ code: 'migration_required' });
   });
   test('pickup point save keeps hasRate', async () => {
-    m.rpc.mockResolvedValue({ data: { result: 'ok', hasRate: false, point: dbPoint({ id: 'p3', name: 'N', courier: 'UzPost', state: 'Narigi', city: 'C', address: 'A' }) }, error: null });
-    expect(await pickupPointsAPI.create({ name: 'N' })).toMatchObject({ id: 'p3', name: 'N', courierService: 'UzPost', hasRate: false });
+    m.rpc.mockResolvedValue({ data: { result: 'ok', hasRate: false, point: dbPoint({ id: 3, courier: 'UzPost', state: 'Narigi', city: 'C', address: 'A' }) }, error: null });
+    expect(await pickupPointsAPI.create({ courierService: 'UzPost', name: 'ignored' })).toMatchObject({ id: 3, courierService: 'UzPost', hasRate: false });
+    expect(m.rpc).toHaveBeenCalledWith('admin_save_pickup_point', { p_id: null, p_data: { courierService: 'UzPost' } });
   });
 });
 
@@ -121,19 +123,19 @@ describe('«Olib ketish punktlari»', () => {
     fireEvent.click(screen.getAllByText('Samarqand').pop());
   };
 
-  test('the form has «Punkt nomi»; phone is optional; a point without a price gets a warning', async () => {
-    m.rpc.mockResolvedValue({ data: { result: 'ok', hasRate: false, point: dbPoint({ id: 'p3', name: 'Yangi', courier: 'UzPost', state: 'Navoiy', city: 'Navoiy', address: 'A 1' }) }, error: null });
+  test('phone is optional (no name field: production has no such column); a point without a price gets a warning', async () => {
+    m.rpc.mockResolvedValue({ data: { result: 'ok', hasRate: false, point: dbPoint({ id: 3, courier: 'UzPost', state: 'Navoiy', city: 'Navoiy', address: 'A 1' }) }, error: null });
     await renderBoth(<PickupPointsContent />);
     fireEvent.click(screen.getAllByRole('button').find(b => /qo'shish/i.test(b.textContent)));
-    fireEvent.change(input("Masalan: Chilonzor 91-bo'lim"), { target: { value: 'Yangi' } });
     const form = document.querySelector('form');
-    const [, courier, state, city] = form.querySelectorAll('input');
+    expect(screen.queryByText('Punkt nomi *')).toBeNull();
+    const [courier, state, city] = form.querySelectorAll('input');
     fireEvent.change(courier, { target: { value: 'UzPost' } });
     fireEvent.change(state, { target: { value: 'Navoiy' } });
     fireEvent.change(city, { target: { value: 'Navoiy' } });
     fireEvent.change(form.querySelector('textarea') || form.querySelectorAll('input')[6], { target: { value: 'A 1' } });
     await act(async () => { fireEvent.submit(form); });
-    expect(m.rpc).toHaveBeenCalledWith('admin_save_pickup_point', expect.objectContaining({ p_id: null, p_data: expect.objectContaining({ name: 'Yangi', courierService: 'UzPost', state: 'Navoiy', city: 'Navoiy', address: 'A 1', active: true }) }));
+    expect(m.rpc).toHaveBeenCalledWith('admin_save_pickup_point', expect.objectContaining({ p_id: null, p_data: expect.objectContaining({ courierService: 'UzPost', state: 'Navoiy', city: 'Navoiy', address: 'A 1', active: true }) }));
     expect(m.toast.warning.mock.calls[0][0]).toMatch(/UzPost — Navoiy: bu kuryer va viloyat uchun yetkazib berish narxi yo'q/);
   });
 
@@ -142,12 +144,12 @@ describe('«Olib ketish punktlari»', () => {
     await renderBoth(<PickupPointsContent />);
     await openAll();
     expect(await screen.findByText("Narx yo'q")).toBeTruthy();
-    expect(screen.getByText('Punkt 7')).toBeTruthy();
     await act(async () => { fireEvent.click(screen.getByText("O'chirish")); });
-    expect(m.rpc).toHaveBeenCalledWith('admin_save_pickup_point', { p_id: 'p2', p_data: { active: false } });
+    expect(m.rpc).toHaveBeenCalledWith('admin_save_pickup_point', { p_id: 2, p_data: { active: false } });
     expect(m.toast.error).toHaveBeenCalledWith("Holat o'zgartirilmadi. Ruxsat yo'q: administrator sifatida qayta kiring.");
     await act(async () => { fireEvent.click(screen.getByTitle('Nusxa olish')); });
-    expect(m.rpc.mock.calls[1][1].p_data).toMatchObject({ name: 'Punkt 7 (nusxa)', courierService: 'UzPost', active: true });
+    expect(m.rpc.mock.calls[1][1].p_data).toMatchObject({ courierService: 'UzPost', state: 'Samarqand', city: 'Samarqand', address: 'Manzil 2', active: true });
+    expect(m.rpc.mock.calls[1][1].p_data).not.toHaveProperty('name');
     expect(m.toast.error.mock.calls[1][0]).toMatch(/^Nusxa qo'shilmadi\./);
   });
 });

@@ -1518,7 +1518,6 @@ export const pickupPointsAPI = {
   _mapPickupPointFromDB(point) {
     return {
       id: point.id,
-      name: point.name,
       courierService: point.courier_service,
       state: point.state,
       city: point.city,
@@ -1575,7 +1574,7 @@ export const pickupPointsAPI = {
   //   courier and region — checkout would charge 0 for delivery)
   async save(id, point) {
     const data = {};
-    for (const k of ['name', 'courierService', 'state', 'city', 'address', 'workingHours', 'phone', 'active']) {
+    for (const k of ['courierService', 'state', 'city', 'address', 'workingHours', 'phone', 'active']) {
       if (point?.[k] !== undefined) data[k] = point[k];
     }
     const res = await deliveryRpc('admin_save_pickup_point', { p_id: id || null, p_data: data });
@@ -1862,7 +1861,7 @@ const mapShippingRate = (rate) => ({
 
 const DELIVERY_FIELD_UZ = {
   courier: 'kuryer xizmati', courier_service: 'kuryer xizmati', state: 'viloyat', city: 'shahar',
-  address: 'manzil', name: 'punkt nomi', firstKg: "birinchi kg narxi (0 yoki musbat butun son)",
+  address: 'manzil', firstKg: "birinchi kg narxi (0 yoki musbat butun son)",
   additionalKg: "qo'shimcha kg narxi (0 yoki musbat butun son)", paymentType: "to'lov turi", active: 'holat', data: "ma'lumotlar"
 };
 

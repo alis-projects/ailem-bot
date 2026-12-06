@@ -12,8 +12,8 @@
 -- is saved. Direct table writes stay revoked.
 --   admin_save_shipping_rate(p_id uuid, p_data jsonb)   create (p_id NULL) / edit
 --   admin_delete_shipping_rate(p_id uuid)
---   admin_save_pickup_point(p_id uuid, p_data jsonb)    create / edit / active on-off
---   admin_delete_pickup_point(p_id uuid)
+--   admin_save_pickup_point(p_id integer, p_data jsonb) create / edit / active on-off
+--   admin_delete_pickup_point(p_id integer)
 -- Results: {result: ok | forbidden | not_found | invalid | duplicate, ...}
 --
 -- Also: shipping prices can no longer be negative (CHECK); a negative first_kg
@@ -163,7 +163,14 @@ REVOKE ALL ON FUNCTION public.admin_delete_shipping_rate(uuid) FROM PUBLIC, anon
 GRANT EXECUTE ON FUNCTION public.admin_delete_shipping_rate(uuid) TO authenticated;
 
 -- ------------------------------------------------------------- pickup points
-CREATE OR REPLACE FUNCTION public.admin_save_pickup_point(p_id uuid, p_data jsonb)
+-- an earlier draft of this file used uuid ids (local stand only); never in production
+DROP FUNCTION IF EXISTS public.admin_save_pickup_point(uuid, jsonb);
+DROP FUNCTION IF EXISTS public.admin_delete_pickup_point(uuid);
+
+-- Production table (2026-12-06): id integer, courier_service / city / address /
+-- display_order NOT NULL, state / working_hours / phone / active nullable,
+-- created_at; no name / is_active / updated_at columns.
+CREATE OR REPLACE FUNCTION public.admin_save_pickup_point(p_id integer, p_data jsonb)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_temp' AS $$
 DECLARE
   old public.pickup_points%ROWTYPE;
@@ -191,14 +198,13 @@ BEGIN
   END IF;
   -- text fields: given value (trimmed) or the stored one
   v := jsonb_build_object(
-    'name', btrim(COALESCE(CASE WHEN p_data ? 'name' THEN p_data ->> 'name' END, old.name, '')),
     'courier_service', btrim(COALESCE(CASE WHEN p_data ? 'courierService' THEN p_data ->> 'courierService' END, old.courier_service, '')),
     'state', btrim(COALESCE(CASE WHEN p_data ? 'state' THEN p_data ->> 'state' END, old.state, '')),
     'city', btrim(COALESCE(CASE WHEN p_data ? 'city' THEN p_data ->> 'city' END, old.city, '')),
     'address', btrim(COALESCE(CASE WHEN p_data ? 'address' THEN p_data ->> 'address' END, old.address, '')),
     'working_hours', NULLIF(btrim(COALESCE(CASE WHEN p_data ? 'workingHours' THEN p_data ->> 'workingHours' END, old.working_hours, '')), ''),
     'phone', NULLIF(btrim(COALESCE(CASE WHEN p_data ? 'phone' THEN p_data ->> 'phone' END, old.phone, '')), ''));
-  FOREACH f IN ARRAY ARRAY['name', 'courier_service', 'state', 'city', 'address'] LOOP
+  FOREACH f IN ARRAY ARRAY['courier_service', 'state', 'city', 'address'] LOOP
     IF COALESCE(v ->> f, '') = '' THEN v_errors := array_append(v_errors, f); END IF;
     IF length(COALESCE(v ->> f, '')) > 500 THEN v_errors := array_append(v_errors, f); END IF;
   END LOOP;
@@ -208,42 +214,41 @@ BEGIN
 
   IF p_id IS NULL THEN
     SELECT COALESCE(max(display_order), 0) + 1 INTO v_order FROM public.pickup_points;
-    INSERT INTO public.pickup_points (name, courier_service, state, city, address, working_hours, phone, active, is_active, display_order)
-    VALUES (v ->> 'name', v ->> 'courier_service', v ->> 'state', v ->> 'city', v ->> 'address', v ->> 'working_hours', v ->> 'phone',
-            COALESCE((p_data ->> 'active')::boolean, true), COALESCE((p_data ->> 'active')::boolean, true), v_order)
+    INSERT INTO public.pickup_points (courier_service, state, city, address, working_hours, phone, active, display_order)
+    VALUES (v ->> 'courier_service', v ->> 'state', v ->> 'city', v ->> 'address', v ->> 'working_hours', v ->> 'phone',
+            COALESCE((p_data ->> 'active')::boolean, true), v_order)
     RETURNING * INTO new_row;
   ELSE
     UPDATE public.pickup_points
-    SET name = v ->> 'name', courier_service = v ->> 'courier_service', state = v ->> 'state', city = v ->> 'city',
+    SET courier_service = v ->> 'courier_service', state = v ->> 'state', city = v ->> 'city',
         address = v ->> 'address', working_hours = v ->> 'working_hours', phone = v ->> 'phone',
-        active = CASE WHEN p_data ? 'active' THEN (p_data ->> 'active')::boolean ELSE active END,
-        is_active = CASE WHEN p_data ? 'active' THEN (p_data ->> 'active')::boolean ELSE is_active END,
-        updated_at = now()
+        active = CASE WHEN p_data ? 'active' THEN (p_data ->> 'active')::boolean ELSE active END
     WHERE id = p_id RETURNING * INTO new_row;
-    IF to_jsonb(new_row) - 'updated_at' = to_jsonb(old) - 'updated_at' THEN
-      RETURN jsonb_build_object('result', 'ok', 'unchanged', true, 'point', to_jsonb(new_row));
+    IF to_jsonb(new_row) = to_jsonb(old) THEN
+      RETURN jsonb_build_object('result', 'ok', 'unchanged', true, 'point', to_jsonb(new_row),
+        'hasRate', public.delivery_has_rate(new_row.courier_service, new_row.state));
     END IF;
-    IF (to_jsonb(new_row) - 'updated_at' - 'active' - 'is_active') = (to_jsonb(old) - 'updated_at' - 'active' - 'is_active') THEN
-      t := CASE WHEN new_row.active THEN 'pickup_point.activate' ELSE 'pickup_point.deactivate' END;
+    IF (to_jsonb(new_row) - 'active') = (to_jsonb(old) - 'active') THEN
+      t := CASE WHEN new_row.active IS DISTINCT FROM false THEN 'pickup_point.activate' ELSE 'pickup_point.deactivate' END;
     END IF;
   END IF;
 
   INSERT INTO public.audit_logs (action, entity_type, entity_id, old_data, new_data, metadata)
   VALUES (COALESCE(t, CASE WHEN p_id IS NULL THEN 'pickup_point.create' ELSE 'pickup_point.update' END),
     'pickup_point', new_row.id::text,
-    CASE WHEN p_id IS NULL THEN NULL ELSE (to_jsonb(old) - 'created_at' - 'updated_at')::text END,
-    (to_jsonb(new_row) - 'created_at' - 'updated_at')::text,
+    CASE WHEN p_id IS NULL THEN NULL ELSE (to_jsonb(old) - 'created_at')::text END,
+    (to_jsonb(new_row) - 'created_at')::text,
     jsonb_build_object('result', 'ok', 'via', 'admin_save_pickup_point',
-      'name', new_row.courier_service || ' — ' || new_row.city || ', ' || new_row.name,
+      'name', new_row.courier_service || ' — ' || new_row.city || ', ' || new_row.address,
       'hasRate', public.delivery_has_rate(new_row.courier_service, new_row.state))::text);
   RETURN jsonb_build_object('result', 'ok', 'point', to_jsonb(new_row),
     'hasRate', public.delivery_has_rate(new_row.courier_service, new_row.state));
 END;
 $$;
-REVOKE ALL ON FUNCTION public.admin_save_pickup_point(uuid, jsonb) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.admin_save_pickup_point(uuid, jsonb) TO authenticated;
+REVOKE ALL ON FUNCTION public.admin_save_pickup_point(integer, jsonb) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.admin_save_pickup_point(integer, jsonb) TO authenticated;
 
-CREATE OR REPLACE FUNCTION public.admin_delete_pickup_point(p_id uuid)
+CREATE OR REPLACE FUNCTION public.admin_delete_pickup_point(p_id integer)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_temp' AS $$
 DECLARE
   old public.pickup_points%ROWTYPE;
@@ -258,14 +263,14 @@ BEGIN
   -- existing orders keep their own copy of the point (delivery_info)
   DELETE FROM public.pickup_points WHERE id = p_id;
   INSERT INTO public.audit_logs (action, entity_type, entity_id, old_data, new_data, metadata)
-  VALUES ('pickup_point.delete', 'pickup_point', old.id::text, (to_jsonb(old) - 'created_at' - 'updated_at')::text, NULL,
+  VALUES ('pickup_point.delete', 'pickup_point', old.id::text, (to_jsonb(old) - 'created_at')::text, NULL,
     jsonb_build_object('result', 'deleted', 'via', 'admin_delete_pickup_point',
-      'name', old.courier_service || ' — ' || old.city || ', ' || old.name)::text);
+      'name', old.courier_service || ' — ' || old.city || ', ' || old.address)::text);
   RETURN jsonb_build_object('result', 'ok');
 END;
 $$;
-REVOKE ALL ON FUNCTION public.admin_delete_pickup_point(uuid) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.admin_delete_pickup_point(uuid) TO authenticated;
+REVOKE ALL ON FUNCTION public.admin_delete_pickup_point(integer) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.admin_delete_pickup_point(integer) TO authenticated;
 
 -- direct writes stay closed (as secure-reviews-delivery.sql left them)
 REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON public.shipping_rates, public.pickup_points FROM anon, authenticated;

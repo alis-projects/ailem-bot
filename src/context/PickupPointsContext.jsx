@@ -54,12 +54,12 @@ export const PickupPointsProvider = ({ children }) => {
     return updatePickupPoint(id, { active: !point.active });
   };
 
-  // copy of a point (same fields, «(nusxa)» added to the name), switched on
+  // copy of a point (same fields), switched on; the admin then edits the copy
   const duplicatePickupPoint = async (id) => {
     const point = pickupPoints.find(p => p.id === id);
     if (!point) return null;
     const { id: _id, hasRate: _h, active: _a, ...data } = point;
-    return addPickupPoint({ ...data, name: `${point.name || point.city || ''} (nusxa)`.trim() });
+    return addPickupPoint(data);
   };
 
   // Get unique courier services

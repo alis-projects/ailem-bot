@@ -63,7 +63,6 @@ export function PickupPointsContent() {
     const [expandedCities, setExpandedCities] = useState(new Set());
     const [searchQuery, setSearchQuery] = useState('');
     const [formData, setFormData] = useState({
-      name: '',
       courierService: '',
       state: '',
       city: '',
@@ -186,7 +185,7 @@ export function PickupPointsContent() {
       console.log('🔥 Pickup point submit called!', { editingPoint, formData });
       e.preventDefault();
 
-      if (!formData.name?.trim() || !formData.courierService?.trim() || !formData.state?.trim() || !formData.city?.trim() || !formData.address?.trim()) {
+      if (!formData.courierService?.trim() || !formData.state?.trim() || !formData.city?.trim() || !formData.address?.trim()) {
         console.error('❌ Validation failed - missing fields');
         toast.warning('Barcha majburiy maydonlarni to\'ldiring');
         return;
@@ -215,7 +214,6 @@ export function PickupPointsContent() {
         }
 
         setFormData({
-          name: '',
           courierService: '',
           state: '',
           city: '',
@@ -240,7 +238,6 @@ export function PickupPointsContent() {
     const handleEdit = (point) => {
       setEditingPoint(point);
       setFormData({
-        name: point.name || '',
         courierService: point.courierService,
         state: point.state,
         city: point.city,
@@ -318,17 +315,6 @@ export function PickupPointsContent() {
               </h3>
             </div>
             <form onSubmit={handleSubmit} className="grid grid-cols-2 gap-4" style={{ padding: 16 }}>
-              <div className="col-span-2">
-                <label className="block text-sm font-semibold mb-1 a-muted">Punkt nomi *</label>
-                <input
-                  type="text"
-                  value={formData.name}
-                  onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                  className="a-input"
-                  placeholder="Masalan: Chilonzor 91-bo'lim"
-                  required
-                />
-              </div>
               <div>
                 <label className="block text-sm font-semibold mb-1 a-muted">Kuryer xizmati *</label>
                 <input
@@ -438,7 +424,6 @@ export function PickupPointsContent() {
                     setShowForm(false);
                     setEditingPoint(null);
                     setFormData({
-                      name: '',
                       courierService: '',
                       state: '',
                       city: '',
@@ -545,7 +530,6 @@ export function PickupPointsContent() {
                                                     {point.active && !hasRate(point) && (
                                                       <span className="a-pill a-pill-danger" title="Yetkazib berish narxlari bo'limida bu kuryer va viloyat uchun narx yo'q — bu punktga buyurtma berib bo'lmaydi">Narx yo'q</span>
                                                     )}
-                                                    {point.name && <span className="text-sm font-semibold" style={{ color: 'var(--text)' }}>{point.name}</span>}
                                                   </div>
                                                   <p className="font-medium mb-1" style={{ color: 'var(--text)' }}>{point.address}</p>
                                                   <div className="flex items-center gap-3 text-sm a-muted">
