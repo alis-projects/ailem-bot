@@ -37,12 +37,12 @@ Key methods:
 
 User profile, favorites, bonus points.
 
-- Auto-login from Telegram `window.Telegram.WebApp.initDataUnsafe.user` on app mount
-- `user.isGuest = true` when not logged in (no Telegram session)
+- Login: Telegram Login Widget on the website → `POST /api/auth/telegram-login` (server checks the signature, sets the session cookie); on mount the cached profile (`cachedUser`) is restored and refreshed from `/api/me`
+- `user.isGuest = true` when not logged in
 - `updateBonusPoints(delta)` — positive/negative, updates DB + local state atomically
 - `setReferredBy(referralCode)` — link user to referrer
 - Favorites stored as `TEXT[]` in DB, cached in localStorage
-- Profile cached in localStorage (Telegram Desktop fallback)
+- Profile cached in localStorage (in-memory fallback when storage is blocked)
 
 ## CartContext
 

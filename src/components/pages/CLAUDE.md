@@ -60,7 +60,7 @@ Per-variant weight: `handleAddToCart` overrides `product.weight` with variant's 
 ### PaymentPage
 - Creates order with status `'pending'`
 - Stores `pendingPayment` in localStorage: `{ orderId, paymentMethod, timestamp }`
-- Opens Payme via `window.Telegram.WebApp.openLink()` or `window.open()`
+- Opens Payme by redirecting the page (`window.location.href = paymentUrl`)
 - **Does NOT deduct bonus points or clear cart** — both happen in PaymentStatusPage
 - Click payment: disabled (lines 372–432 commented out)
 
