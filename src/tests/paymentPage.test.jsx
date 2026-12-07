@@ -83,6 +83,18 @@ describe('PaymentPage', () => {
     expect(screen.getByRole('button', { name: /payme/i })).toBeDisabled();
   });
 
+  test('a pickup point tariff removed after the quote blocks Payme', async () => {
+    fetchMock
+      .mockImplementationOnce(() => json(200, { quote: quote(215000) }))
+      .mockImplementationOnce(() => json(409, { error: 'DELIVERY_RATE_UNAVAILABLE', message: 'Boshqa punktni tanlang' }));
+    renderPage();
+    await screen.findAllByText(/215\s?000/);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /payme/i })); });
+    expect(await screen.findByRole('alert')).toHaveTextContent('Boshqa punktni tanlang');
+    expect(screen.getByRole('button', { name: /payme/i })).toBeDisabled();
+    expect(m.payme).not.toHaveBeenCalled();
+  });
+
   test('a guest sends account guest and no user id', async () => {
     fetchMock.mockImplementationOnce(() => json(200, { quote: quote(200000) }));
     renderPage({ id: 'guest-1', isGuest: true, name: 'Mehmon' });

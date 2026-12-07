@@ -98,6 +98,20 @@ describe('refund statuses', () => {
     expect(note).toContain('Buyurtmada ishlatilgan 5000 ball tarixda tasdiqlanmagan');
     expect(note).not.toContain('joriy sozlamalar');
   });
+  test('order card: stock that could not be returned (variant / product removed) is named, not «qaytarildi»', () => {
+    renderWith([
+      ord('S1', 'refunded', { refundedAt: '2026-11-27T11:00:00Z', refund: refundRec({ stock: 'partly_returned', needs_reconciliation: true, reconcile: ['stock_not_returned'],
+        stock_missed: [{ name: 'Choyshab', variantId: 'v-x', quantity: 2, reason: 'variant not found' }, { selectedColor: 'Qora', selectedSize: '9', quantity: 1, reason: 'product not found' }] }) }),
+      ord('S2', 'refunded', { refundedAt: '2026-11-27T11:00:00Z', refund: refundRec({ stock: 'not_returned', needs_reconciliation: true, reconcile: ['stock_not_returned'], stock_missed: [] }) })
+    ]);
+    expect(within(rowOf('S1')).getByText('Sverka talab qilinadi')).toBeTruthy();
+    fireEvent.click(within(rowOf('S1')).getByText("Ko'rish"));
+    const note = screen.getByRole('note').textContent;
+    expect(note).toContain('Ombor: qisman qaytarildi');
+    expect(note).not.toContain('mahsulot qaytarildi');
+    expect(note).toContain("Choyshab × 2 (variant o'chirilgan)");
+    expect(note).toContain("mahsulot, Qora / 9 × 1 (mahsulot o'chirilgan)");
+  });
   test('order card: bonus history — repayment of an old debt, its restore on refund and the new debt', async () => {
     const records = {
       history: [

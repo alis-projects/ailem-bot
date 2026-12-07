@@ -16,6 +16,8 @@ import {
 import { walkInCustomersAPI } from '../../../services/api';
 import { formatPrice, formatDate } from '../../../utils/helpers';
 import { useToast } from '../../../context/ToastContext';
+import { exportWalkInCustomers } from '../../../utils/csvExport';
+import { logAuditAction, AUDIT_ACTIONS } from '../../../services/auditLog';
 import { useConfirm } from '../../../context/ConfirmContext';
 
 const WalkInCustomersSection = () => {
@@ -58,34 +60,13 @@ const WalkInCustomersSection = () => {
     );
   });
 
-  // Export to CSV
-  const exportToCSV = () => {
+  // Export: .xlsx for Excel (phones and names as text), CSV for import
+  const exportCustomers = (format) => {
     if (customers.length === 0) {
       toast.warning('Eksport qilish uchun mijozlar yo\'q');
       return;
     }
-
-    const headers = ['Ism', 'Telefon', 'Buyurtmalar soni', 'Jami xarid', 'Izoh', 'Qo\'shilgan sana'];
-    const rows = customers.map(c => [
-      c.name,
-      c.phone,
-      c.total_orders || 0,
-      c.total_spent || 0,
-      c.notes || '',
-      c.created_at ? new Date(c.created_at).toLocaleDateString('uz-UZ') : ''
-    ]);
-
-    const csvContent = [
-      headers.join(','),
-      ...rows.map(row => row.map(cell => `"${String(cell).replace(/"/g, '""')}"`).join(','))
-    ].join('\n');
-
-    const blob = new Blob(['\uFEFF' + csvContent], { type: 'text/csv;charset=utf-8;' });
-    const link = document.createElement('a');
-    link.href = URL.createObjectURL(blob);
-    link.download = `mijozlar_${new Date().toISOString().split('T')[0]}.csv`;
-    link.click();
-
+    exportWalkInCustomers(customers, { format });
     toast.success(`${customers.length} ta mijoz eksport qilindi`);
   };
 
@@ -96,10 +77,12 @@ const WalkInCustomersSection = () => {
       return;
     }
 
-    const phones = customers
-      .map(c => c.phone)
-      .filter(Boolean)
-      .join('\n');
+    const phoneList = [...new Set(customers.map(c => String(c.phone || '').trim()).filter(Boolean))];
+    if (phoneList.length === 0) {
+      toast.warning("Telefon raqami bor mijoz yo'q");
+      return;
+    }
+    const phones = phoneList.join('\n');
 
     const blob = new Blob([phones], { type: 'text/plain;charset=utf-8;' });
     const link = document.createElement('a');
@@ -107,7 +90,7 @@ const WalkInCustomersSection = () => {
     link.download = `telefon_raqamlar_${new Date().toISOString().split('T')[0]}.txt`;
     link.click();
 
-    toast.success(`${customers.length} ta telefon raqam eksport qilindi`);
+    toast.success(`${phoneList.length} ta telefon raqam eksport qilindi`);
   };
 
   // Delete customer
@@ -125,6 +108,12 @@ const WalkInCustomersSection = () => {
         await walkInCustomersAPI.delete(customer.id);
         setCustomers(prev => prev.filter(c => c.id !== customer.id));
         toast.success('Mijoz o\'chirildi');
+        // «Audit tarixi» (never throws; the deletion is already done)
+        logAuditAction({
+          action: AUDIT_ACTIONS.WALK_IN_DELETE, entityType: 'walk_in', entityId: customer.id,
+          oldData: { name: customer.name, phone: customer.phone, notes: customer.notes || '', total_orders: customer.total_orders || 0 },
+          metadata: { name: customer.name }
+        });
       } catch (error) {
         console.error('Failed to delete customer:', error);
         toast.error('Mijozni o\'chirishda xatolik');
@@ -156,6 +145,17 @@ const WalkInCustomersSection = () => {
     try {
       const updated = await walkInCustomersAPI.update(editingCustomer.id, editForm);
       setCustomers(prev => prev.map(c => c.id === editingCustomer.id ? { ...c, ...updated } : c));
+      const before = { name: editingCustomer.name, phone: editingCustomer.phone, notes: editingCustomer.notes || '' };
+      const after = { name: updated?.name ?? editForm.name, phone: updated?.phone ?? editForm.phone, notes: updated?.notes ?? editForm.notes };
+      const changed = Object.keys(before).filter(k => String(before[k] ?? '') !== String(after[k] ?? ''));
+      if (changed.length) {
+        logAuditAction({
+          action: AUDIT_ACTIONS.WALK_IN_UPDATE, entityType: 'walk_in', entityId: editingCustomer.id,
+          oldData: Object.fromEntries(changed.map(k => [k, before[k]])),
+          newData: Object.fromEntries(changed.map(k => [k, after[k]])),
+          metadata: { name: after.name }
+        });
+      }
       setEditingCustomer(null);
       toast.success('Mijoz yangilandi');
     } catch (error) {
@@ -193,10 +193,19 @@ const WalkInCustomersSection = () => {
               </button>
               <div className="absolute right-0 mt-1 w-48 rounded-lg opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all z-10" style={{ background: 'var(--surface)', border: '1px solid var(--border)', boxShadow: '0 8px 24px rgba(0,0,0,.12)' }}>
                 <button
-                  onClick={exportToCSV}
+                  onClick={() => exportCustomers('xlsx')}
                   className="a-muted w-full px-4 py-2 text-left text-sm"
+                  title="Excel uchun: ism va telefon matn sifatida"
                 >
-                  CSV (Excel uchun)
+                  Excel (.xlsx)
+                </button>
+                <button
+                  onClick={() => exportCustomers('csv')}
+                  className="a-muted w-full px-4 py-2 text-left text-sm"
+                  style={{ borderTop: '1px solid var(--border)' }}
+                  title="Boshqa tizimlarga import qilish uchun (UTF-8, vergul bilan)"
+                >
+                  CSV (import)
                 </button>
                 <button
                   onClick={exportPhoneNumbers}

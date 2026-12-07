@@ -21,6 +21,9 @@ export const AdminProvider = ({ children }) => {
   const [reviews, setReviews] = useState([]);
   const [loading, setLoading] = useState(true);
   const [adminLoading, setAdminLoading] = useState(true);
+  // orders / users that failed to load: the panel says so instead of showing
+  // «0 so'm» and empty lists; the previous lists are kept
+  const [adminLoadError, setAdminLoadError] = useState(null);
   const [error, setError] = useState(null);
 
   // Phase 1: Essential data (products, categories, reviews) — single RPC call
@@ -70,18 +73,15 @@ export const AdminProvider = ({ children }) => {
 
       console.log('🔄 Loading deferred data (orders, users)...');
 
+      const failed = [];
       const [ordersData, usersData] = await Promise.all([
-        ordersAPI.getAll().catch(e => { console.error('Orders error:', e); return []; }),
-        usersAPI.getAll().catch(e => { console.error('Users error:', e); return []; }),
+        ordersAPI.getAll().catch(e => { console.error('Orders error:', e); failed.push('orders'); return null; }),
+        usersAPI.getAll().catch(e => { console.error('Users error:', e); failed.push('users'); return null; }),
       ]);
 
-      console.log('✅ Deferred data loaded:', {
-        orders: ordersData?.length || 0,
-        users: usersData?.length || 0
-      });
-
-      setOrders(ordersData || []);
-      setUsers(usersData || []);
+      if (ordersData) setOrders(ordersData);
+      if (usersData) setUsers(usersData);
+      setAdminLoadError(failed.length ? failed : null);
     } catch (err) {
       console.error('❌ Failed to load deferred data:', err);
     } finally {
@@ -325,6 +325,18 @@ export const AdminProvider = ({ children }) => {
   // 'insufficient_stock' (+ .items) / 'already_fulfilled' / 'not_pending' /
   // 'not_found' when nothing was changed. Returns { referrer } when a referral
   // commission was credited (for the Telegram notification).
+  // Bonus balances change in the database on approve (buyer + referrer
+  // credited), refund and return: reload the users list so «Foydalanuvchilar»
+  // (balance, «Bonus ayirish» check) does not show the old numbers. Never throws.
+  const refreshUsers = async () => {
+    try {
+      const fresh = await usersAPI.getAll();
+      if (Array.isArray(fresh)) setUsers(fresh);
+    } catch (e) {
+      console.error('Failed to reload users:', e);
+    }
+  };
+
   const approveOrder = async (orderId) => {
     const order = orders.find(o => o.id === orderId || o.dbId === orderId);
     const result = await ordersAPI.approveAsAdmin(order?.dbId || orderId);
@@ -348,6 +360,7 @@ export const AdminProvider = ({ children }) => {
     } catch (e) {
       console.error('Failed to reload products after approval:', e);
     }
+    await refreshUsers();
 
     if (order) {
       try {
@@ -423,18 +436,24 @@ export const AdminProvider = ({ children }) => {
     } catch (e) {
       console.error('Failed to reload order after return:', e);
     }
+    let freshRefund = null;
+    try {
+      freshRefund = (await ordersAPI.getById(order?.dbId || orderId))?.refund || null;
+    } catch { /* journal falls back below */ }
     try {
       await refreshCatalog();
     } catch (e) {
       console.error('Failed to reload products after return:', e);
     }
+    await refreshUsers();
     if (result.result === 'received') {
       logAuditAction({
         action: AUDIT_ACTIONS.ORDER_RETURN_RECEIVED,
         entityType: 'order',
         entityId: order?.dbId || orderId,
         oldData: { status: 'return_pending' },
-        newData: { status: 'refunded', stock: 'returned' },
+        // what the database recorded (fix-refund-stock-report.sql: partly / not returned)
+        newData: { status: 'refunded', stock: freshRefund?.stock || 'returned' },
         metadata: { order_number: order?.orderNumber || orderId }
       });
     }
@@ -817,9 +836,11 @@ export const AdminProvider = ({ children }) => {
     getUserBonusAccount,
     loading,
     adminLoading,
+    adminLoadError,
+    reloadAdminData: loadDeferredData,
     error,
     loadAllData
-  }), [products, categories, orders, reviews, users, loading, adminLoading, error]);
+  }), [products, categories, orders, reviews, users, loading, adminLoading, adminLoadError, error]);
 
   return (
     <AdminContext.Provider value={contextValue}>

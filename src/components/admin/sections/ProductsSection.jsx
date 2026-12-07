@@ -778,11 +778,19 @@ const ProductsSection = () => {
         </div>
         <div className="flex gap-2">
           <button
-            onClick={() => exportProducts(products)}
+            onClick={() => exportProducts(products, { format: 'xlsx' })}
             className="a-btn"
+            title="Excel uchun: har bir variant alohida qatorda; SKU va shtrix-kod matn, narx va qoldiq son sifatida"
           >
             <Download className="w-4 h-4" />
-            CSV yuklash
+            Excel (.xlsx)
+          </button>
+          <button
+            onClick={() => exportProducts(products, { format: 'csv' })}
+            className="a-btn"
+            title="Boshqa tizimlarga import qilish uchun (UTF-8, vergul bilan)"
+          >
+            CSV (import)
           </button>
           <button
             onClick={openNewForm}

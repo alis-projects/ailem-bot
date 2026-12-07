@@ -12,16 +12,27 @@ export async function GET(request) {
     const admin = await checkAdmin(request, supabase);
     if (admin.status) return NextResponse.json({ error: 'Forbidden' }, { status: admin.status });
 
-    const { data, error } = await supabase
-      .from('support_messages')
-      .select('session_id, sender, message, created_at')
-      .order('created_at', { ascending: false });
+    // every message, in pages of 1000 (PostgREST max-rows: a single select
+    // silently dropped older conversations once there were more messages)
+    const PAGE = 1000;
+    const data = [];
+    for (let from = 0; ; from += PAGE) {
+      const { data: page, error } = await supabase
+        .from('support_messages')
+        .select('session_id, sender, message, created_at')
+        .order('created_at', { ascending: false })
+        .order('id', { ascending: false })
+        .range(from, from + PAGE - 1);
+      if (error) throw error;
+      data.push(...(page || []));
+      if (!page || page.length < PAGE || from > 200 * PAGE) break;
+    }
 
-    if (error) throw error;
-
-    // Group by session_id, keeping the latest message per session
+    // Group by session_id (newest first): the latest message per session, and
+    // as unread the user messages after the admin's last reply
     const sessionsMap = new Map();
-    for (const msg of data || []) {
+    const answered = new Set();
+    for (const msg of data) {
       if (!sessionsMap.has(msg.session_id)) {
         sessionsMap.set(msg.session_id, {
           session_id: msg.session_id,
@@ -31,17 +42,10 @@ export async function GET(request) {
           unread: 0,
         });
       }
-      // Count unread user messages (no admin reply after them)
-      const session = sessionsMap.get(msg.session_id);
-      if (msg.sender === 'user') session.unread += 1;
+      if (msg.sender === 'admin') answered.add(msg.session_id);
+      else if (msg.sender === 'user' && !answered.has(msg.session_id)) sessionsMap.get(msg.session_id).unread += 1;
     }
-
-    // For each session, subtract user messages that already have admin replies after them
-    // Simple heuristic: if last sender is 'admin', unread = 0
-    const sessions = Array.from(sessionsMap.values()).map(s => ({
-      ...s,
-      unread: s.last_sender === 'admin' ? 0 : s.unread,
-    }));
+    const sessions = Array.from(sessionsMap.values());
 
     // Sort by last message time descending
     sessions.sort((a, b) => new Date(b.last_at) - new Date(a.last_at));

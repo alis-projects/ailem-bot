@@ -176,6 +176,28 @@ describe('POST /api/orders', () => {
     expect(m.db.orders[0].delivery_info).toMatchObject({ type: 'pickup', state: 'Samarqand viloyat', pickupPoint: { id: 7 } });
   });
 
+  test('uses the tariff for the point even when the region case differs; refuses an order if that tariff disappears', async () => {
+    m.db.pickup_points[0].state = 'JIzzax viloyat';
+    m.db.shipping_rates[0].state = 'Jizzax viloyat';
+    const req = request({ delivery: { ...request().delivery, courier: 'UzPost', pickupPointId: 7 } });
+    const quote = await post({ ...req, mode: 'quote' });
+    expect(quote.json.quote).toMatchObject({ deliveryFee: 21000, shippingPaymentType: 'prepaid', total: 221000 });
+    m.db.shipping_rates = [];
+    for (const mode of ['quote', 'create']) {
+      const result = await post({ ...req, mode, expectedTotal: quote.json.quote.total });
+      expect(result.status).toBe(409);
+      expect(result.json.error).toBe('DELIVERY_RATE_UNAVAILABLE');
+    }
+    expect(m.db.orders).toHaveLength(0);
+  });
+
+  test('stores new BTS orders as postpaid with only the goods in the payable amount', async () => {
+    const delivery = { ...request().delivery, courier: 'BTS', address: 'Test manzili' };
+    const result = await post({ ...request({ delivery }), mode: 'create', expectedTotal: 200000 });
+    expect(result.status).toBe(201);
+    expect(m.db.orders[0]).toMatchObject({ delivery_fee: 0, shipping_payment_type: 'postpaid', total: 200000 });
+  });
+
   test('refuses hidden products, unknown users, inactive or mismatched pickup points and bad bodies', async () => {
     const cases = [
       [{ ...request({ items: [{ productId: P3, quantity: 1 }] }), mode: 'quote' }, 'PRODUCT_UNAVAILABLE'],

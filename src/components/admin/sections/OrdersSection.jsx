@@ -14,6 +14,15 @@ import { notifyReferrerReward } from '../../../services/telegram';
 import { printShippingLabel, printMultipleLabels } from '../../../utils/shippingLabel';
 import { printPackingSlip, printMultiplePackingSlips } from '../../../utils/packingSlip';
 
+// an order item the refund / return could not put back into stock
+// (fix-refund-stock-report.sql)
+export function stockMissedLabel(m) {
+  const variant = [m?.color || m?.selectedColor, m?.size || m?.selectedSize].filter(Boolean).join(' / ');
+  const what = [m?.name || 'mahsulot', variant].filter(Boolean).join(', ');
+  const why = m?.reason === 'product not found' ? "mahsulot o'chirilgan" : m?.reason === 'variant not found' ? "variant o'chirilgan" : 'mahsulot aniqlanmadi';
+  return `${what} × ${m?.quantity ?? '?'} (${why})`;
+}
+
 const OrdersSection = ({ onImageClick, focusOrderId = null, onFocusOrderHandled }) => {
   const { orders, approveOrder, rejectOrder, updateOrderStatus, loadAllData, confirmReturn, getBonusRecords, getOrderEvents } = useContext(AdminContext);
   const toast = useToast();
@@ -121,6 +130,17 @@ const OrdersSection = ({ onImageClick, focusOrderId = null, onFocusOrderHandled 
   // already started) — based on the order as it is now
   const rejectErrorMessage = (error, order) => rejectRefusalMessage(error, error?.order || order);
 
+  // Telegram message to the referrer whose commission the approval credited.
+  // Never throws (the approval itself is already done).
+  const notifyReferrer = async (referrer) => {
+    if (!referrer?.telegram_id || !(referrer.commission > 0)) return;
+    try {
+      await notifyReferrerReward(referrer, referrer.commission, referrer.referrals || 0);
+    } catch (notifyError) {
+      console.error('Failed to notify referrer:', notifyError);
+    }
+  };
+
   const handleApprove = async (orderId) => {
     const order = orders.find(o => o.id === orderId);
     if (!order) return;
@@ -139,13 +159,7 @@ const OrdersSection = ({ onImageClick, focusOrderId = null, onFocusOrderHandled 
         // transaction (admin_approve_order); the customer is notified there too.
         const { referrer } = await approveOrder(orderId);
         toast.success('Buyurtma muvaffaqiyatli tasdiqlandi');
-        if (referrer?.telegram_id && referrer.commission > 0) {
-          try {
-            await notifyReferrerReward(referrer, referrer.commission, referrer.referrals || 0);
-          } catch (notifyError) {
-            console.error('❌ Failed to notify referrer:', notifyError);
-          }
-        }
+        await notifyReferrer(referrer);
       } catch (error) {
         console.error('❌ Failed to approve order:', error);
         toast.error(approveErrorMessage(error));
@@ -341,7 +355,11 @@ const OrdersSection = ({ onImageClick, focusOrderId = null, onFocusOrderHandled 
         const orderId = applicable[i].id;
         setBulkProgress(prev => ({ ...prev, current: i + 1 }));
         try {
-          if (action === 'Approve') await approveOrder(orderId);
+          if (action === 'Approve') {
+            // same as a single approval: the referrer hears about the commission
+            const res = await approveOrder(orderId);
+            await notifyReferrer(res?.referrer);
+          }
           else if (action === 'Reject') await rejectOrder(orderId);
           else await updateOrderStatus(orderId, action === 'Mark as Shipped' ? 'shipped' : 'delivered');
           updated++;
@@ -381,26 +399,46 @@ const OrdersSection = ({ onImageClick, focusOrderId = null, onFocusOrderHandled 
           </button>
 
           <div className="relative group">
-            <button className="a-btn">
+            <button className="a-btn" title="Ko'rsatilgan (filtrlangan) buyurtmalar yuklanadi">
               <Download className="w-4 h-4" />
-              CSV yuklab olish
+              Yuklab olish
             </button>
-            <div className="a-card absolute right-0 mt-1 w-48 opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all z-10" style={{ overflow: 'hidden' }}>
+            <div className="a-card absolute right-0 mt-1 w-64 opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all z-10" style={{ overflow: 'hidden' }}>
               <button
-                onClick={() => exportOrders(filteredOrders, `orders_${statusFilter}`)}
+                onClick={() => exportOrders(filteredOrders, { filename: `buyurtmalar_${statusFilter}`, format: 'xlsx' })}
                 className="w-full px-4 py-2 text-left text-sm flex items-center gap-2 hover:bg-[var(--surface-2)]"
                 style={{ color: 'var(--text)' }}
+                title="Excel uchun: telefon, ID va manzil matn sifatida, summalar son sifatida"
               >
                 <FileDown className="w-4 h-4" />
-                Buyurtmalar hisoboti
+                Buyurtmalar — Excel (.xlsx)
               </button>
               <button
-                onClick={() => exportOrderItems(filteredOrders, `order_items_${statusFilter}`)}
+                onClick={() => exportOrders(filteredOrders, { filename: `buyurtmalar_${statusFilter}`, format: 'csv' })}
                 className="w-full px-4 py-2 text-left text-sm flex items-center gap-2 hover:bg-[var(--surface-2)]"
                 style={{ color: 'var(--text)', borderTop: '1px solid var(--border)' }}
+                title="Boshqa tizimlarga import qilish uchun (UTF-8, vergul bilan)"
               >
                 <FileDown className="w-4 h-4" />
-                Buyurtma tafsilotlari
+                Buyurtmalar — CSV (import)
+              </button>
+              <button
+                onClick={() => exportOrderItems(filteredOrders, { filename: `buyurtma_pozitsiyalari_${statusFilter}`, format: 'xlsx' })}
+                className="w-full px-4 py-2 text-left text-sm flex items-center gap-2 hover:bg-[var(--surface-2)]"
+                style={{ color: 'var(--text)', borderTop: '1px solid var(--border)' }}
+                title="Excel uchun: telefon, ID va manzil matn sifatida, summalar son sifatida"
+              >
+                <FileDown className="w-4 h-4" />
+                Pozitsiyalar — Excel (.xlsx)
+              </button>
+              <button
+                onClick={() => exportOrderItems(filteredOrders, { filename: `buyurtma_pozitsiyalari_${statusFilter}`, format: 'csv' })}
+                className="w-full px-4 py-2 text-left text-sm flex items-center gap-2 hover:bg-[var(--surface-2)]"
+                style={{ color: 'var(--text)', borderTop: '1px solid var(--border)' }}
+                title="Boshqa tizimlarga import qilish uchun (UTF-8, vergul bilan)"
+              >
+                <FileDown className="w-4 h-4" />
+                Pozitsiyalar — CSV (import)
               </button>
             </div>
           </div>
@@ -1012,6 +1050,10 @@ const OrdersSection = ({ onImageClick, focusOrderId = null, onFocusOrderHandled 
                           ? 'mahsulot qaytarildi'
                           : selectedOrder.refund?.stock === 'awaiting_return'
                           ? "mahsulot qaytib kelishi kutilmoqda — kelganda «Qabul qilindi» ni bosing"
+                          : selectedOrder.refund?.stock === 'partly_returned'
+                          ? "qisman qaytarildi — quyidagi pozitsiyalar omborga qaytarilmadi"
+                          : selectedOrder.refund?.stock === 'not_returned'
+                          ? "qaytarilmadi — variant yoki mahsulot endi yo'q"
                           : "o'zgartirilmadi (buyurtma tizimda yakunlanmagan edi)"}
                       </div>
                       <div className="a-muted">
@@ -1028,6 +1070,8 @@ const OrdersSection = ({ onImageClick, focusOrderId = null, onFocusOrderHandled 
                                 ? `Buyurtmada ishlatilgan ${selectedOrder.bonusPointsUsed || 0} ball tarixda tasdiqlanmagan — qaytarilmadi.`
                                 : r === 'not_fulfilled'
                                 ? "Buyurtma tizimda yakunlanmagan — ombor va bonuslar o'zgartirilmadi."
+                                : r === 'stock_not_returned'
+                                ? `Omborga qaytarilmadi (qoldiqni qo'lda tekshiring): ${(selectedOrder.refund.stock_missed || []).map(stockMissedLabel).join('; ') || "ma'lumot yo'q"}.`
                                 : r}
                             </div>
                           ))}

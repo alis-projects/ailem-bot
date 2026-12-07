@@ -69,6 +69,6 @@ describe('agreed labels for the «Yetkazib berish» line', () => {
     expect(DELIVERY_NOT_CHOSEN_LABEL).toBe('Usul tanlanmagan');
   });
   test('BTS stays out of the total (Payme amount = total)', () => {
-    expect(price({ courier: 'BTS' })).toMatchObject({ deliveryFee: 0, total: 200000 });
+    expect(price({ courier: 'BTS' })).toMatchObject({ deliveryFee: 0, shippingPaymentType: 'postpaid', total: 200000 });
   });
 });

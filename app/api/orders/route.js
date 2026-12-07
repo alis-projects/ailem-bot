@@ -34,7 +34,7 @@ export const dynamic = 'force-dynamic';
 const SELF_PICKUP_ADDRESS = 'Yunusobod-19, 44 dom, Toshkent';
 const TASHKENT_DISTRICTS = ['Bektemir', 'Chilonzor', 'Mirobod', "Mirzo Ulug'bek", 'Sergeli', 'Shayxontohur', 'Uchtepa', 'Yashnobod', 'Yakkasaroy', 'Yunusobod', 'Olmazor'];
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const STATUS_BY_CODE = { SESSION_REQUIRED: 401, OUT_OF_STOCK: 409 };
+const STATUS_BY_CODE = { SESSION_REQUIRED: 401, OUT_OF_STOCK: 409, DELIVERY_RATE_UNAVAILABLE: 409 };
 
 const bad = (code, message, status = 400, extra = {}) => NextResponse.json({ error: code, message, ...extra }, { status });
 const str = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
@@ -112,7 +112,9 @@ async function loadAndPrice(request, supabase, body) {
     ids.length
       ? supabase.from('products').select('id, name, price, visible, variants, volume_pricing, weight, image, stock').in('id', ids)
       : Promise.resolve({ data: [], error: null }),
-    supabase.from('shipping_rates').select('courier, state, first_kg, additional_kg, payment_type').eq('courier', delivery.pricing.courier),
+    delivery.info.type === 'pickup'
+      ? supabase.from('shipping_rates').select('courier, state, first_kg, additional_kg, payment_type').eq('courier', delivery.pricing.courier)
+      : Promise.resolve({ data: [], error: null }),
     supabase.from('app_settings').select('bonus_config').eq('id', 1).maybeSingle()
   ]);
   for (const r of [productsRes, ratesRes, settingsRes]) if (r.error) throw r.error;
@@ -225,6 +227,7 @@ export async function POST(request) {
     try {
       fresh = await loadAndPrice(request, supabase, body);
     } catch (e) {
+      if (e instanceof PricingError) return bad(e.code, e.message, STATUS_BY_CODE[e.code] || 400, e.details ? { details: e.details } : {});
       console.error('orders: re-pricing failed', e);
       return bad('SERVER_ERROR', "Buyurtmani hisoblab bo'lmadi", 500);
     }

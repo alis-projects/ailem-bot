@@ -1,7 +1,5 @@
 import { createContext, useState, useEffect, useCallback } from 'react';
 import { pickupPointsAPI } from '../services/api';
-import { adminPickupPointsAPI } from '../services/adminApi';
-import { isAdminMode } from '../hooks/useAdminMode';
 
 export const PickupPointsContext = createContext();
 
@@ -9,10 +7,8 @@ export const PickupPointsProvider = ({ children }) => {
   const [pickupPoints, setPickupPoints] = useState([]);
   const [loading, setLoading] = useState(true);
 
-  // Use admin API if in admin mode, otherwise use regular API
-  const getAPI = () => {
-    return isAdminMode() ? adminPickupPointsAPI : pickupPointsAPI;
-  };
+  // Writes: admin RPCs (add-delivery-admin-rpcs.sql) — validated and written
+  // to «Audit tarixi» in the same transaction. State updates are functional.
 
   // Load pickup points from Supabase on mount
   useEffect(() => {
@@ -34,85 +30,36 @@ export const PickupPointsProvider = ({ children }) => {
     loadPickupPoints();
   }, []);
 
+  // → the saved point (with hasRate)
   const addPickupPoint = async (pickupPoint) => {
-    try {
-      console.log('📍 Adding pickup point:', pickupPoint);
-
-      const api = getAPI();
-      const newPickupPoint = await api.create({
-        ...pickupPoint,
-        active: true
-      });
-
-      console.log('✅ Pickup point added:', newPickupPoint);
-      setPickupPoints([...pickupPoints, newPickupPoint]);
-      return newPickupPoint;
-    } catch (err) {
-      console.error('❌ Failed to add pickup point:', err);
-      throw err;
-    }
+    const saved = await pickupPointsAPI.create({ ...pickupPoint, active: true });
+    setPickupPoints(prev => [...prev, saved]);
+    return saved;
   };
 
   const updatePickupPoint = async (id, updatedData) => {
-    try {
-      console.log('📍 Updating pickup point:', id, updatedData);
-
-      const api = getAPI();
-      const updated = await api.update(id, updatedData);
-
-      console.log('✅ Pickup point updated:', updated);
-      setPickupPoints(pickupPoints.map(point =>
-        point.id === id ? updated : point
-      ));
-      return updated;
-    } catch (err) {
-      console.error('❌ Failed to update pickup point:', err);
-      throw err;
-    }
+    const saved = await pickupPointsAPI.update(id, updatedData);
+    setPickupPoints(prev => prev.map(point => (point.id === id ? saved : point)));
+    return saved;
   };
 
   const deletePickupPoint = async (id) => {
-    try {
-      console.log('📍 Deleting pickup point:', id);
-
-      const api = getAPI();
-      await api.delete(id);
-
-      console.log('✅ Pickup point deleted');
-      setPickupPoints(pickupPoints.filter(point => point.id !== id));
-    } catch (err) {
-      console.error('❌ Failed to delete pickup point:', err);
-      throw err;
-    }
+    await pickupPointsAPI.delete(id);
+    setPickupPoints(prev => prev.filter(point => point.id !== id));
   };
 
   const togglePickupPointStatus = async (id) => {
-    try {
-      const point = pickupPoints.find(p => p.id === id);
-      if (!point) return;
-
-      const newStatus = !point.active;
-      console.log('📍 Toggling pickup point status:', id, newStatus);
-      await updatePickupPoint(id, { active: newStatus });
-    } catch (err) {
-      console.error('❌ Failed to toggle pickup point status:', err);
-      throw err;
-    }
+    const point = pickupPoints.find(p => p.id === id);
+    if (!point) return null;
+    return updatePickupPoint(id, { active: !point.active });
   };
 
+  // copy of a point (same fields), switched on; the admin then edits the copy
   const duplicatePickupPoint = async (id) => {
-    try {
-      const pointToDuplicate = pickupPoints.find(point => point.id === id);
-      if (!pointToDuplicate) return;
-
-      const { id: _, ...pointData } = pointToDuplicate;
-      console.log('📍 Duplicating pickup point:', id);
-      const newPickupPoint = await addPickupPoint(pointData);
-      return newPickupPoint;
-    } catch (err) {
-      console.error('❌ Failed to duplicate pickup point:', err);
-      throw err;
-    }
+    const point = pickupPoints.find(p => p.id === id);
+    if (!point) return null;
+    const { id: _id, hasRate: _h, active: _a, ...data } = point;
+    return addPickupPoint(data);
   };
 
   // Get unique courier services

@@ -5,44 +5,74 @@ import { settingsAPI } from '../../../services/api';
 import { useToast } from '../../../context/ToastContext';
 import { getTotalVariantStock } from '../../../utils/variants';
 
+const DEFAULT_THRESHOLD = 10;
+// whole number 0–1000, else null
+export const parseThreshold = (v) => {
+  const t = String(v ?? '').trim();
+  if (!/^\d{1,4}$/.test(t)) return null;
+  const n = Number(t);
+  return n <= 1000 ? n : null;
+};
+
 const InventorySettingsSection = () => {
   const { products } = useContext(AdminContext);
-  const [threshold, setThreshold] = useState(10);
+  // saved: the value on the server (null until loaded); input: what is typed.
+  // Saved only with «Saqlash» (or Enter) and only a whole number 0–1000 that
+  // differs from the saved one. Before: every blur saved (also a default 10
+  // shown after a failed load, over the real value; an empty field as 0; a
+  // saved 0 was shown as 10), and «Saqlash» saved twice (blur + click).
+  const [saved, setSaved] = useState(null);
+  const [input, setInput] = useState('');
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(null);
+  const [saving, setSaving] = useState(false);
   const [checking, setChecking] = useState(false);
   const [lastCheck, setLastCheck] = useState(null);
   const toast = useToast();
 
-  useEffect(() => {
-    const loadThreshold = async () => {
-      try {
-        // Add timeout to prevent infinite loading
-        const timeoutPromise = new Promise((_, reject) =>
-          setTimeout(() => reject(new Error('Request timeout')), 10000)
-        );
-        const settingsPromise = settingsAPI.getAdminSettings();
-
-        const settings = await Promise.race([settingsPromise, timeoutPromise]);
-        if (settings?.inventory?.low_stock_threshold) {
-          setThreshold(settings.inventory.low_stock_threshold);
-        }
-      } catch (error) {
-        console.error('❌ Failed to load inventory settings:', error);
-      } finally {
-        setLoading(false);
-      }
-    };
-    loadThreshold();
-  }, []);
-
-  const saveThreshold = async (newThreshold) => {
+  const loadThreshold = async () => {
+    setLoading(true);
+    setLoadError(null);
     try {
-      await settingsAPI.updateInventorySettings({ low_stock_threshold: newThreshold });
-      setThreshold(newThreshold);
-      toast.success('Kam zaxira chegarasi muvaffaqiyatli saqlandi!');
+      const timeoutPromise = new Promise((_, reject) =>
+        setTimeout(() => reject(new Error("so'rov vaqti tugadi")), 10000)
+      );
+      const settings = await Promise.race([settingsAPI.getAdminSettings(), timeoutPromise]);
+      const v = Number(settings?.inventory?.low_stock_threshold);
+      const value = Number.isInteger(v) && v >= 0 ? v : DEFAULT_THRESHOLD;
+      setSaved(value);
+      setInput(String(value));
     } catch (error) {
-      console.error('❌ Failed to save threshold:', error);
+      console.error('Failed to load inventory settings:', error);
+      setLoadError(error?.message || 'xatolik');
+    } finally {
+      setLoading(false);
+    }
+  };
+  useEffect(() => { loadThreshold(); }, []);
+
+  const parsed = parseThreshold(input);
+  // the list below follows the saved value until the new one is saved
+  const threshold = saved ?? DEFAULT_THRESHOLD;
+  const dirty = saved !== null && parsed !== saved;
+
+  const saveThreshold = async () => {
+    if (saving || saved === null) return;
+    if (parsed === null) {
+      toast.error("Chegara 0 dan 1000 gacha butun son bo'lishi kerak");
+      return;
+    }
+    if (parsed === saved) return;
+    setSaving(true);
+    try {
+      await settingsAPI.updateInventorySettings({ low_stock_threshold: parsed });
+      setSaved(parsed);
+      toast.success('Kam zaxira chegarasi saqlandi');
+    } catch (error) {
+      console.error('Failed to save threshold:', error);
       toast.error('Saqlashda xatolik. Qayta urinib ko\'ring.');
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -103,6 +133,18 @@ const InventorySettingsSection = () => {
     return { lowStock, outOfStock };
   }, [products, threshold]);
 
+  if (!loading && loadError) {
+    return (
+      <div className="max-w-4xl">
+        <div role="alert" className="a-card" style={{ padding: 24 }}>
+          <p style={{ fontWeight: 650, color: 'var(--danger)' }}>Ombor sozlamalari yuklanmadi — chegarani o'zgartirib bo'lmaydi</p>
+          <p className="text-sm a-muted" style={{ margin: '4px 0 12px' }}>Saqlangan qiymat ustidan standart qiymat yozilmasligi uchun tahrirlash yopildi. ({loadError})</p>
+          <button className="a-btn a-btn-primary" onClick={loadThreshold}>Qayta yuklash</button>
+        </div>
+      </div>
+    );
+  }
+
   if (loading) {
     return (
       <div className="max-w-4xl">
@@ -136,9 +178,10 @@ const InventorySettingsSection = () => {
           <div className="flex items-center gap-3">
             <input
               type="number"
-              value={threshold}
-              onChange={(e) => setThreshold(parseInt(e.target.value) || 0)}
-              onBlur={() => saveThreshold(threshold)}
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Enter') saveThreshold(); }}
+              aria-label="Kam zaxira chegarasi"
               className="a-input"
               style={{ width: 128, fontSize: 18, fontWeight: 600 }}
               min="0"
@@ -147,8 +190,9 @@ const InventorySettingsSection = () => {
             />
             <span className="text-2xl" style={{ fontWeight: 700, color: 'var(--text)' }}>dona</span>
             <button
-              onClick={() => saveThreshold(threshold)}
-              className="a-btn a-btn-primary"
+              onClick={saveThreshold}
+              disabled={saving || !dirty || parsed === null}
+              className="a-btn a-btn-primary disabled:opacity-50"
               style={{ marginLeft: 16 }}
             >
               <Save className="w-4 h-4 inline mr-2" />

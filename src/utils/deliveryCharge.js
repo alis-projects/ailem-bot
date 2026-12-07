@@ -3,6 +3,7 @@
 // 0 and shipping_payment_type 'postpaid'; no screen may call it free.
 
 export const YANDEX_COURIER = 'Yandex';
+export const SELF_PICKUP_COURIER = "O'zi olib ketish";
 
 // short value for the «Yetkazib berish» line of a summary
 export const YANDEX_FEE_LABEL = "Alohida to'lanadi";
@@ -47,6 +48,30 @@ export function isBtsDelivery(o) {
 export const DELIVERY_NOT_CHOSEN_LABEL = 'Usul tanlanmagan';
 // a pickup-point courier is chosen but not the region / point yet: no price yet
 export const DELIVERY_POINT_NOT_CHOSEN_LABEL = 'Punktni tanlang';
+export const DELIVERY_RATE_UNAVAILABLE = "Bu punkt uchun yetkazib berish tarifi mavjud emas. Boshqa punktni tanlang";
+
+export function fixedDeliveryPaymentType(courier) {
+  if (courier === YANDEX_COURIER || courier === 'BTS') return 'postpaid';
+  if (courier === SELF_PICKUP_COURIER) return 'prepaid';
+  return null;
+}
+
+export function findPickupPointRate(rates, courier, state) {
+  const region = typeof state === 'string' ? state.trim() : '';
+  if (!region) return undefined;
+  const courierRates = (rates || []).filter(rate => rate.courier === courier);
+  const exact = courierRates.find(rate => rate.state?.trim() === region);
+  if (exact) return exact;
+  const matches = courierRates.filter(rate => rate.state?.trim().toLowerCase() === region.toLowerCase());
+  return matches.length === 1 ? matches[0] : undefined;
+}
+
+export function calculatePickupPointFee(firstKg, additionalKg, totalWeight) {
+  const first = Number(firstKg ?? NaN);
+  const additional = Number(additionalKg ?? NaN);
+  if (!Number.isFinite(first) || first < 0 || !Number.isFinite(additional) || additional < 0) return null;
+  return first + Math.max(0, Math.ceil(totalWeight - 1)) * additional;
+}
 
 // value of the «Yetkazib berish» line, or null to show the fee as a price
 export function deliveryFeeLabel(courierOrOrder) {

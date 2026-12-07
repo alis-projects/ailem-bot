@@ -124,3 +124,30 @@ test('«Foydalanuvchilar» card has no Email field; phone stays', () => {
   expect(screen.getByText('Telefon')).toBeTruthy();
   expect(screen.getByText('+998 90 123 45 67')).toBeTruthy();
 });
+
+describe('delivery entries (add-delivery-admin-rpcs.sql)', () => {
+  test('rate update shows the price change; delete shows points left without a price', () => {
+    const v = auditEntryView({ action: 'shipping_rate.update', entity_type: 'shipping_rate', entity_id: 'r1',
+      old_data: JSON.stringify({ first_kg: 21000, additional_kg: 5000 }), new_data: JSON.stringify({ first_kg: 23000, additional_kg: 5000 }),
+      metadata: JSON.stringify({ name: 'UzPost — Toshkent' }) });
+    expect(v.name).toBe('UzPost — Toshkent');
+    expect(v.details).toEqual([{ key: 'price', label: 'Narx', text: "21 000 + 5 000/kg so'm → 23 000 + 5 000/kg so'm" }]);
+    const d = auditEntryView({ action: 'shipping_rate.delete', entity_type: 'shipping_rate', entity_id: 'r1',
+      old_data: JSON.stringify({ first_kg: 21000, additional_kg: 0 }), metadata: JSON.stringify({ pointsWithoutRate: 2 }) });
+    expect(d.details.map(x => x.text)).toEqual(["21 000 + 0/kg so'm", '2']);
+  });
+  test('point without a price is marked', () => {
+    const v = auditEntryView({ action: 'pickup_point.create', entity_type: 'pickup_point', entity_id: 'p', metadata: JSON.stringify({ name: 'UzPost — X, P', hasRate: false }) });
+    expect(v.details[0].text).toBe("bu kuryer va viloyat uchun narx yo'q");
+  });
+});
+
+test('order.stock_return: the stock outcome is its own entry', () => {
+  const v = auditEntryView({ action: 'order.stock_return', entity_type: 'order', entity_id: 'o1',
+    metadata: JSON.stringify({ result: 'partly_returned', name: 'RC-1', step: 'refund', source: 'payme:tx',
+      stock_missed: [{ name: 'Choyshab', color: 'Qora', size: '2', quantity: 3, reason: 'variant not found' }] }) });
+  expect(v.name).toBe('RC-1');
+  expect(v.details.map(d => `${d.label}: ${d.text}`)).toEqual([
+    'Ombor: qisman qaytarildi', 'Bosqich: Payme orqali pul qaytarildi', "Qaytarilmagan: Choyshab, Qora / 2 × 3 (variant o'chirilgan)"
+  ]);
+});

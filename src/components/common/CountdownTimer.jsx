@@ -21,20 +21,20 @@ const CountdownTimer = ({ endDate, onExpire }) => {
   if (timeRemaining.expired) {
     return (
       <div className="text-center text-error font-semibold">
-        Sale Ended
+        Aksiya tugadi
       </div>
     );
   }
 
   return (
     <div className="flex gap-2 justify-center items-center">
-      <TimeUnit value={timeRemaining.days} label="Days" />
+      <TimeUnit value={timeRemaining.days} label="Kun" />
       <span className="text-xl font-bold">:</span>
-      <TimeUnit value={timeRemaining.hours} label="Hours" />
+      <TimeUnit value={timeRemaining.hours} label="Soat" />
       <span className="text-xl font-bold">:</span>
-      <TimeUnit value={timeRemaining.minutes} label="Mins" />
+      <TimeUnit value={timeRemaining.minutes} label="Daq" />
       <span className="text-xl font-bold">:</span>
-      <TimeUnit value={timeRemaining.seconds} label="Secs" />
+      <TimeUnit value={timeRemaining.seconds} label="Son" />
     </div>
   );
 };
