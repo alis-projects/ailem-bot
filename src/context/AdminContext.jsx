@@ -170,16 +170,13 @@ export const AdminProvider = ({ children }) => {
   //   options.copyOf: { id, name } of the product this one was copied from
   const addProduct = async (product, { copyOf = null, onAuditFailed } = {}) => {
     try {
-      const newProduct = await productsAPI.create(product);
+      // product + journal row («product.create» / «product.copy») in one
+      // database transaction (add-product-admin-rpcs.sql)
+      const newProduct = await productsAPI.create(product, {
+        meta: copyOf ? { copied_from_id: copyOf.id, copied_from_name: copyOf.name } : {}
+      });
       // Add new product at the beginning to match descending created_at order
       setProducts(prev => [newProduct, ...prev]);
-      logProductAudit({
-        action: copyOf ? AUDIT_ACTIONS.PRODUCT_COPY : AUDIT_ACTIONS.PRODUCT_CREATE,
-        entityType: 'product',
-        entityId: newProduct.id,
-        newData: productSnapshot(newProduct),
-        metadata: { name: newProduct.name, ...(copyOf ? { copied_from_id: copyOf.id, copied_from_name: copyOf.name } : {}) }
-      }, onAuditFailed);
       return newProduct;
     } catch (err) {
       console.error('Failed to add product:', err);
@@ -199,17 +196,8 @@ export const AdminProvider = ({ children }) => {
           product.id === productId ? updatedProduct : product
         )
       );
-      const { oldData, newData, fields } = productChanges(previous, updatedProduct);
-      if (fields.length > 0) {
-        logProductAudit({
-          action: AUDIT_ACTIONS.PRODUCT_UPDATE,
-          entityType: 'product',
-          entityId: productId,
-          oldData,
-          newData,
-          metadata: { name: updatedProduct.name, changed_fields: fields }
-        }, onAuditFailed);
-      }
+      // the journal row («product.update», changed fields only) was written by
+      // the database in the same transaction as the change
       return updatedProduct;
     } catch (err) {
       console.error('Failed to update product:', err);
@@ -220,13 +208,6 @@ export const AdminProvider = ({ children }) => {
   const deleteProduct = async (productId, { onAuditFailed } = {}) => {
     try {
       const product = products.find(p => p.id === productId);
-      // Full record for the audit entry (the catalog may be the lightweight one)
-      let fullRecord = null;
-      try {
-        fullRecord = await productsAPI.getById(productId);
-      } catch (e) {
-        console.error('Failed to load the full product before deleting:', e);
-      }
 
       // Clean up storage images (non-blocking)
       if (product) {
@@ -244,14 +225,7 @@ export const AdminProvider = ({ children }) => {
 
       await productsAPI.delete(productId);
       setProducts(prev => prev.filter(product => product.id !== productId));
-      const deleted = fullRecord || product;
-      logProductAudit({
-        action: AUDIT_ACTIONS.PRODUCT_DELETE,
-        entityType: 'product',
-        entityId: productId,
-        oldData: productSnapshot(deleted),
-        metadata: { name: deleted?.name ?? null }
-      }, onAuditFailed);
+      // «product.delete» with the deleted state: written by admin_delete_product
     } catch (err) {
       console.error('Failed to delete product:', err);
       throw err;
@@ -788,14 +762,7 @@ export const AdminProvider = ({ children }) => {
           product.id === productId ? { ...product, visible } : product
         )
       );
-      logProductAudit({
-        action: visible ? AUDIT_ACTIONS.PRODUCT_PUBLISH : AUDIT_ACTIONS.PRODUCT_HIDE,
-        entityType: 'product',
-        entityId: productId,
-        oldData: { visible: previous ? previous.visible !== false : null },
-        newData: { visible },
-        metadata: { name: updatedProduct?.name ?? previous?.name ?? null }
-      }, onAuditFailed);
+      // «product.publish» / «product.hide»: written by admin_set_product_visible
       return updatedProduct;
     } catch (err) {
       console.error('Failed to toggle product visibility:', err);
