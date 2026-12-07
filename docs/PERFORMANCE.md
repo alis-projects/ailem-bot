@@ -89,7 +89,7 @@ const ProductPage = lazy(() => import('./components/pages/ProductPage'));
 
 ### **3. HTTP Cache Headers** ✅
 
-Location: `vercel.json`
+Location: `vercel.json` — **historical**: Vercel is no longer used and this file is gone. On the Hetzner server, caching is set by Next.js (`next.config.mjs`) and Caddy (`Caddyfile`).
 
 **Configuration:**
 ```json

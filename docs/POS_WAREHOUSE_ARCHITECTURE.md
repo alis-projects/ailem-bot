@@ -1089,7 +1089,7 @@ CREATE POLICY "Warehouse staff manage inventory"
   - Access: `http://192.168.1.100:3000`
 
 - **Option 2**: Cloud-hosted (PWA)
-  - Deploy to: Vercel, Netlify
+  - Deploy to: the Hetzner server (Docker + Caddy), like the website — Vercel is no longer used. (Current plan: the POS will be a Flutter app.)
   - Access: `https://pos.ailem.uz`
   - Works offline with service workers
 

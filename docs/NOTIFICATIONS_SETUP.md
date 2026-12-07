@@ -47,20 +47,19 @@ You need your Telegram Chat ID to receive admin notifications.
 3. Save the file
 4. Restart your dev server (`npm run dev`)
 
-**For Production (Vercel):**
+**For Production (Hetzner):**
 
-Run these commands:
+Runtime variables live in `/opt/ailem/.env` on the server. Add the line there, then recreate the app container:
 
 ```bash
-# Add admin chat ID
-vercel env add VITE_ADMIN_CHAT_ID production
-# When prompted, enter your Telegram Chat ID
+# on the server
+cd /opt/ailem
+nano .env                      # NEXT_PUBLIC_ADMIN_CHAT_ID=123456789
+docker compose --env-file .deploy.env up -d app
 ```
 
-Then redeploy:
-```bash
-vercel --prod
-```
+Variables that the browser bundle needs at build time are GitHub Actions secrets (see `.github/workflows/deploy.yml`):
+update the secret, then re-run the deploy workflow.
 
 ### Step 3: Test Notifications
 
@@ -159,7 +158,7 @@ Your bonus points have been refunded. Please contact support if you have questio
 
 5. **Environment Variables Not Loading?**
    - Restart your dev server after changing `.env`
-   - For production, make sure you added the env vars to Vercel and redeployed
+   - For production, make sure the variable is in `/opt/ailem/.env` and the app container was recreated
 
 ### Customer Not Receiving Notifications?
 
@@ -225,7 +224,7 @@ If you're still having issues:
 2. Verify your bot token is correct
 3. Make sure your Chat ID is a number, not text
 4. Ensure the bot is started in Telegram
-5. Check Vercel deployment logs for any errors
+5. Check the app logs on the server: `docker compose -f /opt/ailem/docker-compose.yml logs -f app`
 
 ---
 

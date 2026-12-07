@@ -429,7 +429,7 @@ Both webhooks follow the same pattern:
 
 **Why Before Response?**
 
-Vercel serverless functions **terminate immediately** after sending the response. Any async operations after `res.json()` will NOT execute.
+Do all work **before** answering the webhook. (On the former Vercel hosting, functions stopped right after the response; on the current Hetzner server the rule still holds — Payme may retry or time out, and work after the response is not guaranteed.)
 
 ### Payme Webhook
 
@@ -664,9 +664,9 @@ console.log('📦 Deducting stock for items:', order.items);
 console.log('💰 Awarding bonus:', purchaseBonusPoints);
 ```
 
-**Check Vercel logs:**
+**Check the app logs on the server:**
 ```bash
-vercel logs --follow
+docker compose -f /opt/ailem/docker-compose.yml logs -f app
 ```
 
 **Common issues:**
@@ -826,7 +826,7 @@ Before going to production:
 - [ ] Verify bonus points are awarded
 - [ ] Test bonus points usage
 - [ ] Verify Telegram notifications work
-- [ ] Monitor Vercel logs for errors
+- [ ] Monitor the app logs on the server for errors
 
 ---
 
@@ -958,7 +958,7 @@ WHERE variants IS NOT NULL;
 For issues or questions:
 
 1. Check [WARP.md](./WARP.md) for general development guidelines
-2. Check Vercel logs for webhook errors
+2. Check the app logs on the server for webhook errors
 3. Use diagnostic scripts in `scripts/` folder
 4. Review this documentation
 
