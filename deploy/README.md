@@ -58,7 +58,8 @@ NEXT_PUBLIC_CLICK_TEST_MODE=false
 # Server-only (never exposed to client)
 SUPABASE_SERVICE_ROLE_KEY=...
 TELEGRAM_BOT_TOKEN=...            # bot token — server-only, NEVER as NEXT_PUBLIC_
-TELEGRAM_WEBHOOK_SECRET=...       # optional; must match setWebhook secret_token
+TELEGRAM_WEBHOOK_SECRET=...       # REQUIRED: without it the support webhook answers 403 to every update;
+                                  # must equal the secret_token given to setWebhook (see deploy/TELEGRAM_TOKEN_ROTATION.md)
 PAYME_KEY=...
 PAYME_TEST_KEY=...
 PAYME_ADDITIONAL_KEYS=

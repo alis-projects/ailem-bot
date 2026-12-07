@@ -52,7 +52,7 @@ Both gateways integrate via webhooks for automatic order approval, stock deducti
 ```env
 NEXT_PUBLIC_PAYME_MERCHANT_ID=68ad7cf18f3347fe865948ca
 NEXT_PUBLIC_PAYME_TEST_MODE=true
-PAYME_KEY=ojWN@Ua290xxu%u0cdGP5U9JA?rMr&2b#oN3  # Test key
+PAYME_KEY=<payme-test-key>  # test key from the Payme merchant cabinet — never commit the real value
 ```
 
 **Important:**
@@ -957,7 +957,7 @@ WHERE variants IS NOT NULL;
 
 For issues or questions:
 
-1. Check [WARP.md](./WARP.md) for general development guidelines
+1. Check [CLAUDE.md](../CLAUDE.md) for general development guidelines
 2. Check the app logs on the server for webhook errors
 3. Use diagnostic scripts in `scripts/` folder
 4. Review this documentation

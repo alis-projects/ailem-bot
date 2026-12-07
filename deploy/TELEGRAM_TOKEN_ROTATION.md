@@ -77,7 +77,7 @@ cd /opt/ailem && TOKEN=$(grep '^TELEGRAM_BOT_TOKEN=' .env | cut -d= -f2-) && SEC
 
 Expected: `{"ok":true,"result":true,"description":"Webhook was set"}`.
 
-If `TELEGRAM_WEBHOOK_SECRET` is set in `.env`, the route rejects updates that don't carry it. The command above passes it along automatically.
+`TELEGRAM_WEBHOOK_SECRET` is **required**: the route fails closed — without it in `.env` every update is answered 403, and updates that don't carry the matching secret are rejected too. The command above passes it along automatically.
 
 Check it:
 

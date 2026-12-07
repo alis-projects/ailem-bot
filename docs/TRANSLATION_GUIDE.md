@@ -201,5 +201,5 @@ window.location.reload();
 ## Questions?
 
 Contact the development team or refer to:
-- `WARP.md` for project architecture
+- `CLAUDE.md` for project architecture
 - `README.md` for general project info
