@@ -42,7 +42,7 @@ You need your Telegram Chat ID to receive admin notifications.
 1. Open `.env` file
 2. Replace `YOUR_TELEGRAM_CHAT_ID_HERE` with your actual Chat ID:
    ```
-   VITE_ADMIN_CHAT_ID=123456789
+   NEXT_PUBLIC_ADMIN_CHAT_ID=123456789
    ```
 3. Save the file
 4. Restart your dev server (`npm run dev`)
@@ -140,7 +140,7 @@ Your bonus points have been refunded. Please contact support if you have questio
    - The bot token is already configured: `<BOT_TOKEN_REDACTED>`
 
 2. **Check Admin Chat ID**
-   - Make sure you've set `VITE_ADMIN_CHAT_ID` in `.env`
+   - Make sure you've set `NEXT_PUBLIC_ADMIN_CHAT_ID` in `.env`
    - Chat ID should be a number (e.g., `123456789`), not text
 
 3. **Verify Bot is Active**
@@ -207,13 +207,12 @@ The service already includes these ready-to-use functions:
 ```bash
 # Required for notifications
 TELEGRAM_BOT_TOKEN=<BOT_TOKEN_REDACTED>
-VITE_ADMIN_CHAT_ID=YOUR_TELEGRAM_CHAT_ID_HERE
+NEXT_PUBLIC_ADMIN_CHAT_ID=YOUR_TELEGRAM_CHAT_ID_HERE
 
 # Other env vars (already configured)
-VITE_SUPABASE_URL=https://cjicnsltjuatduzuwgoo.supabase.co
-VITE_SUPABASE_ANON_KEY=your_key_here
-VITE_ADMIN_CARD_NUMBER=4532123456789012
-VITE_APP_URL=https://ailem.uz
+NEXT_PUBLIC_SUPABASE_URL=https://jbdzhwenzedlwbdpguyt.supabase.co
+NEXT_PUBLIC_SUPABASE_ANON_KEY=your_key_here
+NEXT_PUBLIC_APP_URL=https://ailem.uz
 ```
 
 ## Support

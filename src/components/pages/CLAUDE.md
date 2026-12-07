@@ -129,5 +129,4 @@ toast.warning('Iltimos, to\'ldiring');
 ```
 
 ## Lazy Loading
-All pages except HomePage, ShopPage, CartPage are lazy-loaded in `App.jsx` via `lazyWithRetry()`.
-`lazyWithRetry()` auto-reloads once on chunk load failure using `sessionStorage('chunk_reload')` flag.
+Next.js (App Router) splits code per route automatically — each page under `app/(shop)/` is its own chunk. Heavy admin-only widgets (e.g. the rich-text editor) load with `next/dynamic`. (The old Vite `App.jsx` with `lazyWithRetry()` no longer exists.)

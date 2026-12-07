@@ -98,7 +98,6 @@ src/
 │   ├── supabase-server.js   # Server-side Supabase (service role key, bypasses RLS)
 │   └── data.js              # Server-side data fetching helpers
 ├── locales/uz.js            # Uzbek (Latin) translations (200+ keys)
-└── App.jsx                  # Legacy SPA router (not used in Next.js — kept for reference)
 
 supabase-migrations/         # SQL migration files — run in Supabase SQL Editor
 middleware.js                # Redirects ?admin=true → /admin
@@ -162,7 +161,7 @@ API layer (`src/services/api.js`) auto-transforms between DB snake_case ↔ app 
 
 ## Environment Variables
 
-**Client-side** (prefixed `NEXT_PUBLIC_` in Next.js, `VITE_` in legacy files):
+**Client-side** (prefixed `NEXT_PUBLIC_`; baked into the image at build time from GitHub Actions secrets):
 ```bash
 NEXT_PUBLIC_SUPABASE_URL=https://jbdzhwenzedlwbdpguyt.supabase.co
 NEXT_PUBLIC_SUPABASE_ANON_KEY=...
@@ -174,10 +173,10 @@ NEXT_PUBLIC_APP_URL=https://www.ailem.uz
 **Server-side** (API routes only — no prefix):
 ```bash
 SUPABASE_SERVICE_ROLE_KEY=...        # Bypasses RLS
-TELEGRAM_BOT_TOKEN=...               # Server-only. Webhooks + /api/telegram/send. Never NEXT_PUBLIC_/VITE_
+TELEGRAM_BOT_TOKEN=...               # Server-only. Webhooks + /api/telegram/send. Never NEXT_PUBLIC_
 ```
 
-Note: Legacy code uses `VITE_` prefix via `import.meta.env`. These still work in Next.js via the `VITE_` → `NEXT_PUBLIC_` aliasing in `src/lib/supabase.js`.
+No `VITE_` variables and no `import.meta.env` are used by the app any more (the project moved from Vite to Next.js). Vite remains only inside the test runner (Vitest + `@vitejs/plugin-react` in `vitest.config.js`). Some one-off scripts in `scripts/` still read `VITE_SUPABASE_*` from a local `.env`.
 
 ## Key Architectural Patterns
 
