@@ -56,11 +56,12 @@ describe('CartPage', () => {
   beforeEach(() => { m.remove.mockClear(); global.fetch = fakeCartQuoteFetch(() => m.products); });
 
   test('an item hidden after being added is listed as unavailable, checkout is blocked until it is removed', async () => {
-    m.products = [{ id: A, name: 'On sale', visible: true, variants: [], stock: 5 }];   // customer catalog: H not delivered
+    m.products = [{ id: A, name: 'On sale', price: 50000, visible: true, variants: [], stock: 5 }];   // customer catalog: H not delivered
     m.cart = [line(A, 'On sale'), line(H, 'Hidden later')];
     const onNavigate = vi.fn();
     renderCart(onNavigate);
-    await waitFor(() => expect(global.fetch).toHaveBeenCalled());
+    // after the server answer (H unavailable on the server too)
+    await screen.findAllByRole('button', { name: /buyurtma|checkout|rasmiylashtirish/i });
     const alert = screen.getByText("Sotuvda yo'q mahsulotlar").closest('[role="alert"]');
     expect(alert).toHaveTextContent("Sotuvda yo'q mahsulotlar");
     expect(alert).toHaveTextContent('Hidden later');

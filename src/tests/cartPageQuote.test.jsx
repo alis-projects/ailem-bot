@@ -129,4 +129,34 @@ describe('CartPage: server amounts', () => {
       SERVER_CATALOG[0].stock = 3;
     }
   });
+
+  const pageWith = (catalog) => (
+    <AdminContext.Provider value={{ products: catalog }}>
+      <UserContext.Provider value={{ user: null, toggleFavorite: vi.fn(), isFavorite: () => false }}>
+        <CartContext.Provider value={{ addToCart: vi.fn() }}><CartPage onNavigate={vi.fn()} /></CartContext.Provider>
+      </UserContext.Provider>
+    </AdminContext.Provider>
+  );
+  const OTHER = { id: '00000000-0000-4000-8000-0000000000c9', name: 'Boshqa', price: 1000, stock: 5, visible: true, variants: [] };
+
+  test('a product on sale again: the stale catalog hides it, the server says ok — shown, priced, checkout allowed', async () => {
+    fetchMock.mockImplementation(async (url, init) => reply(answerFor(init)));
+    m.cart = [line(2)];
+    render(pageWith([OTHER]));            // stale browser catalog: P not in it
+    await waitFor(() => expect(subtotal()).toHaveTextContent(formatPrice(200000)));
+    expect(screen.queryByText("Sotuvda yo'q mahsulotlar")).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Olib tashlash' })).toBeNull();
+    expect(screen.getByTestId('line-total')).toHaveTextContent(formatPrice(200000));
+    for (const b of checkoutButtons()) expect(b).toBeEnabled();
+  });
+
+  test('a product hidden meanwhile: the stale catalog shows it, the server says unavailable — listed for removal, checkout blocked', async () => {
+    fetchMock.mockImplementation(async (url, init) => reply(cartQuoteAnswer(JSON.parse(init.body), [])));
+    m.cart = [line(1)];
+    render(page());                       // browser catalog still has P
+    const block = (await screen.findByText("Sotuvda yo'q mahsulotlar")).closest('[role="alert"]');
+    expect(block).toHaveTextContent('Choyshab');
+    expect(screen.getByRole('button', { name: 'Olib tashlash' })).toBeTruthy();
+    for (const b of checkoutButtons()) expect(b).toBeDisabled();
+  });
 });

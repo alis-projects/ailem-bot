@@ -1,9 +1,9 @@
-import { useContext, useMemo, useCallback } from 'react';
+import { useContext, useMemo, useCallback, useEffect, useState } from 'react';
 import { Trash2, Plus, Minus, ShoppingBag } from 'lucide-react';
 import { t } from "../../utils/translation-fallback";
 import { useCart } from '../../hooks/useCart';
 import { useProducts } from '../../hooks/useProducts';
-import { formatPrice, getVisibleCartItems, getUnavailableCartItems } from '../../utils/helpers';
+import { formatPrice, getUnavailableCartItems } from '../../utils/helpers';
 import ProductCard from '../product/ProductCard';
 import { UserContext } from '../../context/UserContext';
 import { CartContext } from '../../context/CartContext';
@@ -35,33 +35,6 @@ const CartPage = ({ onNavigate }) => {
     }
   }, [onNavigate, addToCart]);
 
-  // Filter out hidden products; price, bulk tiers and weight come from the
-  // LIVE catalog (the cart stores what a line was added at, which may be old).
-  // The variant is found by its permanent id; old lines by colour + size.
-  const visibleCartItems = useMemo(() => {
-    if (!products.length) return cartItems;
-    return getVisibleCartItems(cartItems, products)
-      .map(item => {
-        const liveProduct = products.find(p => p.id === item.id);
-        if (!liveProduct) return item;
-        const line = liveCartLine(item, liveProduct);
-        const liveVariant = line.liveVariant;
-
-        return {
-          ...line,
-          liveStock: liveVariant ? (Number(liveVariant.stock) || 0) : (Number(liveProduct.stock) || 0),
-          // show the variant's current name (it may have been renamed)
-          selectedColor: liveVariant?.color || item.selectedColor,
-          selectedSize: liveVariant?.size || item.selectedSize
-        };
-      });
-  }, [cartItems, products]);
-
-  // Lines whose product was hidden or removed after being added: shown with
-  // a remove button; checkout stays blocked until they are gone (the server
-  // refuses them anyway).
-  const unavailableItems = useMemo(() => getUnavailableCartItems(cartItems, products), [cartItems, products]);
-
   // Every amount comes from the server (POST /api/cart/quote, read-only),
   // priced by the same rules as order creation. Goods only: account 'guest'
   // (no bonus, no delivery), so the answer does not depend on the session.
@@ -76,8 +49,48 @@ const CartPage = ({ onNavigate }) => {
     if (quote?.lines) cartItems.forEach((item, i) => { if (quote.lines[i]) map.set(item.cartItemId, quote.lines[i]); });
     return map;
   }, [quote, cartItems]);
+
+  // Is a line on sale? The SERVER decides once it has answered: its status is
+  // kept per cart line (also while the next request is pending, so a line
+  // does not jump between lists on every +/-). Before the first answer — or
+  // for a line the server has not seen yet — the browser catalog is the guess
+  // (it may be stale: a product shown again, or hidden meanwhile).
+  const [serverStatus, setServerStatus] = useState(() => new Map());
+  useEffect(() => {
+    if (!quote?.lines) return;
+    setServerStatus(new Map(cartItems.map((item, i) => [item.cartItemId, quote.lines[i]?.status])));
+  }, [quote]); // eslint-disable-line react-hooks/exhaustive-deps -- cartItems of this answer
+  const catalogUnavailable = useMemo(
+    () => new Set(getUnavailableCartItems(cartItems, products).map(i => i.cartItemId)),
+    [cartItems, products]
+  );
+  const isUnavailable = (item) => {
+    const status = serverLines.get(item.cartItemId)?.status ?? serverStatus.get(item.cartItemId);
+    return status !== undefined ? status === 'unavailable' : catalogUnavailable.has(item.cartItemId);
+  };
+
+  // Lines on sale, with picture, current variant name and stock limit from
+  // the live catalog when it has the product (amounts come from the server).
+  const visibleCartItems = cartItems.filter(item => !isUnavailable(item)).map(item => {
+    const liveProduct = products.find(p => p.id === item.id);
+    if (!liveProduct) return item;
+    const line = liveCartLine(item, liveProduct);
+    const liveVariant = line.liveVariant;
+    return {
+      ...line,
+      liveStock: liveVariant ? (Number(liveVariant.stock) || 0) : (Number(liveProduct.stock) || 0),
+      // show the variant's current name (it may have been renamed)
+      selectedColor: liveVariant?.color || item.selectedColor,
+      selectedSize: liveVariant?.size || item.selectedSize
+    };
+  });
+
+  // Lines whose product was hidden or removed after being added: shown with
+  // a remove button; checkout stays blocked until they are gone.
+  const unavailableItems = cartItems.filter(isUnavailable);
   const lineProblems = quote?.lines ? quote.lines.filter(lineBlocks) : [];
-  const canCheckout = unavailableItems.length === 0 && !pending && !quoteError && Boolean(quote) && lineProblems.length === 0;
+  // checkout follows the server answer to the latest request only
+  const canCheckout = !pending && !quoteError && Boolean(quote) && lineProblems.length === 0;
   const amount = (value) => (pending ? CALCULATING_LABEL : (quote && Number.isFinite(value)) ? formatPrice(value) : '—');
   const unavailableBlock = unavailableItems.length > 0 && (
     <div role="alert" className="bg-red-50 border border-red-200 text-red-700 rounded-xl p-4 text-sm">

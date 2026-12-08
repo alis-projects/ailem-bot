@@ -29,7 +29,7 @@ All UI strings in Uzbek (Cyrillic).
 ### CartPage
 - **Amounts (PR C):** unit price, bulk-tier price, saving, line total and subtotal come from `POST /api/cart/quote` via `useCartQuote` (`account: 'guest'`, goods only: no bonus, no delivery, no session needed). The request carries only ids, variant, colour/size and quantities; server line i = cart line i. First request at once, a burst of +/- waits for 400 ms of quiet, only the answer to the latest request counts. While recalculating: «Hisoblanmoqda…» in the amounts and on the checkout buttons, which are disabled. A quote error is shown with «Qayta urinish»; checkout stays disabled.
 - Server line problems (`out_of_stock` with `available`, `variant_unavailable`, …) are shown on the line and block checkout.
-- Lines whose product is missing from the customer catalog (hidden / deleted) are still listed in «Sotuvda yo'q mahsulotlar» with «Olib tashlash»; checkout blocked.
+- Whether a line is on sale is decided by the server once it has answered: status `unavailable` → listed in «Sotuvda yo'q mahsulotlar» with «Olib tashlash», checkout blocked; `ok` → shown and priced even if the browser catalog is stale and still hides the product. The last server status per cart line is kept while the next request is pending; before the first answer the browser catalog is the guess. Checkout follows only the answer to the latest request.
 - From the browser catalog only: the picture, the current variant name, the + button stock limit and the «Yana N dona qo'shing» bulk hint (no amounts).
 
 ### FavoritesPage
