@@ -248,7 +248,7 @@ function OrderPaymentStatus({ orderId, paymentMethod, statusToken = null, ownPen
             </h2>
           </div>
           <p className="text-gray-700 mb-4 text-center">
-            To‘lovni tasdiqlash odatdagidan ko‘proq vaqt olyapti.
+            {"To'lovni tasdiqlash odatdagidan ko'proq vaqt olyapti."}
           </p>
           <div className="bg-blue-50 border border-blue-200 rounded-lg p-4 mb-4">
             <p className="text-sm text-gray-700 mb-2">
