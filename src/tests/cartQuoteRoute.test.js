@@ -4,25 +4,42 @@
 // write and RPC is recorded.
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 
-const m = vi.hoisted(() => ({ db: {}, calls: [] }));
+const m = vi.hoisted(() => {
+  const m = { db: {}, calls: [], hooks: {} };
+  const stale = (o) => o.bonus_reservation === 'held' && o.status === 'pending' && !o.fulfilled_at
+    && Date.parse(o.created_at) < Date.now() - 24 * 3600 * 1000 && (o.payme_state || 0) !== 1 && o.click_trans_id == null;
+  // stand-in for expire_unpaid_orders() (add-order-bonus-reservation.sql): reject + release
+  m.expire = () => {
+    for (const o of m.db.orders) {
+      if (!stale(o)) continue;
+      o.status = 'rejected';
+      o.bonus_reservation = 'released';
+      const u = m.db.users.find(x => x.id === o.user_id);
+      if (u) u.bonus_points += o.bonus_reserved;
+    }
+  };
+  // stand-in for cart_bonus_balance() (add-cart-bonus-balance.sql): one statement, one snapshot
+  m.cartBonusBalance = (userId) => {
+    const u = m.db.users.find(x => x.id === userId);
+    if (!u) return null;
+    return Math.max(0, u.bonus_points || 0) + m.db.orders.filter(o => o.user_id === userId && stale(o)).reduce((t, o) => t + Math.max(0, o.bonus_reserved || 0), 0);
+  };
+  return m;
+});
 
 vi.mock('../lib/supabase-server', () => ({
   createServerSupabaseClient: () => ({
-    rpc(name) {
+    rpc(name, args) {
       m.calls.push(`rpc:${name}`);
       if (name === 'expire_unpaid_orders') {
-        // stand-in for add-order-bonus-reservation.sql: reject + release
-        const cutoff = Date.now() - 24 * 3600 * 1000;
-        for (const o of m.db.orders) {
-          if (o.bonus_reservation === 'held' && o.status === 'pending' && !o.fulfilled_at && Date.parse(o.created_at) < cutoff
-            && (o.payme_state || 0) !== 1 && o.click_trans_id == null) {
-            o.status = 'rejected';
-            o.bonus_reservation = 'released';
-            const u = m.db.users.find(x => x.id === o.user_id);
-            if (u) u.bonus_points += o.bonus_reserved;
-          }
-        }
+        m.expire();
         return Promise.resolve({ data: 0, error: null });
+      }
+      if (name === 'cart_bonus_balance') {
+        m.hooks.beforeBalance?.();
+        const data = m.cartBonusBalance(args.p_user_id);
+        m.hooks.afterBalance?.();
+        return Promise.resolve({ data, error: null });
       }
       if (name === 'create_customer_order') return Promise.resolve({ data: { result: 'created' }, error: null });
       return Promise.resolve({ data: null, error: { message: `unexpected rpc ${name}` } });
@@ -36,7 +53,11 @@ vi.mock('../lib/supabase-server', () => ({
         eq(k, v) { filters.push(r => r[k] === v); return chain; },
         in(k, vs) { filters.push(r => vs.includes(r[k])); return chain; },
         lt(k, v) { filters.push(r => r[k] < v); return chain; },
-        maybeSingle() { const r = rows(); return Promise.resolve({ data: structuredClone(r[0] || null), error: null }); },
+        maybeSingle() {
+          const data = structuredClone(rows()[0] || null);
+          if (table === 'users') m.hooks.afterUserRead?.();
+          return Promise.resolve({ data, error: null });
+        },
         insert: write('insert'), update: write('update'), upsert: write('upsert'), delete: write('delete'),
         then(resolve, reject) { return Promise.resolve({ data: structuredClone(rows()), error: null }).then(resolve, reject); }
       };
@@ -75,6 +96,7 @@ const hoursAgo = (h) => new Date(Date.now() - h * 3600 * 1000).toISOString();
 
 beforeEach(() => {
   m.calls = [];
+  m.hooks = {};
   m.db = {
     products: [
       { id: P1, name: 'Choyshab', price: 100000, visible: true, variants: [], volume_pricing: null, weight: 1.2, image: 'p1.jpg', stock: 50 },
@@ -93,16 +115,17 @@ beforeEach(() => {
   };
 });
 
-const noWrites = () => expect(m.calls.filter(c => !c.startsWith('rpc:expire'))).toEqual([]);
+// the only call the cart quote makes besides SELECTs is the read-only cart_bonus_balance
+const noWrites = () => expect(m.calls.filter(c => c !== 'rpc:cart_bonus_balance')).toEqual([]);
 
 describe('POST /api/cart/quote', () => {
-  test('is read-only: no RPC, no insert/update/upsert/delete', async () => {
+  test('is read-only: only the read-only balance function, no insert/update/upsert/delete', async () => {
     m.db.orders.push({ id: 'o1', user_id: USER, status: 'pending', bonus_reservation: 'held', bonus_reserved: 500, created_at: hoursAgo(30) });
     const before = structuredClone(m.db);
     for (const body of [cart(), cart({ useBonusPoints: true }), cart({ items: [{ productId: P2, variantId: 'v1', quantity: 9 }] }), cart({ delivery: { courier: 'UzPost', pickupPointId: 7 } })]) {
       expect((await call(cartQuote, '/api/cart/quote', body)).status).toBe(200);
     }
-    expect(m.calls).toEqual([]);
+    noWrites();
     expect(m.db).toEqual(before);
   });
 
@@ -160,6 +183,31 @@ describe('POST /api/cart/quote', () => {
       // 100000 goods: at most 20000 UZS of bonus
       expect(o.json.quote.bonusDiscount).toBe(Math.min(50, Math.floor(20000 / pointValue)) * pointValue);
     });
+  }
+
+  // Regression: the balance and the held reservations were read by two
+  // requests; a reservation released between them showed 20 instead of 50.
+  for (const pointValue of [1, 500]) {
+    for (const when of ['afterUserRead', 'beforeBalance', 'afterBalance']) {
+      test(`bonus rate ${pointValue}: a reservation released ${when} is counted once`, async () => {
+        m.db.app_settings[0].bonus_config = { purchaseBonus: 1, pointValue };
+        m.db.users[0].bonus_points = 20;
+        m.db.orders.push({ id: 'stale', user_id: USER, status: 'pending', bonus_reservation: 'held', bonus_reserved: 30, created_at: hoursAgo(30) });
+        let released = false;
+        // a concurrent /api/orders runs expire_unpaid_orders() at this moment
+        m.hooks[when] = () => { if (!released) { released = true; m.expire(); } };
+        const body = cart({ items: [{ productId: P1, quantity: 1 }], useBonusPoints: true });
+        const c = await call(cartQuote, '/api/cart/quote', body);
+        expect(released).toBe(true);
+        expect(c.json.quote.bonus).toMatchObject({ balance: 50, pointValue });
+        noWrites();
+        m.hooks = {};
+        const o = await call(orders, '/api/orders', { ...body, mode: 'quote' });
+        expect(c.json.quote.total).toBe(o.json.quote.total);
+        expect(c.json.quote.bonus.discount).toBe(o.json.quote.bonusDiscount);
+        expect(c.json.quote.bonus.used).toBe(o.json.quote.bonusPointsUsed);
+      });
+    }
   }
 
   test('problems are shown per line; the amount to pay only for a valid order', async () => {

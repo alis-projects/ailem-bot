@@ -7,8 +7,6 @@ import { PricingError, SELF_PICKUP_COURIER, MAX_LINES } from './orderPricing';
 export const SELF_PICKUP_ADDRESS = 'Yunusobod-19, 44 dom, Toshkent';
 export const TASHKENT_DISTRICTS = ['Bektemir', 'Chilonzor', 'Mirobod', "Mirzo Ulug'bek", 'Sergeli', 'Shayxontohur', 'Uchtepa', 'Yashnobod', 'Yakkasaroy', 'Yunusobod', 'Olmazor'];
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-// Same age as expire_unpaid_orders() (add-order-bonus-reservation.sql)
-const UNPAID_ORDER_AGE_MS = 24 * 60 * 60 * 1000;
 
 export const str = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 
@@ -91,21 +89,14 @@ export async function loadPricingData(supabase, lines, courier) {
 // The balance /api/orders would price with, WITHOUT changing anything:
 // /api/orders first runs expire_unpaid_orders(), which rejects this user's
 // unpaid orders older than 24 h and returns their held points to the
-// balance. Here those points are only added up.
-export async function readBonusBalance(supabase, user, now = Date.now()) {
-  if (!user) return 0;
-  const balance = Math.max(0, Math.floor(Number(user.bonus_points) || 0));
-  const cutoff = new Date(now - UNPAID_ORDER_AGE_MS).toISOString();
-  const { data, error } = await supabase
-    .from('orders')
-    .select('bonus_reserved, payme_state, click_trans_id, fulfilled_at')
-    .eq('user_id', user.id)
-    .eq('bonus_reservation', 'held')
-    .eq('status', 'pending')
-    .lt('created_at', cutoff);
+// balance. Here those points are only added up, by the read-only SQL
+// function cart_bonus_balance (supabase-migrations/add-cart-bonus-balance.sql).
+// The balance and the held reservations are read in ONE statement, so one
+// snapshot: a reservation released by a concurrent expire_unpaid_orders()
+// is counted exactly once (never 20 on the account + 30 returned shown as 20).
+export async function readBonusBalance(supabase, user) {
+  if (!user?.id) return 0;
+  const { data, error } = await supabase.rpc('cart_bonus_balance', { p_user_id: user.id });
   if (error) throw error;
-  const expiring = (data || [])
-    .filter(o => !o.fulfilled_at && Number(o.payme_state || 0) !== 1 && (o.click_trans_id === null || o.click_trans_id === undefined))
-    .reduce((s, o) => s + Math.max(0, Math.floor(Number(o.bonus_reserved) || 0)), 0);
-  return balance + expiring;
+  return Math.max(0, Math.floor(Number(data) || 0));
 }

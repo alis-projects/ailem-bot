@@ -4,7 +4,9 @@
 // data as POST /api/orders (src/lib/orderPricing.js + src/lib/orderRequest.js)
 // and changes nothing in the database. Unlike /api/orders it does not run
 // expire_unpaid_orders(); the bonus balance includes, by calculation only,
-// the points that function would return (readBonusBalance).
+// the points that function would return (readBonusBalance -> read-only SQL
+// function cart_bonus_balance, one snapshot; migration add-cart-bonus-balance.sql
+// must be applied before this route is deployed).
 //
 //   POST { account?, items, delivery?, useBonusPoints? }
 //     -> 200 { quote: { account, lines, subtotal, delivery, bonus, problems, valid, total } }
@@ -23,10 +25,10 @@
 //             expectedTotal.
 //   valid     means PRICEABLE: name, phone, Yandex district and BTS address are
 //             checked only by POST /api/orders create (400 BAD_DELIVERY)
-//   bonus     used/discount are final only when valid. The stale-order
-//             cutoff uses this server's clock, expire_unpaid_orders() the
-//             database's: at the 24 h boundary the two may differ for
-//             seconds; create re-prices, so expectedTotal catches it.
+//   bonus     used/discount are final only when valid. The balance and the
+//             held reservations come from one database snapshot and the 24 h
+//             cutoff uses the database clock, like expire_unpaid_orders();
+//             create re-prices anyway, so expectedTotal catches any change.
 import { NextResponse } from 'next/server';
 import { createServerSupabaseClient } from '../../../../src/lib/supabase-server';
 import { rateLimit } from '../../../../src/lib/rate-limit';
