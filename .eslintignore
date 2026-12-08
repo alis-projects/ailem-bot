@@ -1,0 +1,5 @@
+.next/
+coverage/
+audit-reports/
+local-staging/
+scripts/archive/
