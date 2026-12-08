@@ -2,6 +2,7 @@ import crypto from 'crypto';
 import { NextResponse } from 'next/server';
 import { createServerSupabaseClient } from '../../../../src/lib/supabase-server';
 import { rateLimit } from '../../../../src/lib/rate-limit';
+import { timingSafeEqualText } from '../../../../src/lib/timingSafeEqualText';
 import { SESSION_COOKIE, getSessionSecret, sessionCookieOptions, signSession } from '../../../../src/lib/customerSession';
 
 function generateReferralCode(name) {
@@ -48,7 +49,7 @@ export async function POST(request) {
 
     const hmac = crypto.createHmac('sha256', secretKey).update(checkData).digest('hex');
 
-    if (hmac !== hash) {
+    if (!timingSafeEqualText(hmac, hash)) {
       return NextResponse.json({ error: 'Invalid hash' }, { status: 401 });
     }
 

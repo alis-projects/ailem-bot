@@ -6,6 +6,8 @@ import { createServerSupabaseClient } from '../../../src/lib/supabase-server';
 import { canonicalClickTransId } from '../../../src/lib/paymentIds';
 import crypto from 'crypto';
 import { rateLimit } from '../../../src/lib/rate-limit';
+import { timingSafeEqualText } from '../../../src/lib/timingSafeEqualText';
+import { escapeTelegramHtml } from '../../../src/lib/telegramNotify';
 
 // Server-only service-role client: this trusted webhook updates orders,
 // stock and bonuses, which API roles may not write once RLS is enforced
@@ -52,7 +54,7 @@ function verifyClickSignature(params) {
   }
 
   const expectedSign = crypto.createHash('md5').update(expectedString).digest('hex');
-  return expectedSign === sign_string;
+  return timingSafeEqualText(expectedSign, sign_string);
 }
 
 async function sendTelegramNotification(chatId, message) {
@@ -106,8 +108,8 @@ async function sendLowStockAlert(product, stock, isOutOfStock) {
   const { adminChatId } = getTelegramConfig();
   if (!adminChatId) return;
   const message = isOutOfStock
-    ? `🚨 <b>OUT OF STOCK ALERT</b>\n\nProduct: <b>${product.name}</b>\nCurrent Stock: <b>${stock} units</b>\n\n❌ This product is now unavailable to customers!`
-    : `⚠️ <b>Low Stock Alert</b>\n\nProduct: <b>${product.name}</b>\nCurrent Stock: <b>${stock} units</b>\nStatus: Running low`;
+    ? `🚨 <b>OUT OF STOCK ALERT</b>\n\nProduct: <b>${escapeTelegramHtml(product.name)}</b>\nCurrent Stock: <b>${stock} units</b>\n\n❌ This product is now unavailable to customers!`
+    : `⚠️ <b>Low Stock Alert</b>\n\nProduct: <b>${escapeTelegramHtml(product.name)}</b>\nCurrent Stock: <b>${stock} units</b>\nStatus: Running low`;
   await sendTelegramNotification(adminChatId, message);
 }
 
@@ -130,6 +132,10 @@ export async function POST(request) {
   try {
     body = await request.json();
   } catch {
+    return NextResponse.json({ error: -8, error_note: 'Invalid JSON body' });
+  }
+
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
     return NextResponse.json({ error: -8, error_note: 'Invalid JSON body' });
   }
 
@@ -301,16 +307,16 @@ async function handleComplete(params) {
       (async () => {
         const userChatId = order.user_telegram_id;
         if (userChatId && !String(userChatId).startsWith('demo-')) {
-          const msg = `🎉 <b>To'lov muvaffaqiyatli!</b>\n\nSizning buyurtmangiz <b>#${order.order_number || order.id}</b> tasdiqlandi!\n\n📦 Mahsulotlar: ${order.items?.length || 0} ta\n💰 Jami: ${order.total.toLocaleString()} UZS\n🚚 Yetkazib berish: ${courierName}\n\nBuyurtmangiz tez orada yetkazib beriladi. Xarid uchun rahmat! 🛍️`;
+          const msg = `🎉 <b>To'lov muvaffaqiyatli!</b>\n\nSizning buyurtmangiz <b>#${escapeTelegramHtml(order.order_number || order.id)}</b> tasdiqlandi!\n\n📦 Mahsulotlar: ${order.items?.length || 0} ta\n💰 Jami: ${order.total.toLocaleString()} UZS\n🚚 Yetkazib berish: ${escapeTelegramHtml(courierName)}\n\nBuyurtmangiz tez orada yetkazib beriladi. Xarid uchun rahmat! 🛍️`;
           await sendTelegramNotification(userChatId, msg);
         }
       })().catch((e) => console.error('Customer notification failed:', e)),
       (async () => {
         if (adminChatId) {
           const itemsList = order.items && order.items.length > 0
-            ? order.items.map((item) => `  • ${item.productName || item.name || 'Mahsulot'} (x${item.quantity}) - ${(item.price || 0).toLocaleString()} UZS`).join('\n')
+            ? order.items.map((item) => `  • ${escapeTelegramHtml(item.productName || item.name || 'Mahsulot')} (x${item.quantity}) - ${(item.price || 0).toLocaleString()} UZS`).join('\n')
             : '  • Mahsulotlar mavjud emas';
-          const adminMessage = `🔔 <b>Yangi buyurtma to'lovi!</b>\n\nBuyurtma: <b>#${order.order_number || order.id}</b>\nMijoz: ${order.user_name || "Noma'lum"}\nTelefon: ${order.user_phone || "Noma'lum"}\n\n📦 <b>Mahsulotlar:</b>\n${itemsList}\n\n💰 <b>Jami:</b> ${order.total.toLocaleString()} UZS\n🚚 <b>Yetkazib berish:</b> ${courierName}\n📍 <b>Manzil:</b> ${order.delivery_info?.city || order.delivery_info?.address || "Noma'lum"}\n\n✅ To'lov tasdiqlandi. Buyurtmani yetkazib bering.`;
+          const adminMessage = `🔔 <b>Yangi buyurtma to'lovi!</b>\n\nBuyurtma: <b>#${escapeTelegramHtml(order.order_number || order.id)}</b>\nMijoz: ${escapeTelegramHtml(order.user_name || "Noma'lum")}\nTelefon: ${escapeTelegramHtml(order.user_phone || "Noma'lum")}\n\n📦 <b>Mahsulotlar:</b>\n${itemsList}\n\n💰 <b>Jami:</b> ${order.total.toLocaleString()} UZS\n🚚 <b>Yetkazib berish:</b> ${escapeTelegramHtml(courierName)}\n📍 <b>Manzil:</b> ${escapeTelegramHtml(order.delivery_info?.city || order.delivery_info?.address || "Noma'lum")}\n\n✅ To'lov tasdiqlandi. Buyurtmani yetkazib bering.`;
           await sendTelegramNotification(adminChatId, adminMessage);
         }
       })().catch((e) => console.error('Admin notification failed:', e)),
