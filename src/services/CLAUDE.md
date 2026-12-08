@@ -3,7 +3,22 @@
 ## api.js — Main API Module
 
 All API modules auto-transform DB snake_case ↔ app camelCase.
-10-second timeout on all calls. Located in `src/services/api.js`.
+10-second timeout on all calls. `src/services/api.js` is the entry point for every caller; parts of it live in `src/services/api/` and are re-exported from `api.js` (import from `api.js`, not from the folder):
+
+| File | Contains |
+|------|----------|
+| `api/catalog.js` | `essentialDataAPI`, `categoriesAPI`, `productsAPI`, `isDefinitiveError`, `productSaveError` |
+| `api/delivery.js` | `pickupPointsAPI`, `shippingRatesAPI`, `DeliveryWriteError` |
+| `api/shared.js` | `fetchAllRows` (paged reads), `PUBLIC_REVIEW_COLUMNS` |
+| `api.js` | everything else (orders, reviews, users, settings, storage, …) |
+
+## Order and cart amounts (server)
+
+The browser never decides an amount that is charged. Both routes below price a cart with `src/lib/orderPricing.js` from live data loaded by `src/lib/orderRequest.js` (`parseLines`, `resolveDelivery`, `loadPricingData`, `readBonusBalance`):
+
+- `POST /api/cart/quote` — **read-only**. `quoteCart()` reports every problem per line (`ok` / `out_of_stock` with summed `requested` + `available` / `bad_quantity` / `unavailable` / `variant_unavailable`), `subtotal` = goods, `delivery` = `null` until a courier is chosen, `total` only when the order is valid (`valid` = priceable; contact/address are checked only at create; bonus figures are final only when valid). It does not call `expire_unpaid_orders()`; `readBonusBalance` calls the read-only SQL function `cart_bonus_balance` (`supabase-migrations/add-cart-bonus-balance.sql`, service_role only): balance + the points that function would release (unpaid > 24 h, same WHERE), in ONE statement = one snapshot, so a reservation released at the same moment is counted exactly once. Run that migration before deploying the route. Never split it back into two reads (a release in between showed 20 instead of 50).
+- `POST /api/orders` — `priceOrder()` (strict: throws the first problem, same codes/messages) for `quote` and `create`; `create` re-prices and requires `expectedTotal` to equal the server total (409 `TOTAL_MISMATCH`).
+- For a valid cart both give the same total (tests: `cartQuote.test.js`, `cartQuoteRoute.test.js`). Change pricing rules only in `orderPricing.js`, never in one route.
 
 ### categoriesAPI
 - `getAll()`, `create(data)`, `update(id, updates)`, `delete(id)`, `toggleVisibility(id, visible)`
@@ -53,8 +68,8 @@ All API modules auto-transform DB snake_case ↔ app camelCase.
 
 ### Other APIs
 - `walkInCustomersAPI` — POS customer records
-- `pickupPointsAPI` — delivery pickup locations
-- `shippingRatesAPI` — courier pricing by region/weight
+- `pickupPointsAPI` — delivery pickup locations (`api/delivery.js`; admin writes via RPCs `admin_save_pickup_point` / `admin_delete_pickup_point`)
+- `shippingRatesAPI` — courier pricing by region/weight (`api/delivery.js`; admin writes via `admin_save_shipping_rate` / `admin_delete_shipping_rate`)
 - `auditLogsAPI` — audit trail read
 - `stockNotificationsAPI` — back-in-stock request management
 

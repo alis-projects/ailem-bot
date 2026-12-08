@@ -26,74 +26,15 @@ import { randomInt, randomUUID } from 'crypto';
 import { newStatusToken } from '../../../src/lib/orderStatusToken';
 import { createServerSupabaseClient } from '../../../src/lib/supabase-server';
 import { rateLimit } from '../../../src/lib/rate-limit';
-import { priceOrder, PricingError, SELF_PICKUP_COURIER, MAX_LINES } from '../../../src/lib/orderPricing';
+import { priceOrder, PricingError } from '../../../src/lib/orderPricing';
+import { loadPricingData, parseLines, resolveDelivery } from '../../../src/lib/orderRequest';
 import { getSessionSecret, getSessionUser } from '../../../src/lib/customerSession';
 
 export const dynamic = 'force-dynamic';
 
-const SELF_PICKUP_ADDRESS = 'Yunusobod-19, 44 dom, Toshkent';
-const TASHKENT_DISTRICTS = ['Bektemir', 'Chilonzor', 'Mirobod', "Mirzo Ulug'bek", 'Sergeli', 'Shayxontohur', 'Uchtepa', 'Yashnobod', 'Yakkasaroy', 'Yunusobod', 'Olmazor'];
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const STATUS_BY_CODE = { SESSION_REQUIRED: 401, OUT_OF_STOCK: 409, DELIVERY_RATE_UNAVAILABLE: 409 };
 
 const bad = (code, message, status = 400, extra = {}) => NextResponse.json({ error: code, message, ...extra }, { status });
-const str = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
-
-// Normalise the delivery choice. Address details are the buyer's; anything
-// that affects the price (courier, pickup point/state) is checked here.
-async function resolveDelivery(supabase, d) {
-  const courier = str(d?.courier, 100);
-  const fullName = str(d?.fullName, 200);
-  const phone = str(d?.phone, 40);
-  if (!courier) throw new PricingError('BAD_DELIVERY', 'Yetkazib berish turi tanlanmagan');
-  if (!fullName || !phone) throw new PricingError('BAD_DELIVERY', 'Ism va telefon kiritilishi shart');
-
-  if (courier === SELF_PICKUP_COURIER) {
-    return { pricing: { courier }, info: { courier, address: SELF_PICKUP_ADDRESS, city: 'Toshkent', state: 'Toshkent', type: 'self_pickup', fullName, phone } };
-  }
-  if (courier === 'Yandex') {
-    const district = str(d?.district, 100);
-    const address = str(d?.address, 500);
-    if (!TASHKENT_DISTRICTS.includes(district) || !address) throw new PricingError('BAD_DELIVERY', 'Tuman va manzil kiritilishi shart');
-    return { pricing: { courier }, info: { courier, district, address, city: 'Tashkent', state: 'Tashkent Region', type: 'home_delivery', fullName, phone } };
-  }
-  if (courier === 'BTS') {
-    const address = str(d?.address, 500);
-    if (!address) throw new PricingError('BAD_DELIVERY', 'Manzilni kiriting');
-    return { pricing: { courier }, info: { courier, address, type: 'bts_delivery', fullName, phone } };
-  }
-  // Other couriers: the pickup point (and so the state that sets the fee)
-  // comes from the database, not from the request.
-  const pointId = d?.pickupPointId;
-  if (pointId === undefined || pointId === null || pointId === '') throw new PricingError('BAD_DELIVERY', 'Olib ketish punktini tanlang');
-  const { data: point, error } = await supabase.from('pickup_points').select('*').eq('id', pointId).maybeSingle();
-  if (error) throw error;
-  if (!point || point.courier_service !== courier || point.active === false || point.is_active === false) {
-    throw new PricingError('BAD_DELIVERY', 'Olib ketish punkti mavjud emas');
-  }
-  const pickupPoint = {
-    id: point.id, name: point.name, address: point.address, phone: point.phone,
-    workingHours: point.working_hours, courierService: point.courier_service, state: point.state, city: point.city
-  };
-  return {
-    pricing: { courier, state: point.state },
-    info: { courier, pickupPoint, address: point.address || '', city: point.city || '', state: point.state || 'N/A', type: 'pickup', fullName, phone }
-  };
-}
-
-function parseLines(items) {
-  if (!Array.isArray(items) || items.length === 0) throw new PricingError('EMPTY_CART', "Savat bo'sh");
-  if (items.length > MAX_LINES) throw new PricingError('TOO_MANY_LINES', "Juda ko'p mahsulot");
-  return items.map(i => ({
-    productId: typeof i?.productId === 'string' && UUID_RE.test(i.productId) ? i.productId : null,
-    // A permanent variant id from the cart (validated against the product in
-    // priceOrder; anything that is not an id of THIS product is refused)
-    variantId: str(i?.variantId, 100) || null,
-    color: str(i?.color, 100) || null,
-    size: str(i?.size, 100) || null,
-    quantity: i?.quantity
-  }));
-}
 
 async function loadAndPrice(request, supabase, body) {
   const account = body?.account;
@@ -106,24 +47,13 @@ async function loadAndPrice(request, supabase, body) {
 
   const lines = parseLines(body?.items);
   const delivery = await resolveDelivery(supabase, body?.delivery);
-  const ids = [...new Set(lines.map(l => l.productId).filter(Boolean))];
-
-  const [productsRes, ratesRes, settingsRes] = await Promise.all([
-    ids.length
-      ? supabase.from('products').select('id, name, price, visible, variants, volume_pricing, weight, image, stock').in('id', ids)
-      : Promise.resolve({ data: [], error: null }),
-    delivery.info.type === 'pickup'
-      ? supabase.from('shipping_rates').select('courier, state, first_kg, additional_kg, payment_type').eq('courier', delivery.pricing.courier)
-      : Promise.resolve({ data: [], error: null }),
-    supabase.from('app_settings').select('bonus_config').eq('id', 1).maybeSingle()
-  ]);
-  for (const r of [productsRes, ratesRes, settingsRes]) if (r.error) throw r.error;
+  const data = await loadPricingData(supabase, lines, delivery.info.type === 'pickup' ? delivery.pricing.courier : null);
 
   const quote = priceOrder({
     lines,
-    products: productsRes.data,
-    shippingRates: ratesRes.data,
-    bonusConfig: settingsRes.data?.bonus_config || null,
+    products: data.products,
+    shippingRates: data.shippingRates,
+    bonusConfig: data.bonusConfig,
     // Guests never get a bonus discount; a user only spends their own balance
     bonusBalance: user ? user.bonus_points || 0 : 0,
     useBonusPoints: user ? body?.useBonusPoints === true : false,
