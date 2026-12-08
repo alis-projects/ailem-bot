@@ -2,7 +2,19 @@ import { createContext, useState, useEffect, useContext, useRef } from 'react';
 import { saveToLocalStorage, loadFromLocalStorage } from '../utils/helpers';
 import { usersAPI } from '../services/api';
 import { UserContext } from './UserContext';
-import { calculateItemTotalWithTierGrouping } from '../utils/volumePricing';
+
+const withoutBulkPricing = ({ volume_pricing, variants, ...item }) => ({
+  ...item,
+  ...(variants !== undefined && {
+    variants: Array.isArray(variants)
+      ? variants.map(variant => {
+        if (!variant) return variant;
+        const { volume_pricing, ...data } = variant;
+        return data;
+      })
+      : variants
+  })
+});
 
 export const CartContext = createContext();
 
@@ -24,8 +36,8 @@ export const CartProvider = ({ children }) => {
         // key, for which blanket SELECT on `users` is blocked by RLS.
         if (!user?.isGuest) {
           const userData = await usersAPI.getSelf();
-          const dbCart = userData?.cart || [];
-          const localCart = loadFromLocalStorage('cart', []);
+          const dbCart = (userData?.cart || []).map(withoutBulkPricing);
+          const localCart = loadFromLocalStorage('cart', []).map(withoutBulkPricing);
 
           // Use localStorage if it has data, otherwise use database
           const userCart = localCart.length > 0 ? localCart : dbCart;
@@ -44,13 +56,13 @@ export const CartProvider = ({ children }) => {
           }
         } else {
           // Guest user - load from localStorage only
-          const guestCart = loadFromLocalStorage('cart', []);
+          const guestCart = loadFromLocalStorage('cart', []).map(withoutBulkPricing);
           setCartItems(guestCart);
         }
       } catch (err) {
         console.error('❌ Failed to load cart:', err);
         // Fallback to localStorage
-        const savedCart = loadFromLocalStorage('cart', []);
+        const savedCart = loadFromLocalStorage('cart', []).map(withoutBulkPricing);
         setCartItems(savedCart);
       } finally {
         setCartLoaded(true);
@@ -110,7 +122,7 @@ export const CartProvider = ({ children }) => {
         const effectivePrice = variantPrice !== null ? variantPrice : product.price;
 
         return [...prev, {
-          ...product,
+          ...withoutBulkPricing(product),
           price: effectivePrice, // Override price with variant price
           variantPrice: variantPrice, // Store original variant price for reference
           basePrice: product.price, // Store base product price
@@ -147,15 +159,6 @@ export const CartProvider = ({ children }) => {
     setCartItems([]);
   };
 
-  const getCartTotal = () => {
-    return cartItems.reduce((total, item) => {
-      // Calculate price considering tier-based volume discounts
-      // Items with same tier threshold combine their quantities
-      const itemTotal = calculateItemTotalWithTierGrouping(item, cartItems);
-      return total + itemTotal;
-    }, 0);
-  };
-
   const getCartItemsCount = () => {
     return cartItems.reduce((count, item) => count + item.quantity, 0);
   };
@@ -167,7 +170,6 @@ export const CartProvider = ({ children }) => {
       removeFromCart,
       updateQuantity,
       clearCart,
-      getCartTotal,
       getCartItemsCount
     }}>
       {children}

@@ -42,7 +42,7 @@ All customer-facing UI must use Uzbek strings. No English in displayed text.
 
 ## volumePricing.js
 
-Tier-based bulk discount system.
+Tier-based bulk discounts for the POS.
 
 ```javascript
 // Structure
@@ -62,7 +62,7 @@ Key functions:
 - `calculateItemTotalWithTierGrouping(item, allCartItems)` — final price with cross-product grouping
 - `getTierGroupInfo(item, allCartItems)` — UI data: progress bar, remaining to tier, savings
 
-**Critical**: Cart/checkout must resolve live `volume_pricing` from AdminContext products — never use stale cart snapshots.
+Storefront pricing uses regular unit prices from `src/lib/orderPricing.js`.
 
 ## variants.js
 

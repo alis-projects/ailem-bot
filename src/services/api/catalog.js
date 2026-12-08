@@ -389,7 +389,6 @@ export const productsAPI = {
       sizes: product.sizes || [],
       tags: product.tags || [],
       variants: product.variants || [],
-      volume_pricing: product.volume_pricing || null,
       barcode: product.barcode || null,
       uzum_url: product.uzumUrl || null,
       a_plus_content: product.aPlusContent || null,

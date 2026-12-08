@@ -115,16 +115,17 @@ describe('CartPage: server amounts', () => {
     for (const b of checkoutButtons()) expect(b).toBeEnabled();
   });
 
-  test('bulk tier from the server: unit price, saving and line total', async () => {
+  test('shows regular unit price and line total where a bulk tier used to apply', async () => {
     fetchMock.mockImplementation(async (url, init) => reply(answerFor(init)));
     m.cart = [line(5)];
     // server stock is 3; give it enough for this case
     SERVER_CATALOG[0].stock = 10;
     try {
       render(page());
-      await waitFor(() => expect(screen.getByTestId('line-total')).toHaveTextContent(formatPrice(450000)));
-      expect(screen.getByText('Tejadingiz:').nextSibling).toHaveTextContent(formatPrice(50000));
-      expect(subtotal()).toHaveTextContent(formatPrice(450000));
+      await waitFor(() => expect(screen.getByTestId('line-total')).toHaveTextContent(formatPrice(500000)));
+      expect(screen.getByTestId('line-unit-price')).toHaveTextContent(formatPrice(100000));
+      expect(screen.queryByText('Tejadingiz:')).toBeNull();
+      expect(subtotal()).toHaveTextContent(formatPrice(500000));
     } finally {
       SERVER_CATALOG[0].stock = 3;
     }

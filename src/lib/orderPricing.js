@@ -2,15 +2,11 @@
 //
 // Pure function: given the buyer's requested lines and LIVE catalog data read
 // on the server, compute every amount stored on the order. Nothing the
-// browser says about prices, fees or totals is used. The rules mirror what
-// checkout showed before (CheckoutPage / CartContext / volumePricing.js):
+// browser says about prices, fees or totals is used. Storefront rules:
 //
 //   variant      by product + variant_id when the line carries variantId (no
 //                name fallback); by colour + size for old lines without it
 //   unit price   variant.price when > 0, else product.price (the sale price)
-//   volume tiers variant.volume_pricing when non-empty, else product's; items
-//                whose first tier has the same min_qty share their combined
-//                quantity (calculateItemTotalWithTierGrouping)
 //   weight       variant.weight || product.weight || 0.5 kg per unit
 //   delivery     self-pickup: 0; BTS and Yandex: 0 and 'postpaid'; other
 //                couriers require a rate for the pickup point's state.
@@ -23,7 +19,6 @@
 //                product.stock) -> OUT_OF_STOCK. Advisory: Payme
 //                CreateTransaction reserves stock under row locks
 //                (supabase-migrations/add-stock-reservation.sql).
-import { calculateItemTotalWithTierGrouping, getEffectivePriceWithTierGrouping } from '../utils/volumePricing';
 import { findCartVariant, ownVariantPrice, variantNameKey } from '../utils/variants';
 import { calculatePickupPointFee, DELIVERY_RATE_UNAVAILABLE, findPickupPointRate, fixedDeliveryPaymentType } from '../utils/deliveryCharge';
 
@@ -77,7 +72,6 @@ function resolveLine(line, index, byId) {
   // Same rule as the product page (utils/variants.js): own price only when > 0
   const variantPrice = variant ? ownVariantPrice(variant) : null;
   const unitBase = variantPrice ?? productPrice;
-  const volumePricing = variant?.volume_pricing?.length > 0 ? variant.volume_pricing : (product.volume_pricing?.length > 0 ? product.volume_pricing : null);
   const weight = num(variant?.weight) > 0 ? num(variant.weight) : (num(product.weight) > 0 ? num(product.weight) : DEFAULT_WEIGHT_KG);
   const stockSource = variant ? variant.stock : product.stock;
   const available = Number.isFinite(num(stockSource)) ? Math.max(0, Math.floor(num(stockSource))) : 0;
@@ -86,9 +80,7 @@ function resolveLine(line, index, byId) {
       index, product, variant, quantity: qty, available,
       color: variant ? variant.color : null,
       size: variant ? variant.size : null,
-      // shape expected by the volumePricing helpers
-      priceItem: { price: unitBase, quantity: qty, volume_pricing: volumePricing },
-      basePrice: productPrice, variantPrice, weight
+      unitBase, basePrice: productPrice, variantPrice, weight
     }
   };
 }
@@ -124,14 +116,12 @@ function checkStock(resolved) {
   return { groups, error: new PricingError('OUT_OF_STOCK', message, { items: short }) };
 }
 
-// Unit prices with volume tiers grouped across every priced line
 function priceLines(resolved) {
-  const priceItems = resolved.map(r => r.priceItem);
   return resolved.map(r => ({
     index: r.index,
     productId: r.product.id,
     productName: r.product.name,
-    price: getEffectivePriceWithTierGrouping(r.priceItem, priceItems),
+    price: r.unitBase,
     basePrice: r.basePrice,
     variantPrice: r.variantPrice,
     quantity: r.quantity,
@@ -141,7 +131,7 @@ function priceLines(resolved) {
     color: r.color,
     size: r.size,
     image: r.variant?.image || r.product.image || null,
-    lineTotal: calculateItemTotalWithTierGrouping(r.priceItem, priceItems)
+    lineTotal: r.unitBase * r.quantity
   }));
 }
 

@@ -215,15 +215,9 @@ products  // no filter
 ```
 **Server side (authoritative, `supabase-migrations/restrict-hidden-products.sql`)**: RLS `products_select_visible_or_admin` and `get_essential_data()` return hidden products (`visible = false`) only to admins (`is_admin()`); `NULL` counts as visible. `/product/[id]` answers HTTP 404 for a missing or hidden product (checked in `middleware.js` with the anon key, because the shop layout streams inside `<Suspense>` and `notFound()` alone cannot set the status). `/api/orders` refuses hidden products (`PRODUCT_UNAVAILABLE`); the cart lists such lines as «Sotuvda yo'q» and blocks checkout. `AdminContext` reloads the catalog when an admin signs in/out, since the catalog depends on the session.
 
-### Volume Pricing (Tier-Based Bulk Discounts)
-```javascript
-// Product-level (no variants)
-product.volume_pricing = [{ min_qty: 1, max_qty: 9, price: 100000 }, { min_qty: 10, price: 90000 }]
+### Storefront Pricing
 
-// Variant-level (stored inside variants JSONB)
-variant.volume_pricing = [{ min_qty: 5, price: 50000 }]
-```
-**Cart and checkout amounts come from the server** (`POST /api/cart/quote`, same rules as `/api/orders`) — never from cart snapshots or browser-side pricing. `volumePricing.js` is still used by the server pricing and the product page.
+The storefront uses the regular unit price: a variant's own price when positive, otherwise the product price. The server supplies cart and checkout amounts via `POST /api/cart/quote` and applies the same rule when creating an order. Existing `volume_pricing` data stays in the database and `volumePricing.js` still powers POS discounts.
 
 ### Toast Notifications
 ```javascript

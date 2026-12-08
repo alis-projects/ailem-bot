@@ -1,3 +1,4 @@
+// Legacy bulk pricing for the POS. Storefront totals use server unit prices.
 /**
  * Get the tier threshold (min_qty of first tier) for a product's volume pricing
  * Used for grouping products by same tier threshold

@@ -34,13 +34,13 @@ describe('priceOrder', () => {
     expect(q.items).toEqual([{ productId: P1, productName: 'Choyshab', price: 100000, basePrice: 100000, variantPrice: null, quantity: 2, color: null, size: null, image: 'p1.jpg' }]);
   });
 
-  test('variant price overrides the sale price; variant volume tier applies', () => {
+  test('variant uses its own price at a quantity that matches a saved bulk tier', () => {
     const q = priceOrder(base({ lines: [{ productId: P2, color: 'oq', size: 'KATTA', quantity: 2 }] }));
-    expect(q.items[0]).toMatchObject({ price: 65000, basePrice: 50000, variantPrice: 70000, color: 'Oq', size: 'Katta', image: 'oq-katta.jpg' });
-    expect(q.subtotal).toBe(130000);
+    expect(q.items[0]).toMatchObject({ price: 70000, basePrice: 50000, variantPrice: 70000, color: 'Oq', size: 'Katta', image: 'oq-katta.jpg' });
+    expect(q.subtotal).toBe(140000);
   });
 
-  test('variant without its own price (null or 0) uses the product (sale) price and product tiers', () => {
+  test('variant without its own price (null or 0) uses the product (sale) price', () => {
     const q = priceOrder(base({ lines: [
       { productId: P2, color: 'Oq', size: 'Kichik', quantity: 1 },
       { productId: P2, color: 'Qora', size: 'Katta', quantity: 1 }
@@ -49,14 +49,13 @@ describe('priceOrder', () => {
     expect(q.subtotal).toBe(100000);
   });
 
-  test('items with the same first-tier threshold share their combined quantity', () => {
+  test('combined quantities on two variants do not trigger the saved product tier', () => {
     const q = priceOrder(base({ lines: [
       { productId: P2, color: 'Oq', size: 'Kichik', quantity: 2 },
       { productId: P2, color: 'Qora', size: 'Katta', quantity: 1 }
     ] }));
-    // 3 units at the product tier min_qty 3 -> 45 000 each
-    expect(q.items.map(i => i.price)).toEqual([45000, 45000]);
-    expect(q.subtotal).toBe(135000);
+    expect(q.items.map(i => i.price)).toEqual([50000, 50000]);
+    expect(q.subtotal).toBe(150000);
   });
 
   test('prepaid courier: first kg + additional kg by the weight of all units', () => {

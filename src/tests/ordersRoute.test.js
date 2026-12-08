@@ -159,20 +159,20 @@ describe('POST /api/orders', () => {
     expect(m.db.orders[0].total).toBe(200000);
   });
 
-  test('variant + volume tier + bonus (capped by the DB balance) + prepaid pickup point delivery', async () => {
+  test('regular variant price + bonus (capped by the DB balance) + prepaid pickup point delivery', async () => {
     const req = request({
       items: [{ productId: P2, color: 'Oq', size: 'Katta', quantity: 2 }],
       delivery: { courier: 'UzPost', pickupPointId: 7, state: 'Tashkent', fullName: 'Test Xaridor', phone: '+998 90 000 00 00' },
       useBonusPoints: true
     });
     const quote = (await post({ ...req, mode: 'quote' })).json.quote;
-    // 2 x 65 000 (variant tier) = 130 000; bonus min(15 000 DB balance, 20% = 26 000);
+    // 2 x 70 000 = 140 000; bonus min(15 000 DB balance, 20% = 28 000);
     // weight 2 x 0.4 = 0.8 kg -> first kg 15 000 of the pickup point's state (not the sent one)
-    expect(quote).toMatchObject({ subtotal: 130000, bonusPointsUsed: 15000, bonusDiscount: 15000, deliveryFee: 15000, total: 130000 });
+    expect(quote).toMatchObject({ subtotal: 140000, bonusPointsUsed: 15000, bonusDiscount: 15000, deliveryFee: 15000, total: 140000 });
     const r = await post({ ...req, mode: 'create', expectedTotal: quote.total });
     expect(r.status).toBe(201);
-    expect(m.db.orders[0]).toMatchObject({ total: 130000, bonus_points_used: 15000 });
-    expect(m.db.orders[0].items[0]).toMatchObject({ price: 65000, variantPrice: 70000, color: 'Oq', size: 'Katta' });
+    expect(m.db.orders[0]).toMatchObject({ total: 140000, bonus_points_used: 15000 });
+    expect(m.db.orders[0].items[0]).toMatchObject({ price: 70000, variantPrice: 70000, color: 'Oq', size: 'Katta' });
     expect(m.db.orders[0].delivery_info).toMatchObject({ type: 'pickup', state: 'Samarqand viloyat', pickupPoint: { id: 7 } });
   });
 

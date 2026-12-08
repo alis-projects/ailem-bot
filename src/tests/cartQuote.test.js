@@ -109,8 +109,9 @@ describe('quoteCart: the 11 scenarios of PRICING-DIVERGENCE.md', () => {
     expect(q.problems[0].code).toBe('OUT_OF_STOCK');
   });
 
-  test('9. tier without max_qty: the same price on both paths (rule fixed separately, PR D)', () => {
-    expectSameRules(base({ lines: [{ productId: P4, quantity: 6 }] }));
+  test('9. saved tiers without max_qty do not affect either calculation', () => {
+    const quote = expectSameRules(base({ lines: [{ productId: P4, quantity: 6 }] }));
+    expect(quote.lines[0]).toMatchObject({ price: 40000, lineTotal: 240000 });
   });
 
   test('10. a fractional quantity: bad_quantity, not priced', () => {

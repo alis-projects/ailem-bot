@@ -1,13 +1,7 @@
-// Cart and product-page amounts come from the live catalog with the server's
-// rules (src/lib/orderPricing.js): an old cart shows the current price, the
-// «Savatga qo'shish» total applies the bulk tier for the chosen quantity.
-// Every amount is compared with priceOrder (goods only: self-pickup, no bonus).
 import React from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { fakeCartQuoteFetch } from './helpers/fakeCartQuote';
-import { liveCartLines, productPageTotal, applicableTiers } from '../utils/cartPricing';
-import { calculateItemTotalWithTierGrouping } from '../utils/volumePricing';
 import { priceOrder, SELF_PICKUP_COURIER } from '../lib/orderPricing';
 import { formatPrice } from '../utils/helpers';
 
@@ -16,7 +10,7 @@ vi.mock('../lib/supabase', () => ({ supabase: {} }));
 vi.mock('../services/api', async (importOriginal) => ({ ...(await importOriginal()), stockNotificationsAPI: { isSubscribed: vi.fn().mockResolvedValue(false) } }));
 vi.mock('../context/ToastContext', () => ({ useToast: () => ({ success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() }) }));
 vi.mock('./../components/product/APlusContent', () => ({ default: () => null }));
-vi.mock('../hooks/useCart', () => ({ useCart: () => ({ cartItems: m.cart, updateQuantity: vi.fn(), removeFromCart: vi.fn(), getCartTotal: () => 0 }) }));
+vi.mock('../hooks/useCart', () => ({ useCart: () => ({ cartItems: m.cart, updateQuantity: vi.fn(), removeFromCart: vi.fn() }) }));
 vi.mock('../hooks/useProducts', () => ({ useProducts: () => ({ featuredProducts: [] }) }));
 
 import ProductDetails from '../components/product/ProductDetails';
@@ -49,47 +43,7 @@ const server = (cart) => priceOrder({
   products: PRODUCTS, delivery: { courier: SELF_PICKUP_COURIER },
   lines: cart.map(i => ({ productId: i.id, variantId: i.variantId, color: i.selectedColor, size: i.selectedSize, quantity: i.quantity }))
 });
-const client = (cart) => {
-  const live = liveCartLines(cart, PRODUCTS);
-  return live.reduce((sum, i) => sum + calculateItemTotalWithTierGrouping(i, live), 0);
-};
-
-describe('cart amounts = server amounts', () => {
-  test.each([
-    ['old cart, retail price lowered 120 000 → 100 000, 1 pc', [line('plain', 1, { price: 120000 })], 100000],
-    ['old cart, shared tier reached (5 pcs)', [line('plain', 5, { price: 120000 })], 450000],
-    ['variant with own price and own tier 3-9 (3 pcs)', [line('var', 3, { price: 85000, variantId: 'oq', selectedColor: 'Oq', selectedSize: 'Katta' })], 210000],
-    ['variant own tier 10+ (10 pcs)', [line('var', 10, { price: 85000, variantId: 'oq', selectedColor: 'Oq', selectedSize: 'Katta' })], 650000],
-    ['variant without own price/tiers uses product price + shared tier (4 pcs)', [line('var', 4, { price: 70000, variantId: 'qora', selectedColor: 'Qora', selectedSize: 'Katta' })], 220000],
-    ['old line without variantId (colour + size)', [line('var', 2, { price: 70000, selectedColor: 'Qora', selectedSize: 'Katta' })], 120000],
-    ['two lines, one product: tiers by combined quantity', [
-      line('plain', 3, { price: 120000 }),
-      line('var', 2, { price: 70000, variantId: 'qora', selectedColor: 'Qora', selectedSize: 'Katta' })
-    ], null]
-  ])('%s', (_, cart, expected) => {
-    const s = server(cart).subtotal;
-    expect(client(cart)).toBe(s);
-    if (expected !== null) expect(s).toBe(expected);
-  });
-
-  test('a line keeps what it was added at and says the price changed', () => {
-    const [l] = liveCartLines([line('plain', 1, { price: 120000 })], PRODUCTS);
-    expect(l).toMatchObject({ price: 100000, cartPrice: 120000, priceChanged: true });
-    const [same] = liveCartLines([line('plain', 1, { price: 100000 })], PRODUCTS);
-    expect(same.priceChanged).toBe(false);
-  });
-
-  test('applicable tiers: own variant tiers win, else the product\'s', () => {
-    expect(applicableTiers(VAR, VAR.variants[0])).toBe(VAR.variants[0].volume_pricing);
-    expect(applicableTiers(VAR, VAR.variants[1])).toBe(VAR.volume_pricing);
-    expect(applicableTiers({ volume_pricing: [] }, null)).toBeNull();
-  });
-});
-
-// Business rule kept on purpose (since 2026-01-30, «mixed bulk»): DIFFERENT
-// products whose bulk tiers start at the same quantity count together.
-// 3 + 2 pieces with a shared threshold of 5 → both at their bulk price.
-describe('mixed bulk: same first-tier threshold combines different products', () => {
+describe('cart with products that share an old bulk threshold', () => {
   const SOCHIQ = { id: 'tg-a', name: 'Sochiq', price: 50000, stock: 50, visible: true, variants: [], volume_pricing: [{ min_qty: 5, max_qty: null, price: 45000 }] };
   const PLED = { id: 'tg-b', name: 'Pled', price: 80000, stock: 50, visible: true, variants: [], volume_pricing: [{ min_qty: 5, max_qty: null, price: 70000 }] };
   const MIXED = [SOCHIQ, PLED];
@@ -98,25 +52,7 @@ describe('mixed bulk: same first-tier threshold combines different products', ()
     { cartItemId: 'tg-b', id: 'tg-b', name: 'Pled', quantity: 2, price: 80000, image: 'x.jpg' }
   ];
 
-  test('3 + 2 with a shared threshold of 5: cart and server both 275 000 (not 310 000 retail)', () => {
-    const quote = priceOrder({ products: MIXED, delivery: { courier: SELF_PICKUP_COURIER },
-      lines: [{ productId: 'tg-a', quantity: 3 }, { productId: 'tg-b', quantity: 2 }] });
-    expect(quote.items.map(i => i.price)).toEqual([45000, 70000]);
-    expect(quote.subtotal).toBe(275000);
-    const live = liveCartLines(cart(), MIXED);
-    expect(live.reduce((s, i) => s + calculateItemTotalWithTierGrouping(i, live), 0)).toBe(275000);
-  });
-
-  test('different thresholds do not combine: 3 + 2 stays retail', () => {
-    const other = { ...PLED, volume_pricing: [{ min_qty: 4, max_qty: null, price: 70000 }] };
-    const quote = priceOrder({ products: [SOCHIQ, other], delivery: { courier: SELF_PICKUP_COURIER },
-      lines: [{ productId: 'tg-a', quantity: 3 }, { productId: 'tg-b', quantity: 2 }] });
-    expect(quote.subtotal).toBe(310000);
-    const live = liveCartLines(cart(), [SOCHIQ, other]);
-    expect(live.reduce((s, i) => s + calculateItemTotalWithTierGrouping(i, live), 0)).toBe(310000);
-  });
-
-  test('cart page shows 275 000 and says the products were combined', async () => {
+  test('uses regular prices for both products', async () => {
     m.cart = cart();
     serverCatalog = MIXED;
     render(
@@ -126,19 +62,10 @@ describe('mixed bulk: same first-tier threshold combines different products', ()
         </UserContext.Provider>
       </AdminContext.Provider>
     );
-    await waitFor(() => expect(screen.getAllByTestId('cart-subtotal')[0]).toHaveTextContent(formatPrice(275000)));
-    expect(screen.getAllByText(/2 xil mahsulot birlashtirilgan \(5 dona jami\)/)).toHaveLength(2);
-  });
-});
-
-describe('«Savatga qo\'shish» total = server total for that quantity', () => {
-  const cases = [['plain product (shared tiers)', PLAIN, null], ['variant with own tiers', VAR, VAR.variants[0]], ['variant using shared tiers', VAR, VAR.variants[1]]];
-  test.each(cases)('%s, 1..12 pcs', (_, product, variant) => {
-    for (let q = 1; q <= 12; q++) {
-      const expected = priceOrder({ products: PRODUCTS, delivery: { courier: SELF_PICKUP_COURIER },
-        lines: [{ productId: product.id, variantId: variant?.variant_id, quantity: q }] }).subtotal;
-      expect(productPageTotal(product, variant, q).total).toBe(expected);
-    }
+    await waitFor(() => expect(screen.getAllByTestId('cart-subtotal')[0]).toHaveTextContent(formatPrice(310000)));
+    expect(screen.getAllByTestId('line-total').map(node => node.textContent))
+      .toEqual([formatPrice(150000), formatPrice(160000)]);
+    expect(screen.queryByText(/Tejadingiz|Hajm bo'yicha chegirma|Yana .* dona qo'shing/)).toBeNull();
   });
 });
 
@@ -152,10 +79,10 @@ describe('pages', () => {
   );
 
   test('cart page: an old line shows the current price, the subtotal equals the server', async () => {
-    m.cart = [line('plain', 1, { price: 120000 }), line('var', 3, { price: 85000, variantId: 'oq', selectedColor: 'Oq', selectedSize: 'Katta' })];
+    m.cart = [line('plain', 5, { price: 120000 }), line('var', 3, { price: 85000, variantId: 'oq', selectedColor: 'Oq', selectedSize: 'Katta' })];
     render(ctx(<CartPage onNavigate={vi.fn()} />));
-    const s = server(m.cart).subtotal;                                    // 100 000 + 3 × 70 000
-    expect(s).toBe(310000);
+    const s = server(m.cart).subtotal;                                    // 5 × 100 000 + 3 × 80 000
+    expect(s).toBe(740000);
     await waitFor(() => expect(screen.getAllByTestId('cart-subtotal')[0]).toHaveTextContent(formatPrice(s)));
     expect(screen.getAllByText(formatPrice(100000)).length).toBeGreaterThan(0);
     // both lines were added at old prices (120 000 → 100 000; variant 85 000 → 80 000)
@@ -167,13 +94,17 @@ describe('pages', () => {
     expect(screen.getAllByText(formatPrice(s)).length).toBeGreaterThan(0);
   });
 
-  test('product page: the button follows the quantity and the bulk tier', () => {
-    render(ctx(<ProductDetails product={{ ...PLAIN, images: ['a.jpg'], image: 'a.jpg', description: '', reviews: [] }} onAddToCart={vi.fn()} />));
+  test.each([
+    ['plain product', PLAIN, 100000, 5],
+    ['variant with its own price', VAR, 80000, 3],
+    ['variant that uses the product price', { ...VAR, variants: [VAR.variants[1]], colors: ['Qora'] }, 60000, 4]
+  ])('%s: the product button uses the unit price at all quantities', (_, product, unitPrice, qty) => {
+    render(ctx(<ProductDetails product={{ ...product, images: ['a.jpg'], image: 'a.jpg', description: '', reviews: [] }} onAddToCart={vi.fn()} />));
     const button = () => screen.getByRole('button', { name: /Savatga qo'shish/ }).textContent;
-    expect(button()).toContain(formatPrice(100000));
+    expect(button()).toContain(formatPrice(unitPrice));
     const plus = () => screen.getAllByRole('button').find(b => b.querySelector('svg.lucide-plus'));
-    for (let i = 0; i < 4; i++) fireEvent.click(plus());                // 5 pcs → tier 90 000
-    expect(button()).toContain(formatPrice(450000));
-    expect(screen.getByText(`Ulgurji narx: 5 dona × ${formatPrice(90000)}`)).toBeTruthy();
+    for (let i = 1; i < qty; i++) fireEvent.click(plus());
+    expect(button()).toContain(formatPrice(unitPrice * qty));
+    expect(screen.queryByText(/Ulgurji/)).toBeNull();
   });
 });

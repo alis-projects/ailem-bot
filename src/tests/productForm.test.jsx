@@ -1,14 +1,14 @@
 // Admin product form: stock 0 (finding 7), «Nusxa» (9), «Mahsulot qo'shish»
-// after another card (14), bulk-price tiers (15) — audit-reports/2026-11-25-products.
+// after another card (14), preserving legacy prices — audit-reports/2026-11-25-products.
 // Scaffolding as in productVariantsEdit.test.jsx, plus insert in the fake table.
 import React from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { AdminContext } from '../context/AdminContext';
+import { supabase } from '../lib/supabase';
 import { productsAPI } from '../services/api';
 import ProductsSection from '../components/admin/sections/ProductsSection';
-import { stockError, tiersError } from '../utils/productForm';
-import { priceOrder, SELF_PICKUP_COURIER } from '../lib/orderPricing';
+import { stockError } from '../utils/productForm';
 
 const m = vi.hoisted(() => ({
   db: { products: new Map(), reviews: [] },
@@ -63,7 +63,7 @@ vi.mock('../lib/supabase', async () => {
     };
     return chain;
   };
-  return { supabase: { from: (t) => builder(t), rpc: productRpcShim((t) => builder(t)), auth: {} } };
+  return { supabase: { from: (t) => builder(t), rpc: vi.fn(productRpcShim((t) => builder(t))), auth: {} } };
 });
 vi.mock('../context/ToastContext', () => ({ useToast: () => m.toast }));
 vi.mock('../context/ConfirmContext', () => ({ useConfirm: () => m.confirm }));
@@ -255,8 +255,8 @@ describe('9: «Nusxa» keeps both prices, drops barcodes and variant ids', () =>
       expect(v).not.toHaveProperty('variant_id');
       expect(v.barcode).toBeNull();
     }
-    // everything else of the variants is copied
-    expect(sent.variants.map(({ barcode, ...v }) => v)).toEqual(variants.map(({ variant_id, barcode, ...v }) => v));
+    // Legacy bulk pricing is omitted on copies.
+    expect(sent.variants.map(({ barcode, ...v }) => v)).toEqual(variants.map(({ variant_id, barcode, volume_pricing, ...v }) => v));
 
     const copy = [...m.db.products.values()].find(p => p.id !== 'p1');
     expect(copy).toMatchObject({ price: 100000, original_price: 120000, barcode: null });
@@ -357,171 +357,42 @@ describe("14: «Mahsulot qo'shish» opens a clean create form", () => {
   });
 });
 
-describe('15: bulk-price tiers', () => {
-  const tierRows = () => screen.getAllByLabelText('Min miqdor').map(el => el.value);
-
-  test('rows keep their place while the admin types (no re-sorting on each keystroke)', async () => {
-    m.db.products = new Map([['p1', dbRow({ volume_pricing: [{ min_qty: 5, max_qty: 9, price: 90000 }, { min_qty: 10, max_qty: null, price: 80000 }] })]]);
-    await openEdit();
-    const first = screen.getAllByLabelText('Min miqdor')[0];
-    const seen = [];
-    // 5 → 12: passes through '' and '1', which used to jump the row
-    for (const v of ['', '1', '12']) { set(first, v); seen.push(tierRows()); }
-    expect(seen).toEqual([['', '10'], ['1', '10'], ['12', '10']]);
-    expect(screen.getAllByLabelText('Min miqdor')[0]).toBe(first);
-  });
-
-  test('valid tiers are saved as numbers, sorted by min_qty', async () => {
-    const ctx = await openEdit();
-    await click(button("Daraja qo'shish"));
-    await click(button("Daraja qo'shish"));
-    const [a, b] = [screen.getAllByLabelText('Min miqdor'), screen.getAllByLabelText('Max miqdor'), screen.getAllByLabelText('Har bir narxi')]
-      .reduce((rows, col) => col.map((el, i) => [...(rows[i] || []), el]), []);
-    set(a[0], '10'); set(a[1], ''); set(a[2], '80000');
-    set(b[0], '3'); set(b[1], '9'); set(b[2], '90000');
-    await click(button('Yangilash'));
-    await waitFor(() => expect(ctx.updateProduct).toHaveBeenCalledTimes(1));
-    expect(m.db.products.get('p1').volume_pricing).toEqual([
-      { min_qty: 3, max_qty: 9, price: 90000 },
-      { min_qty: 10, max_qty: null, price: 80000 }
-    ]);
-  });
-
-  test.each([
-    ['max below min', [{ min_qty: 10, max_qty: 5, price: 90000 }], "Max miqdor min miqdordan kam bo'lmasligi kerak (10-5)"],
-    ['empty min', [{ min_qty: '', max_qty: null, price: 90000 }], "Min miqdor 1 yoki undan katta butun son bo'lishi kerak"],
-    ['overlap', [{ min_qty: 3, max_qty: 10, price: 90000 }, { min_qty: 8, max_qty: null, price: 80000 }], 'Darajalar kesishmoqda: 3-10 va 8+'],
-    ['open tier before another', [{ min_qty: 3, max_qty: null, price: 90000 }, { min_qty: 20, max_qty: null, price: 80000 }], 'Darajalar kesishmoqda: 3+ va 20+'],
-    ['price 0', [{ min_qty: 3, max_qty: null, price: 0 }], "Narx 0 dan katta bo'lishi kerak (3+)"],
-    ['empty price', [{ min_qty: 3, max_qty: null, price: '' }], "Narx 0 dan katta bo'lishi kerak (3+)"],
-    ['above the regular price', [{ min_qty: 3, max_qty: null, price: 100001 }], "Hajm narxi oddiy narxdan (100000) yuqori bo'lmasligi kerak (3+)"]
-  ])('%s is refused and nothing is saved', async (_, tiers, message) => {
-    m.db.products = new Map([['p1', dbRow({ volume_pricing: tiers })]]);
-    const ctx = await openEdit();
-    await click(button('Yangilash'));
-    expect(screen.getByRole('alert').textContent).toContain(message);
-    expect(ctx.updateProduct).not.toHaveBeenCalled();
-  });
-
-  test('a tier equal to the regular price is allowed; the sale price is the regular price when set', async () => {
-    m.db.products = new Map([['p1', dbRow({ price: 90000, original_price: 120000, volume_pricing: [{ min_qty: 3, max_qty: null, price: 95000 }] })]]);
-    const ctx = await openEdit();
-    await click(button('Yangilash'));
-    // 95 000 > 90 000 (what the customer pays now) → refused
-    expect(screen.getByRole('alert').textContent).toContain('(90000)');
-    expect(ctx.updateProduct).not.toHaveBeenCalled();
-    set(screen.getAllByLabelText('Har bir narxi')[0], '90000');
-    await click(button('Yangilash'));
-    await waitFor(() => expect(ctx.updateProduct).toHaveBeenCalledTimes(1));
-  });
-
-  test('variant tiers are checked against the price of that variant (or the product price when it has none)', async () => {
-    const variants = [
-      { variant_id: 'a', color: 'Oq', size: 'Katta', stock: 1, price: 70000, volume_pricing: [{ min_qty: 3, max_qty: null, price: 75000 }] },
-      { variant_id: 'b', color: 'Qora', size: 'Katta', stock: 1, price: 0, volume_pricing: [{ min_qty: 3, max_qty: null, price: 95000 }] }
-    ];
-    m.db.products = new Map([['p1', dbRow({ stock: 0, colors: ['Oq', 'Qora'], sizes: ['Katta'], variants })]]);
-    const ctx = await openEdit();
-    await click(button('Yangilash'));
-    expect(screen.getByRole('alert').textContent).toContain("Oq / Katta: Hajm narxi oddiy narxdan (70000) yuqori bo'lmasligi kerak (3+)");
-    expect(ctx.updateProduct).not.toHaveBeenCalled();
-  });
-
-  test('variant tiers within limits are saved numeric and sorted, other variant data unchanged', async () => {
-    const variants = [
-      { variant_id: 'a', color: 'Oq', size: 'Katta', stock: 1, price: 70000, barcode: '1', volume_pricing: [{ min_qty: 10, max_qty: null, price: 60000 }, { min_qty: 3, max_qty: 9, price: 65000 }] }
-    ];
-    m.db.products = new Map([['p1', dbRow({ stock: 0, colors: ['Oq'], sizes: ['Katta'], variants })]]);
-    const ctx = await openEdit();
-    await click(button('Yangilash'));
-    await waitFor(() => expect(ctx.updateProduct).toHaveBeenCalledTimes(1));
-    expect(m.db.products.get('p1').variants).toEqual([{ ...variants[0], volume_pricing: [{ min_qty: 3, max_qty: 9, price: 65000 }, { min_qty: 10, max_qty: null, price: 60000 }] }]);
-  });
-});
-
-describe('shared bulk prices of a product with variants', () => {
-  // As the 6 production pillowcases: shared 5+ tier, variants without own tiers
-  const SHARED = [{ min_qty: 5, max_qty: null, price: 30000 }];
-  const variants = () => [
-    { variant_id: 'va', color: 'Binafsha', size: '50x70', stock: 20, price: 0, barcode: '111', volume_pricing: null },
-    { variant_id: 'vb', color: 'Kulrang', size: '50x70', stock: 20, price: 40000, barcode: '222', volume_pricing: [{ min_qty: 3, max_qty: null, price: 36000 }] }
+describe('legacy bulk pricing in the product editor', () => {
+  const productTiers = [{ min_qty: 5, price: '30000' }];
+  const variants = [
+    { variant_id: 'va', color: 'Binafsha', size: '50x70', stock: 20, price: 0, barcode: '111' },
+    { variant_id: 'vb', color: 'Kulrang', size: '50x70', stock: 20, price: 40000, barcode: '222', volume_pricing: [
+      { min_qty: 8, max_qty: null, price: '35000' }, { min_qty: '3', price: 36000 }
+    ] }
   ];
-  const row = (over = {}) => dbRow({ price: 35000, stock: 0, colors: ['Binafsha', 'Kulrang'], sizes: ['50x70'], volume_pricing: SHARED, variants: variants(), ...over });
-  const quote = () => priceOrder({
-    products: [m.db.products.get('p1')],
-    delivery: { courier: SELF_PICKUP_COURIER },
-    lines: [
-      { productId: 'p1', variantId: 'va', quantity: 5 },   // inherits 5+ = 30 000
-      { productId: 'p1', variantId: 'vb', quantity: 3 }    // own 3+ = 36 000
-    ]
-  });
+  const row = () => dbRow({ price: 35000, stock: 0, colors: ['Binafsha', 'Kulrang'], sizes: ['50x70'], volume_pricing: productTiers, variants });
 
-  test('changing only the description keeps the shared tiers and every variant; the server price stays the same', async () => {
+  test('saving an existing product omits its tiers and preserves the exact variant JSON', async () => {
     m.db.products = new Map([['p1', row()]]);
-    const before = quote();
-    expect(before.items.map(i => i.price)).toEqual([30000, 36000]);
-    const variantsBefore = structuredClone(m.db.products.get('p1').variants);
-
-    const ctx = await openEdit();
+    await openEdit();
+    expect(screen.queryByText(/Hajm narxi|Hajmli narxlash/)).toBeNull();
     set(screen.getByLabelText('Tavsif'), '<p>Yangi tavsif</p>');
     await click(button('Yangilash'));
-    await waitFor(() => expect(ctx.updateProduct).toHaveBeenCalledTimes(1));
 
+    const save = supabase.rpc.mock.calls.findLast(([name, args]) => name === 'admin_save_product' && args.p_id === 'p1');
+    expect(save[1].p_data).not.toHaveProperty('volume_pricing');
+    expect(save[1].p_data.variants).toEqual(variants);
     const stored = m.db.products.get('p1');
     expect(stored.description).toBe('<p>Yangi tavsif</p>');
-    expect(stored.volume_pricing).toEqual(SHARED);
-    expect(stored.variants).toEqual(variantsBefore);
-    const after = quote();
-    expect(after.items.map(i => i.price)).toEqual(before.items.map(i => i.price));
-    expect(after.subtotal).toBe(before.subtotal);
-    expect(after.total).toBe(before.total);
+    expect(stored.volume_pricing).toEqual(productTiers);
+    expect(stored.variants).toEqual(variants);
   });
 
-  test('the shared tiers are shown and editable for a product with variants', async () => {
+  test('a duplicate is a new product with no bulk pricing in its payload', async () => {
     m.db.products = new Map([['p1', row()]]);
-    const ctx = await openEdit();
-    expect(screen.getByText('Umumiy hajmli narxlash (variantlar uchun)')).toBeTruthy();
-    expect(screen.getAllByLabelText('Min miqdor')[0].value).toBe('5');
-    expect(screen.getByText(/Hajm narxi.*umumiy/)).toBeTruthy();       // Binafsha: inherits
-    expect(screen.getByText(/Hajm narxi.*\(1\)/)).toBeTruthy();         // Kulrang: own tier
-    set(screen.getAllByLabelText('Har bir narxi')[0], '29000');
-    await click(button('Yangilash'));
-    await waitFor(() => expect(ctx.updateProduct).toHaveBeenCalledTimes(1));
-    expect(m.db.products.get('p1').volume_pricing).toEqual([{ min_qty: 5, max_qty: null, price: 29000 }]);
-    expect(quote().items.map(i => i.price)).toEqual([29000, 36000]);
-  });
+    renderSection();
+    await click(rowButton('Choyshab', 'Nusxalash'));
+    await click(button("Qo'shish"));
 
-  test('a shared tier above the price of a variant that inherits it is refused', async () => {
-    m.db.products = new Map([['p1', row({ variants: [
-      { variant_id: 'va', color: 'Binafsha', size: '50x70', stock: 20, price: 28000, volume_pricing: null },
-      { variant_id: 'vb', color: 'Kulrang', size: '50x70', stock: 20, price: 0, volume_pricing: null }
-    ] })]]);
-    const ctx = await openEdit();
-    await click(button('Yangilash'));
-    expect(screen.getByRole('alert').textContent).toContain("Binafsha / 50x70 (umumiy narxlar): Hajm narxi oddiy narxdan (28000) yuqori bo'lmasligi kerak (5+)");
-    expect(ctx.updateProduct).not.toHaveBeenCalled();
-  });
-
-  test('a variant with its own tiers is not checked against the shared ones', async () => {
-    // shared 30 000 > Kulrang's 25 000, but Kulrang uses its own 3+ = 24 000
-    m.db.products = new Map([['p1', row({ variants: [
-      { variant_id: 'va', color: 'Binafsha', size: '50x70', stock: 20, price: 0, volume_pricing: null },
-      { variant_id: 'vb', color: 'Kulrang', size: '50x70', stock: 20, price: 25000, volume_pricing: [{ min_qty: 3, max_qty: null, price: 24000 }] }
-    ] })]]);
-    const ctx = await openEdit();
-    await click(button('Yangilash'));
-    await waitFor(() => expect(ctx.updateProduct).toHaveBeenCalledTimes(1));
-    expect(m.db.products.get('p1').volume_pricing).toEqual(SHARED);
-  });
-
-  test('removing all shared tiers stores null and inheriting variants pay the regular price', async () => {
-    m.db.products = new Map([['p1', row()]]);
-    const ctx = await openEdit();
-    await click(screen.getAllByLabelText("Darajani o'chirish")[0]);
-    await click(button('Yangilash'));
-    await waitFor(() => expect(ctx.updateProduct).toHaveBeenCalledTimes(1));
-    expect(m.db.products.get('p1').volume_pricing).toBeNull();
-    expect(quote().items.map(i => i.price)).toEqual([35000, 36000]);
+    const save = supabase.rpc.mock.calls.findLast(([name, args]) => name === 'admin_save_product' && args.p_id === null);
+    expect(save[1].p_data).not.toHaveProperty('volume_pricing');
+    expect(save[1].p_data.variants).toHaveLength(2);
+    expect(save[1].p_data.variants.every(v => !Object.hasOwn(v, 'volume_pricing'))).toBe(true);
   });
 });
 
@@ -683,9 +554,5 @@ describe('productForm helpers', () => {
     expect(stockError('12')).toBeNull();
     expect(stockError('')).toMatch(/kiritilishi shart/);
     expect(stockError('-3')).toMatch(/butun son/);
-  });
-  test('tiersError: gaps between ranges are allowed, a tier may end where the next begins minus one', () => {
-    expect(tiersError([{ min_qty: 2, max_qty: 4, price: 9 }, { min_qty: 10, max_qty: null, price: 8 }], 10)).toBeNull();
-    expect(tiersError([{ min_qty: 2, max_qty: 4, price: 9 }, { min_qty: 4, max_qty: null, price: 8 }], 10)).toMatch(/kesishmoqda/);
   });
 });

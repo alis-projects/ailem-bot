@@ -140,21 +140,10 @@ export const PRODUCT_EXPORT_COLUMNS = [
   { key: 'originalPrice', label: "Eski narxi (so'm)", type: 'number', width: 14 },
   { key: 'stock', label: 'Qoldiq', type: 'number', width: 10 },
   { key: 'weight', label: "Og'irligi (kg)", type: 'number', width: 12 },
-  { key: 'volumeTiers', label: 'Ulgurji narxlar', type: 'text', width: 30, wrap: true },
   { key: 'createdAt', label: "Qo'shilgan sana (Toshkent)", type: 'date', width: 16 },
   { key: 'productId', label: 'Mahsulot ID', type: 'text', width: 38 },
   { key: 'variantId', label: 'Variant ID', type: 'text', width: 38 }
 ];
-
-const tiers = (list) => (Array.isArray(list) ? list : [])
-  .filter(t => t && num(t.price ?? t.unit_price) !== null)
-  .map(t => {
-    const min = num(t.min_qty ?? t.minQty);
-    const max = num(t.max_qty ?? t.maxQty);
-    const range = max !== null ? `${min ?? 1}–${max}` : `${min ?? 1}+`;
-    return `${range} dona: ${num(t.price ?? t.unit_price)}`;
-  })
-  .join('\n');
 
 export function productExportRows(products) {
   const out = [];
@@ -168,15 +157,13 @@ export function productExportRows(products) {
       createdAt: tashkentDay(p?.createdAt ?? p?.created_at),
       productId: text(p?.id)
     };
-    const productTiers = p?.volumePricing ?? p?.volume_pricing;
     const variants = Array.isArray(p?.variants) ? p.variants : [];
     if (variants.length === 0) {
-      out.push({ ...base, color: '', size: '', sku: text(p?.sku), barcode: text(p?.barcode), price: num(p?.price), stock: num(p?.stock), volumeTiers: tiers(productTiers), variantId: '' });
+      out.push({ ...base, color: '', size: '', sku: text(p?.sku), barcode: text(p?.barcode), price: num(p?.price), stock: num(p?.stock), variantId: '' });
       continue;
     }
     for (const v of variants) {
       const own = num(v?.price);
-      const vt = Array.isArray(v?.volume_pricing) && v.volume_pricing.length ? v.volume_pricing : productTiers;
       out.push({
         ...base,
         color: text(v?.color),
@@ -187,7 +174,6 @@ export function productExportRows(products) {
         price: own !== null && own > 0 ? own : num(p?.price),
         stock: num(v?.stock),
         weight: num(v?.weight) ?? base.weight,
-        volumeTiers: tiers(vt),
         variantId: text(v?.variant_id ?? v?.id)
       });
     }
