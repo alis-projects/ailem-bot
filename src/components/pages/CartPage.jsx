@@ -112,10 +112,29 @@ const CartPage = ({ onNavigate }) => {
     </div>
   );
 
+  // A failed quote is shown with a retry for ANY non-empty cart — also when
+  // the browser catalog hides every line (it may be stale; the retry can
+  // bring them back)
+  const quoteErrorBlock = !pending && quoteError && (
+    <div role="alert" className="bg-red-50 border border-red-200 text-red-700 rounded-xl p-4 text-sm">
+      Summani hisoblab bo'lmadi: {quoteError.message}
+      <button type="button" onClick={retryQuote} className="block mt-2 font-semibold underline">
+        Qayta urinish
+      </button>
+    </div>
+  );
+  // the server has not confirmed the browser catalog's guess yet
+  const unconfirmed = cartItems.length > 0 && (pending || Boolean(quoteError) || !quote);
+
   if (visibleCartItems.length === 0) {
     return (
       <div className="pb-20 lg:pb-8">
         {unavailableBlock && <div className="px-4 pt-4">{unavailableBlock}</div>}
+        {quoteErrorBlock && <div className="px-4 pt-4">{quoteErrorBlock}</div>}
+        {unconfirmed && !quoteErrorBlock && (
+          <p className="px-4 pt-4 text-sm text-gray-500" data-cart-checking>{CALCULATING_LABEL}</p>
+        )}
+        {!unconfirmed && (
         <div className="flex flex-col items-center justify-center py-16 px-4">
           <ShoppingBag className="w-24 h-24 text-gray-300 mb-4" />
           <h2 className="text-2xl font-bold text-gray-700 mb-2">{t('cart.empty')}</h2>
@@ -129,6 +148,7 @@ const CartPage = ({ onNavigate }) => {
             {t('home.shopNow')}
           </button>
         </div>
+        )}
 
         {/* Best Sellers */}
         {featuredProducts.length > 0 && (
@@ -153,14 +173,6 @@ const CartPage = ({ onNavigate }) => {
   }
 
   const subtotal = quote?.subtotal;
-  const quoteErrorBlock = !pending && quoteError && (
-    <div role="alert" className="bg-red-50 border border-red-200 text-red-700 rounded-xl p-4 text-sm">
-      Summani hisoblab bo'lmadi: {quoteError.message}
-      <button type="button" onClick={retryQuote} className="block mt-2 font-semibold underline">
-        Qayta urinish
-      </button>
-    </div>
-  );
   const checkoutLabel = pending ? CALCULATING_LABEL : t('cart.checkout');
 
   return (

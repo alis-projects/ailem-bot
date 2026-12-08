@@ -159,4 +159,20 @@ describe('CartPage: server amounts', () => {
     expect(screen.getByRole('button', { name: 'Olib tashlash' })).toBeTruthy();
     for (const b of checkoutButtons()) expect(b).toBeDisabled();
   });
+
+  test('the catalog hides every line and the first quote fails: error with a retry; the retry brings the line back', async () => {
+    fetchMock
+      .mockImplementationOnce(async () => ({ ok: false, status: 500, json: async () => ({ error: 'SERVER_ERROR', message: 'Server xatosi' }) }))
+      .mockImplementation(async (url, init) => reply(answerFor(init)));
+    m.cart = [line(2)];
+    render(pageWith([OTHER]));            // stale browser catalog: P not in it
+    expect(await screen.findByText(/Summani hisoblab bo'lmadi: Server xatosi/)).toBeTruthy();
+    expect(screen.queryByText("Savatda hech narsa yo'q")).toBeNull();   // not «the cart is empty»
+    fireEvent.click(screen.getByRole('button', { name: 'Qayta urinish' }));
+    await waitFor(() => expect(subtotal()).toHaveTextContent(formatPrice(200000)));
+    expect(screen.queryByText("Sotuvda yo'q mahsulotlar")).toBeNull();
+    expect(screen.getByTestId('line-total')).toHaveTextContent(formatPrice(200000));
+    for (const b of checkoutButtons()) expect(b).toBeEnabled();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
 });
