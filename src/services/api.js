@@ -386,8 +386,8 @@ export const checkoutAPI = {
     return quote;
   },
   // request: { account, items: [{productId, color, size, quantity}], delivery, useBonusPoints }
-  async quote(request) {
-    const { quote } = await postOrders({ ...request, mode: 'quote' });
+  async quote(request, { signal } = {}) {
+    const { quote } = await postCheckout('/api/orders', { ...request, mode: 'quote' }, signal);
     return quote;
   },
   // Stores the order only if expectedTotal equals the server total;

@@ -8,14 +8,14 @@ import { formatPrice } from '../../utils/helpers';
 import { useBackButton } from '../../hooks/useBackButton';
 import CustomDropdown from '../common/CustomDropdown';
 import { usersAPI, checkoutAccount, checkoutItems } from '../../services/api';
-import { useCartQuote } from '../../hooks/useCartQuote';
+import { useCartQuote, CALCULATING_LABEL } from '../../hooks/useCartQuote';
 import { useToast } from '../../context/ToastContext';
 import {
   YANDEX_PAID_SEPARATELY, BTS_PAID_ON_RECEIPT, DELIVERY_NOT_CHOSEN_LABEL, DELIVERY_POINT_NOT_CHOSEN_LABEL,
   deliveryFeeLabel, fixedDeliveryPaymentType
 } from '../../utils/deliveryCharge';
 
-export const CALCULATING_LABEL = 'Hisoblanmoqda…';
+export { CALCULATING_LABEL };
 
 // Required fields, checked here on their own: the server quote only says the
 // cart can be PRICED (valid); name, phone, Yandex district/address, BTS
@@ -200,7 +200,7 @@ const CheckoutPage = ({ onNavigate }) => {
     ...(quoteDelivery ? { delivery: quoteDelivery } : {}),
     useBonusPoints: account === 'user' && useBonusPoints
   };
-  const { pending, quote, lastQuote, error: quoteError, retry: retryQuote } = useCartQuote(quoteRequest);
+  const { pending, quote, lastQuote, error: quoteError, retry: retryQuote } = useCartQuote(quoteRequest, { scope: user?.id ?? null });
 
   const bonus = quote?.bonus || null;
   // The bonus block keeps its layout from the last answer while recalculating

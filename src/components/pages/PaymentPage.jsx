@@ -6,6 +6,7 @@ import { useCart } from '../../hooks/useCart';
 import { UserContext } from '../../context/UserContext';
 import { checkoutAPI, buildCheckoutRequest } from '../../services/api';
 
+import { useCartQuote, CALCULATING_LABEL } from '../../hooks/useCartQuote';
 import { generatePaymeLink } from '../../services/payme';
 import { statusReturnUrl } from '../../utils/orderStatusToken';
 import { deliveryFeeLabel, deliveryFeeNote } from '../../utils/deliveryCharge';
@@ -26,46 +27,47 @@ export function checkoutErrorMessage(e, cartItems) {
   return e?.message || 'Xatolik';
 }
 
+// the full order quote (app/api/orders, mode quote) for the payment page
+const fetchOrderQuote = (request, opts) => checkoutAPI.quote(request, opts);
+
 const PaymentPage = ({ checkoutData, onNavigate }) => {
   const { cartItems } = useCart();
   const { user } = useContext(UserContext);
 
   // Amounts shown and charged come from the server (app/api/orders), priced
   // from live catalog data — never from checkoutData's client-side numbers.
-  const [quote, setQuote] = useState(null);
-  const [quoteError, setQuoteError] = useState(null);
-  const [sessionRequired, setSessionRequired] = useState(false);
-  const [outOfStock, setOutOfStock] = useState(false);
+  //
+  // The quote belongs to ONE request: the current cart lines, the signed-in
+  // user (scope) and the checkout data. When any of them changes the old
+  // amount is hidden at once and Payme stays locked until the answer to the
+  // latest request arrives (useCartQuote ignores older answers).
+  const checkoutRequest = (checkoutData && user?.id && cartItems.length > 0)
+    ? buildCheckoutRequest(user, cartItems, checkoutData)
+    : null;
+  const live = useCartQuote(checkoutRequest, { scope: user?.id ?? null, fetchQuote: fetchOrderQuote });
+  // Results of «create» (a new total or an error) for the request it was sent
+  // with; dropped as soon as the request changes
+  const [createResult, setCreateResult] = useState({ key: null, quote: null, error: null });
+  const fromCreate = createResult.key !== null && createResult.key === live.key;
+  const quote = fromCreate ? (createResult.quote ?? null) : live.quote;
+  const quoteFailure = fromCreate ? createResult.error : live.error;
+  const pending = !fromCreate && live.pending;
+  const quoteError = quoteFailure ? checkoutErrorMessage(quoteFailure, cartItems) : null;
+  const sessionRequired = quoteFailure?.code === 'SESSION_REQUIRED';
+  const outOfStock = CART_FIX_CODES.has(quoteFailure?.code);
+
   // The amount the buyer agreed to: the total they saw on the checkout page.
-  // If the server total differs (prices, stock, bonus or tariff changed), the
-  // new total is shown and payment waits until the buyer confirms it.
+  // If the server total differs (prices, stock, bonus, tariff or the cart
+  // changed), the new total is shown and payment waits until the buyer
+  // confirms it.
   const [confirmedTotal, setConfirmedTotal] = useState(
     Number.isFinite(checkoutData?.quotedTotal) ? checkoutData.quotedTotal : null
   );
-
+  // no checkout amount to compare with (old navigation state): the buyer
+  // agrees to the first amount shown here by pressing the pay button
   useEffect(() => {
-    if (!checkoutData || !user?.id || cartItems.length === 0) return;
-    let cancelled = false;
-    setQuoteError(null);
-    checkoutAPI.quote(buildCheckoutRequest(user, cartItems, checkoutData))
-      .then(q => {
-        if (cancelled) return;
-        setQuote(q);
-        setSessionRequired(false);
-        setOutOfStock(false);
-        // no checkout amount to compare with (old navigation state): the buyer
-        // agrees to the amount shown here by pressing the pay button
-        setConfirmedTotal(prev => (prev === null ? q.total : prev));
-      })
-      .catch(e => {
-        if (cancelled) return;
-        setQuote(null);
-        setSessionRequired(e.code === 'SESSION_REQUIRED');
-        setOutOfStock(CART_FIX_CODES.has(e.code));
-        setQuoteError(checkoutErrorMessage(e, cartItems));
-      });
-    return () => { cancelled = true; };
-  }, [checkoutData, cartItems, user]);
+    if (quote && confirmedTotal === null) setConfirmedTotal(quote.total);
+  }, [quote, confirmedTotal]);
 
   // Check if user just returned from a payment and redirect to status page
   useEffect(() => {
@@ -89,10 +91,13 @@ const PaymentPage = ({ checkoutData, onNavigate }) => {
 
   // Handler for Payme payment
   const totalChanged = Boolean(quote) && confirmedTotal !== null && quote.total !== confirmedTotal;
-  const canPay = Boolean(quote) && !totalChanged;
+  const canPay = !pending && Boolean(quote) && confirmedTotal !== null && !totalChanged;
 
   const handlePaymePayment = async () => {
-    if (!canPay) return;
+    if (!canPay || !checkoutRequest) return;
+    // exactly the request the shown, confirmed total was priced for
+    const sentKey = live.key;
+    const sentRequest = checkoutRequest;
     try {
       setProcessingPayment(true);
 
@@ -102,29 +107,17 @@ const PaymentPage = ({ checkoutData, onNavigate }) => {
       try {
         // expectedTotal = the amount the buyer confirmed; the server re-prices
         // and refuses (TOTAL_MISMATCH) if it would charge anything else
-        order = await checkoutAPI.create(buildCheckoutRequest(user, cartItems, checkoutData), confirmedTotal);
+        order = await checkoutAPI.create(sentRequest, confirmedTotal);
       } catch (e) {
-        if (e.code === 'SESSION_REQUIRED') {
-          setQuote(null);
-          setSessionRequired(true);
-          setQuoteError(e.message);
-          return;
-        }
-        if (CART_FIX_CODES.has(e.code)) {
-          // Sold out meanwhile: no order was stored; the buyer edits the cart
-          setQuote(null);
-          setOutOfStock(true);
-          setQuoteError(checkoutErrorMessage(e, cartItems));
-          return;
-        }
-        if (e.code === 'DELIVERY_RATE_UNAVAILABLE') {
-          setQuote(null);
-          setQuoteError(checkoutErrorMessage(e, cartItems));
-          return;
-        }
         if (e.code === 'TOTAL_MISMATCH' && e.quote) {
           // nothing stored; the new total waits for the buyer's confirmation
-          setQuote(e.quote);
+          setCreateResult({ key: sentKey, quote: e.quote, error: null });
+          return;
+        }
+        // Session expired, sold out / unavailable meanwhile (the buyer edits
+        // the cart) or the pickup tariff removed: no order was stored
+        if (e.code === 'SESSION_REQUIRED' || CART_FIX_CODES.has(e.code) || e.code === 'DELIVERY_RATE_UNAVAILABLE') {
+          setCreateResult({ key: sentKey, quote: null, error: e });
           return;
         }
         throw e;
@@ -234,7 +227,7 @@ const PaymentPage = ({ checkoutData, onNavigate }) => {
         {/* Order Total */}
         <div className="bg-gradient-to-r from-accent to-red-700 text-white rounded-lg shadow-lg p-6 text-center">
           <p className="text-sm mb-2">{t('payment.totalAmount')}</p>
-          <p className="text-4xl font-bold">{quote ? formatPrice(quote.total) : '…'}</p>
+          <p className="text-4xl font-bold" data-testid="payment-total">{pending ? CALCULATING_LABEL : quote ? formatPrice(quote.total) : '…'}</p>
         </div>
 
         {/* Payme Payment Info */}
@@ -263,7 +256,7 @@ const PaymentPage = ({ checkoutData, onNavigate }) => {
           <div className="space-y-2 text-sm">
             <div className="flex justify-between">
               <span className="text-gray-600">{t('payment.subtotal')}</span>
-              <span>{quote ? formatPrice(quote.subtotal) : '…'}</span>
+              <span>{pending ? CALCULATING_LABEL : quote ? formatPrice(quote.subtotal) : '…'}</span>
             </div>
 
             {quote?.bonusDiscount > 0 && (
@@ -275,7 +268,7 @@ const PaymentPage = ({ checkoutData, onNavigate }) => {
 
             <div className="flex justify-between">
               <span className="text-gray-600">{t('payment.delivery')} ({checkoutData.courier})</span>
-              <span>{deliveryFeeLabel(checkoutData.courier) || (quote ? formatPrice(quote.deliveryFee) : '…')}</span>
+              <span>{deliveryFeeLabel(checkoutData.courier) || (pending ? CALCULATING_LABEL : quote ? formatPrice(quote.deliveryFee) : '…')}</span>
             </div>
             {deliveryFeeNote(checkoutData.courier) && (
               <p className="text-xs text-gray-500" data-delivery-note>{deliveryFeeNote(checkoutData.courier)}</p>
@@ -284,7 +277,7 @@ const PaymentPage = ({ checkoutData, onNavigate }) => {
             <div className="border-t border-gray-300 pt-2 mt-2">
               <div className="flex justify-between text-lg font-bold">
                 <span>{t('payment.total')}</span>
-                <span className="text-primary">{quote ? formatPrice(quote.total) : '…'}</span>
+                <span className="text-primary">{pending ? CALCULATING_LABEL : quote ? formatPrice(quote.total) : '…'}</span>
               </div>
             </div>
           </div>
@@ -295,6 +288,7 @@ const PaymentPage = ({ checkoutData, onNavigate }) => {
       <div className="fixed bottom-0 left-0 right-0 bg-white border-t border-gray-200 p-4 z-50">
         <div className="max-w-7xl mx-auto">
           <button
+            data-testid="pay-button"
             onClick={handlePaymePayment}
             disabled={processingPayment || !canPay}
             className="w-full bg-accent text-white py-4 rounded-lg font-bold text-lg hover:bg-red-700 transition-colors disabled:opacity-50"
@@ -304,7 +298,7 @@ const PaymentPage = ({ checkoutData, onNavigate }) => {
                 <Loader className="w-5 h-5 animate-spin" />
                 Yuklanmoqda...
               </span>
-            ) : t('payment.payWithPayme')}
+            ) : pending ? CALCULATING_LABEL : t('payment.payWithPayme')}
           </button>
         </div>
       </div>
