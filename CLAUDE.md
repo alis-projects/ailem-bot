@@ -23,7 +23,7 @@
 - **State**: React Context API (7 contexts — no Redux)
 - **Backend**: Supabase PostgreSQL + Storage
 - **Payments**: Payme (active), Click.uz (disabled in UI)
-- **Other**: React Quill (rich text editor), html5-qrcode (barcode scanning), Vitest (tests)
+- **Other**: React Quill (rich text editor), Vitest (tests)
 
 ## Quick Commands
 
@@ -78,7 +78,6 @@ src/
 ├── components/
 │   ├── admin/sections/      # 12 admin sections (CLAUDE.md)
 │   ├── admin/shared/        # APlusEditor, ErrorBoundary, StatCard
-│   ├── cashier/             # CashierMode.jsx (old web POS — switched off; POS will be a Flutter app)
 │   ├── pages/               # 17 customer pages (CLAUDE.md)
 │   ├── product/             # ProductCard, ProductDetails, APlusContent, ReviewSection, RelatedProducts
 │   ├── common/              # Carousel, CustomDropdown, CategoryFilter, TelegramChatButton, SkeletonCard, etc.

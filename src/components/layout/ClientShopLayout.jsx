@@ -24,9 +24,8 @@ export default function ClientShopLayout({ children }) {
   const onNavigate = useAppNavigate();
 
   // The role does not change the shop: customers and cashiers both get the
-  // header, cart, bottom menu, footer and support chat. (The cashier
-  // interface, CashierMode, is not wired; a role never opens the admin panel —
-  // that needs a Supabase admin session in admin_users.)
+  // header, cart, bottom menu, footer and support chat. Admin access requires
+  // a Supabase admin session and membership in admin_users.
 
   // Determine which page we're on from the pathname
   const isLoginPage = pathname === '/login';

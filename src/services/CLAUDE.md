@@ -33,7 +33,6 @@ The browser never decides an amount that is charged. Both routes below price a c
 - `getAll(preloadedReviews?)` — accepts pre-fetched reviews to avoid duplicate DB call
 - `getById(id)` — full product data including `description`, `images[]`, `a_plus_content`; called on ProductPage mount
 - `create(data)`, `update(id, updates)`, `delete(id)`, `toggleVisibility(id, visible)`
-- `findByBarcode(barcode)` — supports variant barcodes (POS use)
 - **Storage cleanup on delete**: removes main image, `images[]`, variant images from Supabase Storage via `extractStoragePath()` — non-blocking via `Promise.allSettled`
 
 ### essentialDataAPI
