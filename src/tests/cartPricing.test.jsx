@@ -3,15 +3,17 @@
 // «Savatga qo'shish» total applies the bulk tier for the chosen quantity.
 // Every amount is compared with priceOrder (goods only: self-pickup, no bonus).
 import React from 'react';
-import { fireEvent, render, screen } from '@testing-library/react';
-import { describe, expect, test, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { beforeEach, describe, expect, test, vi } from 'vitest';
+import { fakeCartQuoteFetch } from './helpers/fakeCartQuote';
 import { liveCartLines, productPageTotal, applicableTiers } from '../utils/cartPricing';
 import { calculateItemTotalWithTierGrouping } from '../utils/volumePricing';
 import { priceOrder, SELF_PICKUP_COURIER } from '../lib/orderPricing';
 import { formatPrice } from '../utils/helpers';
 
 const m = vi.hoisted(() => ({ cart: [], products: [] }));
-vi.mock('../services/api', () => ({ stockNotificationsAPI: { isSubscribed: vi.fn().mockResolvedValue(false) } }));
+vi.mock('../lib/supabase', () => ({ supabase: {} }));
+vi.mock('../services/api', async (importOriginal) => ({ ...(await importOriginal()), stockNotificationsAPI: { isSubscribed: vi.fn().mockResolvedValue(false) } }));
 vi.mock('../context/ToastContext', () => ({ useToast: () => ({ success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() }) }));
 vi.mock('./../components/product/APlusContent', () => ({ default: () => null }));
 vi.mock('../hooks/useCart', () => ({ useCart: () => ({ cartItems: m.cart, updateQuantity: vi.fn(), removeFromCart: vi.fn(), getCartTotal: () => 0 }) }));
@@ -37,6 +39,9 @@ const VAR = { id: 'var', name: 'Dasturxon', price: 60000, stock: 0, visible: tru
     { variant_id: 'qora', color: 'Qora', size: 'Katta', stock: 50, price: null, volume_pricing: null }
   ] };
 const PRODUCTS = [PLAIN, VAR];
+// the cart page asks POST /api/cart/quote; this answers with the real server rules
+let serverCatalog = PRODUCTS;
+beforeEach(() => { serverCatalog = PRODUCTS; global.fetch = fakeCartQuoteFetch(() => serverCatalog); });
 
 // cart lines as CartContext stores them (old prices)
 const line = (id, quantity, over = {}) => ({ cartItemId: `${id}-${over.variantId || ''}`, id, name: id, quantity, image: 'x.jpg', ...over });
@@ -111,8 +116,9 @@ describe('mixed bulk: same first-tier threshold combines different products', ()
     expect(live.reduce((s, i) => s + calculateItemTotalWithTierGrouping(i, live), 0)).toBe(310000);
   });
 
-  test('cart page shows 275 000 and says the products were combined', () => {
+  test('cart page shows 275 000 and says the products were combined', async () => {
     m.cart = cart();
+    serverCatalog = MIXED;
     render(
       <AdminContext.Provider value={{ products: MIXED }}>
         <UserContext.Provider value={{ user: null, toggleFavorite: vi.fn(), isFavorite: () => false }}>
@@ -120,7 +126,7 @@ describe('mixed bulk: same first-tier threshold combines different products', ()
         </UserContext.Provider>
       </AdminContext.Provider>
     );
-    expect(screen.getAllByText(formatPrice(275000)).length).toBeGreaterThan(0);
+    await waitFor(() => expect(screen.getAllByTestId('cart-subtotal')[0]).toHaveTextContent(formatPrice(275000)));
     expect(screen.getAllByText(/2 xil mahsulot birlashtirilgan \(5 dona jami\)/)).toHaveLength(2);
   });
 });
@@ -145,11 +151,12 @@ describe('pages', () => {
     </AdminContext.Provider>
   );
 
-  test('cart page: an old line shows the current price, the subtotal equals the server', () => {
+  test('cart page: an old line shows the current price, the subtotal equals the server', async () => {
     m.cart = [line('plain', 1, { price: 120000 }), line('var', 3, { price: 85000, variantId: 'oq', selectedColor: 'Oq', selectedSize: 'Katta' })];
     render(ctx(<CartPage onNavigate={vi.fn()} />));
     const s = server(m.cart).subtotal;                                    // 100 000 + 3 × 70 000
     expect(s).toBe(310000);
+    await waitFor(() => expect(screen.getAllByTestId('cart-subtotal')[0]).toHaveTextContent(formatPrice(s)));
     expect(screen.getAllByText(formatPrice(100000)).length).toBeGreaterThan(0);
     // both lines were added at old prices (120 000 → 100 000; variant 85 000 → 80 000)
     expect(screen.getAllByRole('note').map(n => n.textContent)).toEqual([

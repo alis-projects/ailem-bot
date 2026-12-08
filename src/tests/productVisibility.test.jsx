@@ -2,7 +2,7 @@
 // cart helpers and the cart page (unit level; end to end in
 // productVisibility.localdb.test.js).
 import React from 'react';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 const m = vi.hoisted(() => ({ cart: [], products: [], remove: vi.fn(), single: null }));
@@ -19,6 +19,7 @@ import { AdminContext } from '../context/AdminContext';
 import { UserContext } from '../context/UserContext';
 import { CartContext } from '../context/CartContext';
 import CartPage from '../components/pages/CartPage';
+import { fakeCartQuoteFetch } from './helpers/fakeCartQuote';
 import { getUnavailableCartItems, getVisibleCartItems } from '../utils/helpers';
 import { getProductById } from '../lib/data';
 import { middleware } from '../../middleware';
@@ -51,14 +52,17 @@ describe('CartPage', () => {
       </UserContext.Provider>
     </AdminContext.Provider>
   );
-  beforeEach(() => { m.remove.mockClear(); });
+  // the server catalog = the customer catalog (hidden products are not priced)
+  beforeEach(() => { m.remove.mockClear(); global.fetch = fakeCartQuoteFetch(() => m.products); });
 
-  test('an item hidden after being added is listed as unavailable, checkout is blocked until it is removed', () => {
-    m.products = [{ id: A, name: 'On sale', visible: true, variants: [], stock: 5 }];   // customer catalog: H not delivered
+  test('an item hidden after being added is listed as unavailable, checkout is blocked until it is removed', async () => {
+    m.products = [{ id: A, name: 'On sale', price: 50000, visible: true, variants: [], stock: 5 }];   // customer catalog: H not delivered
     m.cart = [line(A, 'On sale'), line(H, 'Hidden later')];
     const onNavigate = vi.fn();
     renderCart(onNavigate);
-    const alert = screen.getByRole('alert');
+    // after the server answer (H unavailable on the server too)
+    await screen.findAllByRole('button', { name: /buyurtma|checkout|rasmiylashtirish/i });
+    const alert = screen.getByText("Sotuvda yo'q mahsulotlar").closest('[role="alert"]');
     expect(alert).toHaveTextContent("Sotuvda yo'q mahsulotlar");
     expect(alert).toHaveTextContent('Hidden later');
     for (const b of screen.getAllByRole('button', { name: /buyurtma|checkout|rasmiylashtirish/i })) expect(b).toBeDisabled();
@@ -66,11 +70,12 @@ describe('CartPage', () => {
     expect(m.remove).toHaveBeenCalledWith(`c-${H}`);
   });
 
-  test('all items on sale: no warning, checkout enabled', () => {
-    m.products = [{ id: A, name: 'On sale', visible: true, variants: [], stock: 5 }];
+  test('all items on sale: no warning, checkout enabled', async () => {
+    m.products = [{ id: A, name: 'On sale', price: 50000, visible: true, variants: [], stock: 5 }];
     m.cart = [line(A, 'On sale')];
     const onNavigate = vi.fn();
     renderCart(onNavigate);
+    await waitFor(() => expect(screen.getAllByTestId('cart-subtotal')[0]).toHaveTextContent(/50\s?000/));
     expect(screen.queryByRole('alert')).toBeNull();
     const buttons = screen.getAllByRole('button', { name: /buyurtma|checkout|rasmiylashtirish/i });
     expect(buttons.every(b => !b.disabled)).toBe(true);
