@@ -16,7 +16,7 @@ All API modules auto-transform DB snake_case ↔ app camelCase.
 
 The browser never decides an amount that is charged. Both routes below price a cart with `src/lib/orderPricing.js` from live data loaded by `src/lib/orderRequest.js` (`parseLines`, `resolveDelivery`, `loadPricingData`, `readBonusBalance`):
 
-- `POST /api/cart/quote` — **read-only**. `quoteCart()` reports every problem per line (`ok` / `out_of_stock` with summed `requested` + `available` / `bad_quantity` / `unavailable` / `variant_unavailable`), `subtotal` = goods, `delivery` = `null` until a courier is chosen, `total` only when the order is valid. It does not call `expire_unpaid_orders()`; `readBonusBalance` adds the points that function would release (unpaid > 24 h) without writing.
+- `POST /api/cart/quote` — **read-only**. `quoteCart()` reports every problem per line (`ok` / `out_of_stock` with summed `requested` + `available` / `bad_quantity` / `unavailable` / `variant_unavailable`), `subtotal` = goods, `delivery` = `null` until a courier is chosen, `total` only when the order is valid (`valid` = priceable; contact/address are checked only at create; bonus figures are final only when valid). It does not call `expire_unpaid_orders()`; `readBonusBalance` adds the points that function would release (unpaid > 24 h) without writing.
 - `POST /api/orders` — `priceOrder()` (strict: throws the first problem, same codes/messages) for `quote` and `create`; `create` re-prices and requires `expectedTotal` to equal the server total (409 `TOTAL_MISMATCH`).
 - For a valid cart both give the same total (tests: `cartQuote.test.js`, `cartQuoteRoute.test.js`). Change pricing rules only in `orderPricing.js`, never in one route.
 

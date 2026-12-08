@@ -248,6 +248,7 @@ const LINE_STATUS = { BAD_QUANTITY: 'bad_quantity', PRODUCT_UNAVAILABLE: 'unavai
  *   subtotal   the goods: the sum of the priced lines
  *   delivery        null when no courier was chosen; otherwise the fee or a problem
  *   bonus           balance, pointValue, maxPoints, available, used, discount
+ *                   (final only when valid: computed on the priced lines)
  *   problems        every PricingError priceOrder could throw, as {code, message, details}
  *   total           the amount to pay, ONLY when the order is valid (no
  *                   problems and a priced delivery); null otherwise. For a
@@ -270,7 +271,7 @@ export function quoteCart({ lines, products, shippingRates = [], bonusConfig = n
     if (error) {
       problems.push(problemOf(error));
       const productId = error.details?.productId ?? (typeof line?.productId === 'string' ? line.productId : null);
-      outLines[index] = { index, productId, quantity: line?.quantity ?? null, status: LINE_STATUS[error.code], code: error.code, message: error.message };
+      outLines[index] = { index, productId, quantity: typeof line?.quantity === 'number' && Number.isFinite(line.quantity) ? line.quantity : null, status: LINE_STATUS[error.code], code: error.code, message: error.message };
     } else {
       resolved.push(r);
     }

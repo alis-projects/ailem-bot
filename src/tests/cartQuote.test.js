@@ -116,6 +116,7 @@ describe('quoteCart: the 11 scenarios of PRICING-DIVERGENCE.md', () => {
   test('10. a fractional quantity: bad_quantity, not priced', () => {
     const q = expectSameRules(base({ lines: [{ productId: P1, quantity: 2.5 }] }));
     expect(q.lines[0]).toMatchObject({ status: 'bad_quantity', code: 'BAD_QUANTITY' });
+    expect(quoteCart(base({ lines: [{ productId: P1, quantity: { a: 1 } }] })).lines[0].quantity).toBeNull();
     expect(q.subtotal).toBe(0);
   });
 

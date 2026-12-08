@@ -21,6 +21,12 @@
 //             `problems` says why. For a valid order it equals the total
 //             POST /api/orders computes; creation still re-prices and checks
 //             expectedTotal.
+//   valid     means PRICEABLE: name, phone, Yandex district and BTS address are
+//             checked only by POST /api/orders create (400 BAD_DELIVERY)
+//   bonus     used/discount are final only when valid. The stale-order
+//             cutoff uses this server's clock, expire_unpaid_orders() the
+//             database's: at the 24 h boundary the two may differ for
+//             seconds; create re-prices, so expectedTotal catches it.
 import { NextResponse } from 'next/server';
 import { createServerSupabaseClient } from '../../../../src/lib/supabase-server';
 import { rateLimit } from '../../../../src/lib/rate-limit';
