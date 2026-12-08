@@ -11,6 +11,7 @@ import { calculateItemTotalWithTierGrouping } from '../../utils/volumePricing';
 import { liveCartLines } from '../../utils/cartPricing';
 import { useBackButton } from '../../hooks/useBackButton';
 import CustomDropdown from '../common/CustomDropdown';
+import BtsEstimate from '../checkout/BtsEstimate';
 import { usersAPI } from '../../services/api';
 import { useToast } from '../../context/ToastContext';
 import {
@@ -111,6 +112,8 @@ const CheckoutPage = ({ onNavigate }) => {
 
   // BTS specific state
   const [btsAddress, setBtsAddress] = useState('');
+  // BTS city picked for the price estimate (optional; stored with the order)
+  const [btsCity, setBtsCity] = useState(null);
 
   // Get all courier services including Yandex, BTS, and self-pickup
   const allCouriers = ["O'zi olib ketish", 'Yandex', 'BTS', ...getCourierServices()];
@@ -309,6 +312,7 @@ const CheckoutPage = ({ onNavigate }) => {
       deliveryInfo = {
         courier: pickupCourier,
         address: btsAddress,
+        ...(btsCity ? { region: btsCity.regionName, city: btsCity.cityName, btsCityCode: btsCity.cityCode } : {}),
         type: 'bts_delivery',
         fullName: formData.fullName,
         phone: formData.phone
@@ -497,6 +501,7 @@ const CheckoutPage = ({ onNavigate }) => {
                     required
                   />
                 </div>
+                <BtsEstimate cartItems={liveCartItems} onCityChange={setBtsCity} />
                 <div className="bg-blue-50 border border-blue-200 rounded-lg p-3 text-sm">
                   <p className="text-blue-800 font-medium" data-bts-note>
                     {BTS_PAID_ON_RECEIPT}

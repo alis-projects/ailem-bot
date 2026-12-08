@@ -1027,6 +1027,8 @@ export function buildCheckoutRequest(user, cartItems, checkoutData) {
       pickupPointId: checkoutData?.pickupPoint?.id ?? null,
       district: checkoutData?.district || null,
       address: checkoutData?.address || null,
+      // BTS: region / city chosen for the price estimate (display only)
+      ...(checkoutData?.btsCityCode ? { region: checkoutData.region || null, city: checkoutData.city || null, btsCityCode: checkoutData.btsCityCode } : {}),
       fullName: checkoutData?.fullName,
       phone: checkoutData?.phone
     },

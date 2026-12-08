@@ -84,3 +84,8 @@ export function deliveryFeeNote(courierOrOrder) {
   if (isBtsDelivery(courierOrOrder)) return BTS_PAID_ON_RECEIPT;
   return null;
 }
+
+// BTS estimate at checkout (src/lib/btsClient.js via /api/delivery/bts)
+export const BTS_ESTIMATE_LABEL = 'Taxminiy narx';
+export const BTS_ESTIMATE_NOTE = "Bu taxminiy narx: buyurtma summasiga kiritilmagan, BTS'ga qabul qilishda to'lanadi";
+export const BTS_UNAVAILABLE_MESSAGE = "BTS narxini hozir hisoblab bo'lmadi. Yetkazib berish narxi qabul qilishda to'lanadi";
