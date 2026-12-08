@@ -13,6 +13,18 @@ export default function PaymentStatusRoute() {
   const orderId = searchParams.get('order');
   const paymentMethod = searchParams.get('method');
 
+  // Capture the return token and browser ownership separately for each order.
+  return (
+    <PaymentStatusForOrder
+      key={orderId}
+      orderId={orderId}
+      paymentMethod={paymentMethod}
+      onNavigate={onNavigate}
+    />
+  );
+}
+
+function PaymentStatusForOrder({ orderId, paymentMethod, onNavigate }) {
   // The order's status token comes in the URL fragment (#t=…) of the Payme
   // return link — never in the query, so it is not sent to the server, not
   // logged and not passed on as Referer. It is read during the first render

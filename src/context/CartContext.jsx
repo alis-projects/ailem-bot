@@ -1,4 +1,4 @@
-import { createContext, useState, useEffect, useContext, useRef } from 'react';
+import { createContext, useState, useEffect, useContext, useRef, useCallback } from 'react';
 import { saveToLocalStorage, loadFromLocalStorage } from '../utils/helpers';
 import { usersAPI } from '../services/api';
 import { UserContext } from './UserContext';
@@ -155,9 +155,9 @@ export const CartProvider = ({ children }) => {
     );
   };
 
-  const clearCart = () => {
+  const clearCart = useCallback(() => {
     setCartItems([]);
-  };
+  }, []);
 
   const getCartItemsCount = () => {
     return cartItems.reduce((count, item) => count + item.quantity, 0);

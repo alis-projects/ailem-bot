@@ -1,104 +1,48 @@
-import { useState, useEffect, useCallback, useContext } from 'react';
+import { useState, useEffect, useContext } from 'react';
 import { t } from "../../utils/translation-fallback";
 import { CheckCircle, Loader, LogIn } from 'lucide-react';
 import { ordersAPI } from '../../services/api';
 import { useCart } from '../../hooks/useCart';
 import { UserContext } from '../../context/UserContext';
 
-const PaymentStatusPage = ({ orderId, paymentMethod, statusToken = null, ownPending = false, onNavigate }) => {
-  const { clearCart } = useCart();
-  const { user } = useContext(UserContext);
-  const [status, setStatus] = useState('checking'); // checking, success, failed, timeout, error
-  const [order, setOrder] = useState(null);
-  const [checkCount, setCheckCount] = useState(0);
-  const [networkError, setNetworkError] = useState(false);
-  const maxChecks = 6; // Check 6 times over ~20 seconds
+const MAX_CHECKS = 6;
+const CHECK_DELAY_MS = 3000;
 
-  // Log when component mounts
-  useEffect(() => {
-    console.log('💳 PaymentStatusPage mounted:', { orderId, paymentMethod });
-  }, []);
-
-  // Safety check - if no orderId provided, show error
+function PaymentStatusPage({ orderId, onNavigate, ...props }) {
   if (!orderId) {
-    console.error('❌ PaymentStatusPage: No orderId provided');
-
     return (
       <div className="min-h-screen flex flex-col items-center justify-center p-6">
         <div className="bg-red-50 border border-red-200 rounded-lg p-6 max-w-md">
           <div className="text-center mb-4">
             <div className="text-6xl mb-2">❌</div>
             <h2 className="text-xl font-bold text-gray-900 mb-2">
-              Invalid Payment Link
+              {"To'lov havolasi noto'g'ri"}
             </h2>
           </div>
           <p className="text-gray-700 mb-4 text-center">
-            No order ID found. Please check your payment link or try again.
+            {"Buyurtma raqami topilmadi. Iltimos, to'lov havolasini tekshiring."}
           </p>
           <button
             onClick={() => onNavigate('home')}
             className="w-full bg-accent text-white py-3 rounded-lg font-semibold hover:bg-red-700 transition"
           >
-            Back to Home
+            {t('payment.backToHome')}
           </button>
         </div>
       </div>
     );
   }
 
-  const checkOrderStatus = useCallback(async () => {
-    try {
-      console.log('🔍 Checking order status for:', orderId);
-      // getSelfByRef (RPC) fetches this single order by its ref — customers use the
-      // anon key, for which blanket SELECT on `orders` is blocked by RLS.
-      const orderData = await ordersAPI.getSelfByRef(orderId, statusToken);
-      // Seeing the result and clearing the cart are separate:
-      //  - what is shown comes from the server (owner / token / public)
-      //  - the cart is cleared only in the browser that started THIS payment
-      //    (ownPending: pendingPayment of this order or the tab flag), also for
-      //    orders without a token; a Payme link opened in another browser
-      //    shows the result but leaves that browser's cart alone
-      const clearsCart = ownPending === true;
-      console.log('📦 Order data received:', {
-        id: orderData.id,
-        status: orderData.status,
-        paymentMethod: orderData.paymentMethod
-      });
+  return <OrderPaymentStatus key={orderId} orderId={orderId} onNavigate={onNavigate} {...props} />;
+}
 
-      if (orderData.status === 'approved') {
-        console.log('✅ Payment successful!');
-        if (clearsCart) clearCart();
-
-        // Bonus points used in this order were reserved on the server when the
-        // order was created and are settled by the database when the payment is
-        // confirmed (add-order-bonus-reservation.sql) — nothing to do here.
-
-        setStatus('success');
-        setOrder(orderData);
-
-        // Auto-redirect to order details page after 4 seconds (only for logged-in users)
-        // Guest users see a login prompt instead
-        if (!user?.isGuest && orderData.access === 'owner') {
-          setTimeout(() => {
-            onNavigate('orderDetails', { orderId });
-          }, 4000);
-        }
-        return true; // Payment confirmed
-      } else if (orderData.status === 'rejected' || orderData.status === 'failed') {
-        console.log('❌ Payment failed/rejected');
-        setStatus('failed');
-        setOrder(orderData);
-        return true; // Payment failed
-      }
-
-      console.log('⏳ Payment still pending...');
-      return false; // Still pending
-    } catch (error) {
-      console.error('❌ Failed to check order status:', error);
-      setNetworkError(true);
-      return false;
-    }
-  }, [orderId, statusToken, ownPending, onNavigate]);
+function OrderPaymentStatus({ orderId, paymentMethod, statusToken = null, ownPending = false, onNavigate }) {
+  const { clearCart } = useCart();
+  const { user } = useContext(UserContext);
+  const [status, setStatus] = useState('checking');
+  const [order, setOrder] = useState(null);
+  const [checkCount, setCheckCount] = useState(0);
+  const [networkError, setNetworkError] = useState(false);
 
   const resetAndRetry = () => {
     setStatus('checking');
@@ -110,44 +54,55 @@ const PaymentStatusPage = ({ orderId, paymentMethod, statusToken = null, ownPend
     if (status !== 'checking') return;
 
     let cancelled = false;
-    const timeouts = [];
+    let timer;
 
-    // Check immediately on mount, then every 3 seconds up to 6 times (18 seconds total)
-    const checkNow = async () => {
+    async function check(attempt) {
       if (cancelled) return;
 
-      // First check immediately
-      const isComplete = await checkOrderStatus();
-      if (cancelled || isComplete) return;
-      setCheckCount(1);
+      try {
+        const result = await ordersAPI.getSelfByRef(orderId, statusToken);
+        if (cancelled) return;
 
-      // Schedule remaining checks
-      for (let i = 1; i < maxChecks; i++) {
-        const timeout = setTimeout(async () => {
-          if (cancelled) return;
-          const isComplete = await checkOrderStatus();
-          if (cancelled || isComplete) return;
+        if (result.status === 'approved') {
+          // Access to the order comes from the server. Only the browser that
+          // started this payment may clear its cart, even for a public result.
+          if (ownPending === true) clearCart();
+          setOrder(result);
+          setStatus('success');
+          return;
+        }
 
-          setCheckCount(i + 1);
-
-          // If this was the last check, show timeout
-          if (i === maxChecks - 1) {
-            setStatus('timeout');
-          }
-        }, i * 3000); // 3 seconds, 6 seconds, 9 seconds, etc.
-
-        timeouts.push(timeout);
+        if (result.status === 'rejected' || result.status === 'failed') {
+          setOrder(result);
+          setStatus('failed');
+          return;
+        }
+      } catch (error) {
+        if (cancelled) return;
+        console.error('Failed to check order status:', error);
+        setNetworkError(true);
       }
-    };
 
-    checkNow();
+      setCheckCount(attempt);
+      if (attempt === MAX_CHECKS) {
+        setStatus('timeout');
+      } else {
+        timer = setTimeout(() => check(attempt + 1), CHECK_DELAY_MS);
+      }
+    }
 
-    // Cleanup function
+    check(1);
     return () => {
       cancelled = true;
-      timeouts.forEach(timeout => clearTimeout(timeout));
+      clearTimeout(timer);
     };
-  }, [status, checkOrderStatus]); // Only depend on status and memoized checkOrderStatus
+  }, [status, orderId, statusToken, ownPending, clearCart]);
+
+  useEffect(() => {
+    if (status !== 'success' || user?.isGuest || order?.access !== 'owner') return;
+    const timer = setTimeout(() => onNavigate('orderDetails', { orderId }), 4000);
+    return () => clearTimeout(timer);
+  }, [status, user?.isGuest, order?.access, onNavigate, orderId]);
 
   if (status === 'checking') {
     return (
@@ -160,7 +115,7 @@ const PaymentStatusPage = ({ orderId, paymentMethod, statusToken = null, ownPend
           {t('payment.pleaseWait')}
         </p>
         <p className="text-sm text-gray-500">
-          {checkCount} / {maxChecks}
+          {checkCount} / {MAX_CHECKS}
         </p>
         {networkError && (
           <p className="text-sm text-orange-500 mt-2">
@@ -289,11 +244,11 @@ const PaymentStatusPage = ({ orderId, paymentMethod, statusToken = null, ownPend
           <div className="text-center mb-4">
             <div className="text-6xl mb-2">⏳</div>
             <h2 className="text-xl font-bold text-gray-900 mb-2">
-              Payment Being Processed
+              {"To'lov tekshirilmoqda"}
             </h2>
           </div>
           <p className="text-gray-700 mb-4 text-center">
-            Your payment is taking longer than usual to confirm.
+            To‘lovni tasdiqlash odatdagidan ko‘proq vaqt olyapti.
           </p>
           <div className="bg-blue-50 border border-blue-200 rounded-lg p-4 mb-4">
             <p className="text-sm text-gray-700 mb-2">
@@ -304,20 +259,20 @@ const PaymentStatusPage = ({ orderId, paymentMethod, statusToken = null, ownPend
             </p>
           </div>
           <p className="text-sm text-gray-600 mb-6 text-center">
-            Your order will be updated automatically. You can also check your orders page anytime.
+            Buyurtma holati avtomatik yangilanadi. Uni buyurtmalar sahifasida ham tekshirishingiz mumkin.
           </p>
           <div className="space-y-3">
             <button
               onClick={resetAndRetry}
               className="w-full bg-accent text-white py-3 rounded-lg font-semibold hover:bg-red-700 transition"
             >
-              🔄 Check Again
+              {t('payment.tryAgain')}
             </button>
             <button
               onClick={() => onNavigate('orderHistory')}
               className="w-full bg-gray-200 text-gray-900 py-3 rounded-lg font-semibold hover:bg-gray-300 transition"
             >
-              View My Orders
+              Buyurtmalarim
             </button>
           </div>
         </div>
@@ -326,6 +281,6 @@ const PaymentStatusPage = ({ orderId, paymentMethod, statusToken = null, ownPend
   }
 
   return null;
-};
+}
 
 export default PaymentStatusPage;
