@@ -122,7 +122,7 @@ Run the full QA checklist:
 - [ ] Manual payment screenshot upload
 - [ ] Admin login → orders, products, audit log
 - [ ] Two-way support chat (open chat, send message, reply from Telegram)
-- [ ] `/api/payme-webhook` reachable: `curl -i https://staging.ailem.uz/api/payme-debug`
+- [ ] `/api/payme-webhook` reachable and rejects calls without the key: `curl -s -X POST https://staging.ailem.uz/api/payme-webhook -H 'content-type: application/json' -d '{}'` → JSON-RPC error `-32504`
 
 ## 8. DNS cutover
 
