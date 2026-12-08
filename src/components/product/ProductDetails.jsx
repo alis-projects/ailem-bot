@@ -15,8 +15,7 @@ const ProductDetails = ({ product, onAddToCart, onNavigate }) => {
   const { user } = useContext(UserContext);
   const toast = useToast();
   const [currentImageIndex, setCurrentImageIndex] = useState(0);
-  const [selectedColor, setSelectedColor] = useState(null);
-  const [selectedSize, setSelectedSize] = useState(null);
+  const [selection, setSelection] = useState(null);
   // Shown when a colour change had to switch the size: { from, to, color }
   const [sizeNote, setSizeNote] = useState(null);
   const [quantity, setQuantity] = useState(1);
@@ -47,6 +46,14 @@ const ProductDetails = ({ product, onAddToCart, onNavigate }) => {
     ? product.sizes
     : (hasVariants ? [...new Set(product.variants.map(v => v.size).filter(Boolean))] : []);
 
+  // Derive the default on the first render so an in-stock variant is ready
+  // before rendering availability or checking notification subscriptions.
+  const availableColors = hasVariants ? getAvailableColors(product.variants) : productColors;
+  const selectedForProduct = selection && selection.productId === product.id;
+  const selectedColor = selectedForProduct ? selection.color : availableColors[0] ?? null;
+  const availableSizes = hasVariants ? getAvailableSizesForColor(product.variants, selectedColor) : productSizes;
+  const selectedSize = selectedForProduct ? selection.size : availableSizes[0] ?? null;
+
   // Get current variant if both color and size are selected
   const currentVariant = hasVariants && selectedColor && selectedSize
     ? findVariant(product.variants, selectedColor, selectedSize)
@@ -71,46 +78,24 @@ const ProductDetails = ({ product, onAddToCart, onNavigate }) => {
   // Get price range for display when no variant is selected
   const priceRange = hasVariants ? getVariantPriceRange(product.variants, product.price) : null;
 
-  // Get available colors (those with stock)
-  const availableColors = hasVariants ? getAvailableColors(product.variants) : productColors;
-
-  // Get available sizes for selected color
-  const availableSizes = hasVariants && selectedColor
-    ? getAvailableSizesForColor(product.variants, selectedColor)
-    : productSizes;
-
-  // Reset selected color/size when product changes
+  // A selection note belongs to the product on which it was shown.
   useEffect(() => {
     setSizeNote(null);
-    if (hasVariants) {
-      const colors = getAvailableColors(product.variants);
-      if (colors.length > 0) {
-        setSelectedColor(colors[0]);
-        const sizesForColor = getAvailableSizesForColor(product.variants, colors[0]);
-        setSelectedSize(sizesForColor[0] || null);
-      } else {
-        setSelectedColor(null);
-        setSelectedSize(null);
-      }
-    } else if (productColors.length > 0 || productSizes.length > 0) {
-      setSelectedColor(productColors[0] || null);
-      setSelectedSize(productSizes[0] || null);
-    }
   }, [product.id]);
 
   // Another colour: keep the size if this colour has it in stock, otherwise
   // select a size of this colour that is in stock and say so
   const handleColorSelect = (color) => {
-    setSelectedColor(color);
-    if (!hasVariants) return;
-    const { size, kept } = pickSizeForColor(product.variants, color, selectedSize);
-    setSizeNote(!kept && selectedSize && size && size !== selectedSize ? { from: selectedSize, to: size, color } : null);
-    setSelectedSize(size);
+    const { size, kept } = hasVariants
+      ? pickSizeForColor(product.variants, color, selectedSize)
+      : { size: selectedSize, kept: true };
+    setSizeNote(!kept && selectedSize && size ? { from: selectedSize, to: size, color } : null);
+    setSelection({ productId: product.id, color, size });
   };
 
   const handleSizeSelect = (size) => {
     setSizeNote(null);
-    setSelectedSize(size);
+    setSelection({ productId: product.id, color: selectedColor, size });
   };
 
   // Reset to first image when variant changes
