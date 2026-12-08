@@ -64,8 +64,6 @@ app/                         # Next.js App Router
 │   ├── auth/telegram-login/route.js
 │   ├── payme-webhook/route.js
 │   ├── click-webhook/route.js
-│   ├── payme-debug/route.js
-│   ├── create-invoice/route.js
 │   └── support/
 │       ├── webhook/route.js   # Telegram webhook → saves admin replies to DB
 │       ├── messages/route.js  # GET — poll messages for session
@@ -298,9 +296,7 @@ https://api.telegram.org/bot{TOKEN}/setWebhook?url=https://www.ailem.uz/api/supp
 | `/api/auth/telegram-login` | GET | Telegram Login Widget callback |
 | `/api/payme-webhook` | POST | Payme payment confirmation (updates order + inventory + bonus) |
 | `/api/click-webhook` | POST | Click payment callback |
-| `/api/payme-debug` | GET | Debug Payme integration |
 | `/api/orders` | POST | Customer checkout: server-side pricing (`src/lib/orderPricing.js`) + order insert (service role); `quote` / `create` with `expectedTotal` (409 on mismatch) |
-| `/api/create-invoice` | POST | Invoice generation |
 | — | — | Shipping rates / pickup points: admin writes go through RPCs `admin_save_shipping_rate`, `admin_delete_shipping_rate`, `admin_save_pickup_point`, `admin_delete_pickup_point` (`add-delivery-admin-rpcs.sql`, change + audit row in one transaction) |
 | `/api/support/message` | POST | Send user message + forward to Telegram |
 | `/api/support/messages` | GET | Poll messages by session_id |

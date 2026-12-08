@@ -64,8 +64,6 @@ app/                         # Next.js App Router
 │   ├── auth/telegram-login/route.js
 │   ├── payme-webhook/route.js
 │   ├── click-webhook/route.js
-│   ├── payme-debug/route.js
-│   ├── create-invoice/route.js
 │   └── support/
 │       ├── webhook/route.js   # Telegram webhook → saves admin replies to DB
 │       ├── messages/route.js  # GET — poll messages for session
@@ -294,8 +292,6 @@ https://api.telegram.org/bot{TOKEN}/setWebhook?url=https://www.ailem.uz/api/supp
 | `/api/auth/telegram-login` | GET | Telegram Login Widget callback |
 | `/api/payme-webhook` | POST | Payme payment confirmation (updates order + inventory + bonus) |
 | `/api/click-webhook` | POST | Click payment callback |
-| `/api/payme-debug` | GET | Debug Payme integration |
-| `/api/create-invoice` | POST | Invoice generation |
 | `/api/support/message` | POST | Send user message + forward to Telegram |
 | `/api/support/messages` | GET | Poll messages by session_id |
 | `/api/support/webhook` | POST | Receive Telegram replies from admin |
