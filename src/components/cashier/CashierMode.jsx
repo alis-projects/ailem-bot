@@ -23,12 +23,7 @@ import { UserContext } from '../../context/UserContext';
 import { productsAPI, ordersAPI, walkInCustomersAPI } from '../../services/api';
 import { formatPrice } from '../../utils/helpers';
 import { useToast } from '../../context/ToastContext';
-import {
-  getVolumePricedUnit,
-  getVolumeDiscountDescription,
-  getTierThreshold,
-  getTierGroupQuantity
-} from '../../utils/volumePricing';
+import { effectiveVariantPrice } from '../../utils/variants';
 
 const CashierMode = () => {
   const { user } = useContext(UserContext);
@@ -317,20 +312,7 @@ const CashierMode = () => {
 
   // Cart functions
   const addToCart = useCallback((product, variant = null) => {
-    // Use variant's volume_pricing and weight if available
-    const overrides = {};
-    if (variant?.volume_pricing?.length > 0) overrides.volume_pricing = variant.volume_pricing;
-    if (variant?.weight) overrides.weight = variant.weight;
-    const effectiveProduct = Object.keys(overrides).length > 0
-      ? { ...product, ...overrides }
-      : product;
-
-    console.log('🛒 Adding to cart:', {
-      name: effectiveProduct.name,
-      price: effectiveProduct.price,
-      volume_pricing: effectiveProduct.volume_pricing,
-      variant: variant
-    });
+    const effectiveProduct = variant?.weight ? { ...product, weight: variant.weight } : product;
 
     setCart(prev => {
       const existingIndex = prev.findIndex(item =>
@@ -348,7 +330,7 @@ const CashierMode = () => {
         product: effectiveProduct,
         variant,
         quantity: 1,
-        price: variant?.price || effectiveProduct.price
+        price: effectiveVariantPrice(variant, product.price)
       }];
     });
   }, []);
@@ -378,68 +360,8 @@ const CashierMode = () => {
     setCart([]);
   };
 
-  // Group cart items by tier threshold for tier-based volume pricing
-  const groupCashierCartByTier = () => {
-    const tierGroups = {};
-    cart.forEach(item => {
-      const threshold = getTierThreshold(item.product.volume_pricing);
-      if (threshold !== null) {
-        if (!tierGroups[threshold]) {
-          tierGroups[threshold] = [];
-        }
-        tierGroups[threshold].push(item);
-      }
-    });
-    return tierGroups;
-  };
-
-  // Get combined quantity for an item's tier group
-  const getTierCombinedQty = (item) => {
-    const threshold = getTierThreshold(item.product.volume_pricing);
-    if (threshold === null) return item.quantity;
-
-    const tierGroups = groupCashierCartByTier();
-    const sameThresholdItems = tierGroups[threshold] || [];
-    return sameThresholdItems.reduce((total, i) => total + i.quantity, 0);
-  };
-
-  // Calculate totals with tier-based volume pricing
-  const cartTotal = cart.reduce((sum, item) => {
-    const basePrice = item.variant?.price || item.product.price;
-    const volumePricing = item.product.volume_pricing;
-
-    // Use combined quantity from same-tier products
-    const combinedQty = getTierCombinedQty(item);
-    const effectivePrice = getVolumePricedUnit(combinedQty, basePrice, volumePricing);
-    const itemTotal = effectivePrice * item.quantity;
-
-    console.log('💰 Cart item calculation:', {
-      name: item.product.name,
-      qty: item.quantity,
-      combinedQty,
-      basePrice,
-      effectivePrice,
-      itemTotal
-    });
-    return sum + itemTotal;
-  }, 0);
+  const cartTotal = cart.reduce((sum, item) => sum + item.price * item.quantity, 0);
   const changeAmount = cashReceived ? Number(cashReceived) - cartTotal : 0;
-
-  // Helper to get effective price for display (using tier-based grouping)
-  const getEffectivePrice = (item) => {
-    const basePrice = item.variant?.price || item.product.price;
-    const volumePricing = item.product.volume_pricing;
-    const combinedQty = getTierCombinedQty(item);
-    return getVolumePricedUnit(combinedQty, basePrice, volumePricing);
-  };
-
-  // Helper to check if volume discount is applied (using tier-based grouping)
-  const getDiscount = (item) => {
-    const basePrice = item.variant?.price || item.product.price;
-    const volumePricing = item.product.volume_pricing;
-    const combinedQty = getTierCombinedQty(item);
-    return getVolumeDiscountDescription(combinedQty, basePrice, volumePricing);
-  };
 
   // Process cash checkout
   const processCashCheckout = async () => {
@@ -476,17 +398,14 @@ const CashierMode = () => {
         walk_in_customer_name: selectedCustomer?.name || null,
         walk_in_customer_phone: selectedCustomer?.phone || customerPhone || null,
         items: cart.map(item => {
-          const basePrice = item.variant?.price || item.product.price;
-          // Use tier-based combined quantity for effective price
-          const combinedQty = getTierCombinedQty(item);
-          const effectivePrice = getVolumePricedUnit(combinedQty, basePrice, item.product.volume_pricing);
+          const { volume_pricing, ...variant } = item.variant || {};
           return {
             id: item.product.id,
             name: item.product.name,
-            price: effectivePrice, // Use tier-based volume-discounted price
-            basePrice: basePrice, // Store original price for reference
+            price: item.price,
+            basePrice: item.price,
             quantity: item.quantity,
-            variant: item.variant,
+            variant: item.variant ? variant : null,
             // permanent variant id + colour/size at sale time (order history)
             ...(item.variant?.variant_id ? { variantId: item.variant.variant_id } : {}),
             ...(item.variant ? { color: item.variant.color || null, size: item.variant.size || null } : {}),
@@ -726,65 +645,47 @@ const CashierMode = () => {
             </div>
           ) : (
             <div className="space-y-3 max-h-64 overflow-y-auto">
-              {cart.map((item, index) => {
-                const discount = getDiscount(item);
-                const effectivePrice = getEffectivePrice(item);
-                const basePrice = item.variant?.price || item.product.price;
-                const itemTotal = effectivePrice * item.quantity;
-
-                return (
-                  <div key={index} className="flex items-center gap-3 p-2 bg-gray-50 rounded-lg">
-                    <img
-                      src={item.product.image}
-                      alt={item.product.name}
-                      className="w-12 h-12 rounded-lg object-cover"
-                    />
-                    <div className="flex-1 min-w-0">
-                      <p className="font-medium text-gray-900 truncate text-sm">{item.product.name}</p>
-                      {item.variant && (
-                        <p className="text-xs text-gray-500">
-                          {item.variant.color} / {item.variant.size}
-                        </p>
-                      )}
-                      <div className="text-sm">
-                        {discount ? (
-                          <>
-                            <span className="text-gray-400 line-through mr-1">{formatPrice(basePrice)}</span>
-                            <span className="text-green-600 font-medium">{formatPrice(effectivePrice)}</span>
-                            <span className="text-gray-500"> x {item.quantity}</span>
-                            <span className="ml-1 text-xs text-orange-500 font-medium">(-{formatPrice(discount.savingsTotal)})</span>
-                          </>
-                        ) : (
-                          <span className="text-green-600 font-medium">
-                            {formatPrice(effectivePrice)} x {item.quantity}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <button
-                        onClick={() => updateQuantity(index, -1)}
-                        className="w-8 h-8 rounded-full bg-gray-200 flex items-center justify-center hover:bg-gray-300"
-                      >
-                        <Minus className="w-4 h-4" />
-                      </button>
-                      <span className="w-8 text-center font-medium">{item.quantity}</span>
-                      <button
-                        onClick={() => updateQuantity(index, 1)}
-                        className="w-8 h-8 rounded-full bg-green-500 text-white flex items-center justify-center hover:bg-green-600"
-                      >
-                        <Plus className="w-4 h-4" />
-                      </button>
-                      <button
-                        onClick={() => removeFromCart(index)}
-                        className="w-8 h-8 rounded-full bg-red-100 text-red-500 flex items-center justify-center hover:bg-red-200"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
+              {cart.map((item, index) => (
+                <div key={index} className="flex items-center gap-3 p-2 bg-gray-50 rounded-lg">
+                  <img
+                    src={item.product.image}
+                    alt={item.product.name}
+                    className="w-12 h-12 rounded-lg object-cover"
+                  />
+                  <div className="flex-1 min-w-0">
+                    <p className="font-medium text-gray-900 truncate text-sm">{item.product.name}</p>
+                    {item.variant && (
+                      <p className="text-xs text-gray-500">
+                        {item.variant.color} / {item.variant.size}
+                      </p>
+                    )}
+                    <div className="text-sm text-green-600 font-medium">
+                      {formatPrice(item.price)} x {item.quantity}
                     </div>
                   </div>
-                );
-              })}
+                  <div className="flex items-center gap-2">
+                    <button
+                      onClick={() => updateQuantity(index, -1)}
+                      className="w-8 h-8 rounded-full bg-gray-200 flex items-center justify-center hover:bg-gray-300"
+                    >
+                      <Minus className="w-4 h-4" />
+                    </button>
+                    <span className="w-8 text-center font-medium">{item.quantity}</span>
+                    <button
+                      onClick={() => updateQuantity(index, 1)}
+                      className="w-8 h-8 rounded-full bg-green-500 text-white flex items-center justify-center hover:bg-green-600"
+                    >
+                      <Plus className="w-4 h-4" />
+                    </button>
+                    <button
+                      onClick={() => removeFromCart(index)}
+                      className="w-8 h-8 rounded-full bg-red-100 text-red-500 flex items-center justify-center hover:bg-red-200"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              ))}
             </div>
           )}
 

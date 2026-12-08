@@ -310,7 +310,7 @@ const ProductsSection = () => {
             ? [...new Set(formData.variants.map(v => v.size).filter(Boolean))]
             : []),
         tags: formData.tags ? formData.tags.split(',').map(t => t.trim().toLowerCase()).filter(t => t) : [],
-        // Keep saved variant fields verbatim, including legacy prices for the POS.
+        // Keep saved variant fields verbatim, including legacy bulk prices.
         variants: formData.variants || [],
         barcode: formData.barcode || null,
         uzumUrl: formData.uzumUrl || null,

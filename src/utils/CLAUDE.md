@@ -40,30 +40,6 @@ If a key is missing, the raw key string is displayed — add it to `src/locales/
 
 All customer-facing UI must use Uzbek strings. No English in displayed text.
 
-## volumePricing.js
-
-Tier-based bulk discounts for the POS.
-
-```javascript
-// Structure
-[{ min_qty: 1, max_qty: 9, price: 100000 }, { min_qty: 10, max_qty: null, price: 90000 }]
-
-// Product-level (no variants)
-product.volume_pricing = [...]
-
-// Variant-level (stored inside variants JSONB)
-variant.volume_pricing = [...]
-```
-
-Key functions:
-- `getTierThreshold(volumePricing)` — min_qty of first tier (used for grouping)
-- `getVolumePricedUnit(qty, volumePricing)` — effective price per unit at given quantity
-- `groupItemsByTier(cartItems)` — groups cart items sharing same threshold for cross-product discounts
-- `calculateItemTotalWithTierGrouping(item, allCartItems)` — final price with cross-product grouping
-- `getTierGroupInfo(item, allCartItems)` — UI data: progress bar, remaining to tier, savings
-
-Storefront pricing uses regular unit prices from `src/lib/orderPricing.js`.
-
 ## variants.js
 
 Variant management for color × size combinations.
