@@ -116,9 +116,7 @@ export const tiersError = (tiers, basePrice) => {
   }
   for (let i = 1; i < list.length; i++) {
     const prev = list[i - 1];
-    // A later minimum supersedes an open tier. Duplicate minima and explicit
-    // ranges that overlap another tier are still invalid.
-    if (list[i].min_qty === prev.min_qty || (prev.max_qty !== null && list[i].min_qty <= prev.max_qty)) {
+    if (prev.max_qty === null || list[i].min_qty <= prev.max_qty) {
       return `Darajalar kesishmoqda: ${prev.min_qty}${prev.max_qty === null ? '+' : `-${prev.max_qty}`} va ${list[i].min_qty}${list[i].max_qty === null ? '+' : `-${list[i].max_qty}`}`;
     }
   }

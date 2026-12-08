@@ -62,7 +62,7 @@ Key functions:
 - `calculateItemTotalWithTierGrouping(item, allCartItems)` — final price with cross-product grouping
 - `getTierGroupInfo(item, allCartItems)` — UI data: progress bar, remaining to tier, savings
 
-An omitted or null `max_qty` leaves the tier open. The eligible tier with the highest `min_qty` sets the unit price. The cart and checkout get these prices from the server's live catalog.
+**Critical**: Cart/checkout must resolve live `volume_pricing` from AdminContext products — never use stale cart snapshots.
 
 ## variants.js
 
