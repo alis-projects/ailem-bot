@@ -531,17 +531,4 @@ export const productsAPI = {
       aPlusContent: data.a_plus_content
     };
   },
-
-  // Update product barcode
-  async updateBarcode(id, barcode) {
-    const { data, error } = await supabase
-      .from('products')
-      .update({ barcode })
-      .eq('id', id)
-      .select()
-      .single();
-
-    if (error) throw error;
-    return data;
-  }
 };

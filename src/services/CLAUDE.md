@@ -2,6 +2,9 @@
 
 ## api.js — Main API Module
 
+Catalog operations live in `api/catalog.js` and delivery operations live in `api/delivery.js`.
+`api.js` re-exports those APIs for existing callers.
+
 All API modules auto-transform DB snake_case ↔ app camelCase.
 10-second timeout on all calls. `src/services/api.js` is the entry point for every caller; parts of it live in `src/services/api/` and are re-exported from `api.js` (import from `api.js`, not from the folder):
 
