@@ -203,4 +203,4 @@ For issues or questions:
 1. Check browser console for errors
 2. Verify Supabase connection and permissions
 3. Review this documentation
-4. Check the WARP.md file for project-specific guidance
+4. Check `CLAUDE.md` for project-specific guidance

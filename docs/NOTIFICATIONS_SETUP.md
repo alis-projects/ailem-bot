@@ -42,25 +42,24 @@ You need your Telegram Chat ID to receive admin notifications.
 1. Open `.env` file
 2. Replace `YOUR_TELEGRAM_CHAT_ID_HERE` with your actual Chat ID:
    ```
-   VITE_ADMIN_CHAT_ID=123456789
+   NEXT_PUBLIC_ADMIN_CHAT_ID=123456789
    ```
 3. Save the file
 4. Restart your dev server (`npm run dev`)
 
-**For Production (Vercel):**
+**For Production (Hetzner):**
 
-Run these commands:
+Runtime variables live in `/opt/ailem/.env` on the server. Add the line there, then recreate the app container:
 
 ```bash
-# Add admin chat ID
-vercel env add VITE_ADMIN_CHAT_ID production
-# When prompted, enter your Telegram Chat ID
+# on the server
+cd /opt/ailem
+nano .env                      # NEXT_PUBLIC_ADMIN_CHAT_ID=123456789
+docker compose --env-file .deploy.env up -d app
 ```
 
-Then redeploy:
-```bash
-vercel --prod
-```
+Variables that the browser bundle needs at build time are GitHub Actions secrets (see `.github/workflows/deploy.yml`):
+update the secret, then re-run the deploy workflow.
 
 ### Step 3: Test Notifications
 
@@ -141,7 +140,7 @@ Your bonus points have been refunded. Please contact support if you have questio
    - The bot token is already configured: `<BOT_TOKEN_REDACTED>`
 
 2. **Check Admin Chat ID**
-   - Make sure you've set `VITE_ADMIN_CHAT_ID` in `.env`
+   - Make sure you've set `NEXT_PUBLIC_ADMIN_CHAT_ID` in `.env`
    - Chat ID should be a number (e.g., `123456789`), not text
 
 3. **Verify Bot is Active**
@@ -159,7 +158,7 @@ Your bonus points have been refunded. Please contact support if you have questio
 
 5. **Environment Variables Not Loading?**
    - Restart your dev server after changing `.env`
-   - For production, make sure you added the env vars to Vercel and redeployed
+   - For production, make sure the variable is in `/opt/ailem/.env` and the app container was recreated
 
 ### Customer Not Receiving Notifications?
 
@@ -208,13 +207,12 @@ The service already includes these ready-to-use functions:
 ```bash
 # Required for notifications
 TELEGRAM_BOT_TOKEN=<BOT_TOKEN_REDACTED>
-VITE_ADMIN_CHAT_ID=YOUR_TELEGRAM_CHAT_ID_HERE
+NEXT_PUBLIC_ADMIN_CHAT_ID=YOUR_TELEGRAM_CHAT_ID_HERE
 
 # Other env vars (already configured)
-VITE_SUPABASE_URL=https://cjicnsltjuatduzuwgoo.supabase.co
-VITE_SUPABASE_ANON_KEY=your_key_here
-VITE_ADMIN_CARD_NUMBER=4532123456789012
-VITE_APP_URL=https://ailem.uz
+NEXT_PUBLIC_SUPABASE_URL=https://jbdzhwenzedlwbdpguyt.supabase.co
+NEXT_PUBLIC_SUPABASE_ANON_KEY=your_key_here
+NEXT_PUBLIC_APP_URL=https://ailem.uz
 ```
 
 ## Support
@@ -225,7 +223,7 @@ If you're still having issues:
 2. Verify your bot token is correct
 3. Make sure your Chat ID is a number, not text
 4. Ensure the bot is started in Telegram
-5. Check Vercel deployment logs for any errors
+5. Check the app logs on the server: `docker compose -f /opt/ailem/docker-compose.yml logs -f app`
 
 ---
 

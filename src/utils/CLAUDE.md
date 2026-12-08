@@ -17,13 +17,13 @@ Core utilities used throughout the app.
 - `debounce(fn, delay)`, `copyToClipboard(text)`, `truncateText(text, maxLength)`
 - `validateEmail(email)`, `validatePhone(phone)`
 
-### localStorage wrapper (Telegram Desktop safe)
+### localStorage wrapper (safe when storage is blocked)
 ```javascript
-saveToLocalStorage(key, value)    // Falls back to in-memory on Telegram Desktop
+saveToLocalStorage(key, value)    // Falls back to in-memory when localStorage throws
 loadFromLocalStorage(key, default) // Returns default if missing
 removeFromLocalStorage(key)
 ```
-Telegram Desktop throws when accessing `window.localStorage` — the wrapper catches this and uses an in-memory Map as fallback.
+Some browsers throw when accessing `window.localStorage` (private mode, blocked site data) — the wrapper catches this and uses an in-memory Map as fallback.
 
 ## translation-fallback.js
 
@@ -150,10 +150,10 @@ If uploads return 403: run `fix-storage-rls.sql` in Supabase SQL Editor.
 
 ## Image Protection Pattern
 
-Telegram WebView intercepts long-press on `<img>` elements (shows native "Save Image" dialog).
+Mobile browsers offer «Save image» on long-press of `<img>` elements; product photos are shown as CSS `background-image` instead, and the context menu is blocked (`GlobalEffects.jsx`).
 
 ```javascript
-// ❌ Telegram can intercept
+// ❌ Long-press offers «Save image»
 <img src={url} />
 
 // ✅ Protected — use CSS background-image

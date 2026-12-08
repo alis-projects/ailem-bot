@@ -2,10 +2,10 @@
 
 ## Project Overview
 
-**Ailem** — E-commerce platform for home textiles (Uzbekistan). Runs as a web app (desktop + mobile) and inside Telegram as a Mini App.
-- **Version**: 2.0.0 | **Language**: Uzbek (Cyrillic) | **Currency**: UZS | **Domain**: www.ailem.uz
+**Ailem** — E-commerce platform for home textiles (Uzbekistan). A website (www.ailem.uz) for desktop and mobile browsers, with a web admin panel. It is **not** a Telegram Mini App any more: Telegram is used only for customer login (Login Widget), order notifications and the support chat. A Flutter customer app and a Flutter POS app (cashiers) are planned; they will use the same Supabase backend and server API.
+- **Version**: 2.0.0 | **Language**: Uzbek (Latin) | **Currency**: UZS | **Domain**: www.ailem.uz
 - **Platform**: Next.js 14 App Router (SSR-capable, currently force-dynamic) | **Hosting**: Hetzner (Docker, GitHub Actions CI/CD) | **DB**: Supabase (Mumbai, ap-south-1)
-- **Telegram bot**: `@ailemuzbot`
+- **Telegram bot**: `@ailemuzbot` (login, notifications, support — not a Mini App)
 
 ## Sub-Guides (read these when working in each area)
 
@@ -62,8 +62,6 @@ app/                         # Next.js App Router
 │   └── page.jsx             # Admin panel (?admin=true redirects here via middleware.js)
 ├── api/                     # Next.js API Routes (serverless)
 │   ├── auth/telegram-login/route.js
-│   ├── admin/pickup-points/route.js
-│   ├── admin/shipping-rates/route.js
 │   ├── payme-webhook/route.js
 │   ├── click-webhook/route.js
 │   ├── payme-debug/route.js
@@ -82,7 +80,7 @@ src/
 ├── components/
 │   ├── admin/sections/      # 12 admin sections (AGENTS.md)
 │   ├── admin/shared/        # APlusEditor, ErrorBoundary, StatCard
-│   ├── cashier/             # CashierMode.jsx (POS)
+│   ├── cashier/             # CashierMode.jsx (old web POS — switched off; POS will be a Flutter app)
 │   ├── pages/               # 17 customer pages (AGENTS.md)
 │   ├── product/             # ProductCard, ProductDetails, APlusContent, ReviewSection, RelatedProducts
 │   ├── common/              # Carousel, CustomDropdown, CategoryFilter, TelegramChatButton, SkeletonCard, etc.
@@ -99,8 +97,7 @@ src/
 │   ├── supabase.js          # Client-side Supabase (lazy-loaded, noop proxy at build time)
 │   ├── supabase-server.js   # Server-side Supabase (service role key, bypasses RLS)
 │   └── data.js              # Server-side data fetching helpers
-├── locales/uz.js            # Uzbek (Cyrillic) translations (200+ keys)
-└── App.jsx                  # Legacy SPA router (not used in Next.js — kept for reference)
+├── locales/uz.js            # Uzbek (Latin) translations (200+ keys)
 
 supabase-migrations/         # SQL migration files — run in Supabase SQL Editor
 middleware.js                # Redirects ?admin=true → /admin
@@ -130,7 +127,7 @@ Order status flow: `pending → approved → shipped → delivered` (or `rejecte
 ## Design System
 
 **Font**: Plus Jakarta Sans (Google Fonts, weights 400–700, loaded in `app/layout.jsx`)
-**Max width**: 448px mobile (Telegram Mini App WebView), 1024px desktop
+**Layout**: responsive website — mobile browsers and desktop (content up to `max-w-6xl`)
 
 ```javascript
 // tailwind.config.js custom colors
@@ -164,7 +161,7 @@ API layer (`src/services/api.js`) auto-transforms between DB snake_case ↔ app 
 
 ## Environment Variables
 
-**Client-side** (prefixed `NEXT_PUBLIC_` in Next.js, `VITE_` in legacy files):
+**Client-side** (prefixed `NEXT_PUBLIC_`; baked into the image at build time from GitHub Actions secrets):
 ```bash
 NEXT_PUBLIC_SUPABASE_URL=https://jbdzhwenzedlwbdpguyt.supabase.co
 NEXT_PUBLIC_SUPABASE_ANON_KEY=...
@@ -176,10 +173,10 @@ NEXT_PUBLIC_APP_URL=https://www.ailem.uz
 **Server-side** (API routes only — no prefix):
 ```bash
 SUPABASE_SERVICE_ROLE_KEY=...        # Bypasses RLS
-TELEGRAM_BOT_TOKEN=...               # Server-only. Webhooks + /api/telegram/send. Never NEXT_PUBLIC_/VITE_
+TELEGRAM_BOT_TOKEN=...               # Server-only. Webhooks + /api/telegram/send. Never NEXT_PUBLIC_
 ```
 
-Note: Legacy code uses `VITE_` prefix via `import.meta.env`. These still work in Next.js via the `VITE_` → `NEXT_PUBLIC_` aliasing in `src/lib/supabase.js`.
+No `VITE_` variables and no `import.meta.env` are used by the app any more (the project moved from Vite to Next.js). Vite remains only inside the test runner (Vitest + `@vitejs/plugin-react` in `vitest.config.js`). Some one-off scripts in `scripts/` still read `VITE_SUPABASE_*` from a local `.env`.
 
 ## Key Architectural Patterns
 
@@ -250,9 +247,9 @@ import { logAuditAction, AUDIT_ACTIONS } from '../services/auditLog';
 await logAuditAction(AUDIT_ACTIONS.UPDATE, 'product', productId, oldData, newData);
 ```
 
-### Image Protection (Telegram WebView)
+### Image Protection (long-press / right-click save)
 ```javascript
-// ❌ Telegram intercepts long-press on <img>
+// ❌ Mobile browsers offer «save image» on long-press of an <img>
 <img src={url} />
 
 // ✅ Use CSS background-image — protected
@@ -277,17 +274,18 @@ Session ID stored in `localStorage('support_session_id')`. Admin replies detecte
 
 **One-time setup**: After deploy, register Telegram webhook:
 ```
-https://api.telegram.org/bot{TOKEN}/setWebhook?url=https://www.ailem.uz/api/support/webhook
+https://api.telegram.org/bot{TOKEN}/setWebhook?url=https://www.ailem.uz/api/support/webhook&secret_token={TELEGRAM_WEBHOOK_SECRET}
 ```
+`secret_token` is required: the webhook refuses updates without it (403).
 
 ## Delivery Types (CheckoutPage)
 
 | Type | `deliveryInfo.type` | Fee | Notes |
 |------|---------------------|-----|-------|
 | Self-pickup | `'self_pickup'` | 0 | Static store card (Yunusobod-19, 44 dom) |
-| Yandex | `'home_delivery'` | calculated | Tashkent only, 11 districts |
+| Yandex | `'home_delivery'` | 0, postpaid | Tashkent only, 11 districts; paid to Yandex separately at the actual price, never in the total |
 | BTS | `'bts_delivery'` | 0 | Postpaid — paid on pickup |
-| Other couriers | `'pickup'` | calculated | Cascading: state → city → pickup point |
+| Other couriers | `'pickup'` | from `shipping_rates` | Cascading: state → city → pickup point; a point whose courier + region has no rate is refused (`DELIVERY_RATE_UNAVAILABLE`); an explicit 0 rate is free |
 
 ## API Routes
 
@@ -298,8 +296,6 @@ https://api.telegram.org/bot{TOKEN}/setWebhook?url=https://www.ailem.uz/api/supp
 | `/api/click-webhook` | POST | Click payment callback |
 | `/api/payme-debug` | GET | Debug Payme integration |
 | `/api/create-invoice` | POST | Invoice generation |
-| `/api/admin/pickup-points` | GET/POST | Admin CRUD for pickup points |
-| `/api/admin/shipping-rates` | GET/POST | Admin CRUD for shipping rates |
 | `/api/support/message` | POST | Send user message + forward to Telegram |
 | `/api/support/messages` | GET | Poll messages by session_id |
 | `/api/support/webhook` | POST | Receive Telegram replies from admin |
@@ -322,7 +318,7 @@ https://api.telegram.org/bot{TOKEN}/setWebhook?url=https://www.ailem.uz/api/supp
 - XSS: DOMPurify on product descriptions
 - RLS: Row-level security on all Supabase tables
 - Audit logging: all admin CRUD actions logged to `audit_logs` table
-- Image protection: CSS `background-image` div instead of `<img>` (Telegram long-press)
+- Image protection: CSS `background-image` div instead of `<img>`, context menu blocked (`GlobalEffects.jsx`)
 - `SUPABASE_SERVICE_ROLE_KEY` and `TELEGRAM_BOT_TOKEN` are server-only (no `NEXT_PUBLIC_` prefix)
 
 ## Infrastructure
@@ -336,7 +332,7 @@ https://api.telegram.org/bot{TOKEN}/setWebhook?url=https://www.ailem.uz/api/supp
 
 - Click payment: UI disabled (PaymentPage.jsx lines 372-432 commented out)
 - Address management, Settings page, Help section: placeholder UI only
-- Telegram Desktop: localStorage throws — in-memory fallback in `helpers.js`
+- Some browsers (private mode, blocked storage): localStorage throws — in-memory fallback in `helpers.js`
 - `export const dynamic = 'force-dynamic'` in root layout disables static generation
 
 ## Common Issues
@@ -359,7 +355,7 @@ https://api.telegram.org/bot{TOKEN}/setWebhook?url=https://www.ailem.uz/api/supp
 4. Push to `main` → GitHub Actions builds the Docker image and SSH-deploys to Hetzner
 5. Verify the deploy: `gh run list --workflow=deploy.yml` shows the run `success`
 6. Test payment flows (Payme + manual)
-7. Test in Telegram Mobile App
+7. Test the website on a phone browser and on desktop
 
 ## SEO Status
 
@@ -370,6 +366,6 @@ https://api.telegram.org/bot{TOKEN}/setWebhook?url=https://www.ailem.uz/api/supp
 
 ---
 
-**Last Updated**: 2026-07-08
+**Last Updated**: 2026-12-07 (website, not a Telegram Mini App)
 **Version**: 2.0.0
 **Maintained By**: Ailem Development Team

@@ -60,7 +60,7 @@ Per-variant weight: `handleAddToCart` overrides `product.weight` with variant's 
 ### PaymentPage
 - Creates order with status `'pending'`
 - Stores `pendingPayment` in localStorage: `{ orderId, paymentMethod, timestamp }`
-- Opens Payme via `window.Telegram.WebApp.openLink()` or `window.open()`
+- Opens Payme by redirecting the page (`window.location.href = paymentUrl`)
 - **Does NOT deduct bonus points or clear cart** — both happen in PaymentStatusPage
 - Click payment: disabled (lines 372–432 commented out)
 
@@ -129,5 +129,4 @@ toast.warning('Iltimos, to\'ldiring');
 ```
 
 ## Lazy Loading
-All pages except HomePage, ShopPage, CartPage are lazy-loaded in `App.jsx` via `lazyWithRetry()`.
-`lazyWithRetry()` auto-reloads once on chunk load failure using `sessionStorage('chunk_reload')` flag.
+Next.js (App Router) splits code per route automatically — each page under `app/(shop)/` is its own chunk. Heavy admin-only widgets (e.g. the rich-text editor) load with `next/dynamic`. (The old Vite `App.jsx` with `lazyWithRetry()` no longer exists.)

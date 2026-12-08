@@ -50,9 +50,9 @@ Both gateways integrate via webhooks for automatic order approval, stock deducti
 
 **Configuration:**
 ```env
-VITE_PAYME_MERCHANT_ID=68ad7cf18f3347fe865948ca
-VITE_PAYME_TEST_MODE=true
-PAYME_KEY=ojWN@Ua290xxu%u0cdGP5U9JA?rMr&2b#oN3  # Test key
+NEXT_PUBLIC_PAYME_MERCHANT_ID=68ad7cf18f3347fe865948ca
+NEXT_PUBLIC_PAYME_TEST_MODE=true
+PAYME_KEY=<payme-test-key>  # test key from the Payme merchant cabinet — never commit the real value
 ```
 
 **Important:**
@@ -75,9 +75,9 @@ SMS Code: 666666
 
 **Configuration:**
 ```env
-VITE_CLICK_MERCHANT_ID=your_merchant_id
-VITE_CLICK_SERVICE_ID=your_service_id
-VITE_CLICK_TEST_MODE=false
+NEXT_PUBLIC_CLICK_MERCHANT_ID=your_merchant_id
+NEXT_PUBLIC_CLICK_SERVICE_ID=your_service_id
+NEXT_PUBLIC_CLICK_TEST_MODE=false
 CLICK_SERVICE_ID=your_service_id  # Backend only
 CLICK_SECRET_KEY=your_secret_key  # Backend only
 ```
@@ -429,7 +429,7 @@ Both webhooks follow the same pattern:
 
 **Why Before Response?**
 
-Vercel serverless functions **terminate immediately** after sending the response. Any async operations after `res.json()` will NOT execute.
+Do all work **before** answering the webhook. (On the former Vercel hosting, functions stopped right after the response; on the current Hetzner server the rule still holds — Payme may retry or time out, and work after the response is not guaranteed.)
 
 ### Payme Webhook
 
@@ -664,9 +664,9 @@ console.log('📦 Deducting stock for items:', order.items);
 console.log('💰 Awarding bonus:', purchaseBonusPoints);
 ```
 
-**Check Vercel logs:**
+**Check the app logs on the server:**
 ```bash
-vercel logs --follow
+docker compose -f /opt/ailem/docker-compose.yml logs -f app
 ```
 
 **Common issues:**
@@ -747,26 +747,26 @@ Authorization: Basic base64(Paycom:KEY)
 
 ```env
 # Supabase
-VITE_SUPABASE_URL=https://your-project.supabase.co
-VITE_SUPABASE_ANON_KEY=your_anon_key
+NEXT_PUBLIC_SUPABASE_URL=https://your-project.supabase.co
+NEXT_PUBLIC_SUPABASE_ANON_KEY=your_anon_key
 
 # Telegram Bot
 TELEGRAM_BOT_TOKEN=your_bot_token
 
 # Payme (Primary Payment)
-VITE_PAYME_MERCHANT_ID=your_merchant_id
-VITE_PAYME_TEST_MODE=false  # Set to false for production
+NEXT_PUBLIC_PAYME_MERCHANT_ID=your_merchant_id
+NEXT_PUBLIC_PAYME_TEST_MODE=false  # Set to false for production
 PAYME_KEY=your_production_key
 
 # Click (Alternative Payment)
-VITE_CLICK_MERCHANT_ID=your_merchant_id
-VITE_CLICK_SERVICE_ID=your_service_id
-VITE_CLICK_TEST_MODE=false
+NEXT_PUBLIC_CLICK_MERCHANT_ID=your_merchant_id
+NEXT_PUBLIC_CLICK_SERVICE_ID=your_service_id
+NEXT_PUBLIC_CLICK_TEST_MODE=false
 CLICK_SERVICE_ID=your_service_id  # Backend only
 CLICK_SECRET_KEY=your_secret_key  # Backend only
 
 # App URL
-VITE_APP_URL=https://www.ailem.uz
+NEXT_PUBLIC_APP_URL=https://www.ailem.uz
 ```
 
 ### Payment Gateway Configuration
@@ -815,8 +815,8 @@ WHERE id = 1;
 
 Before going to production:
 
-- [ ] Set `VITE_PAYME_TEST_MODE=false`
-- [ ] Set `VITE_CLICK_TEST_MODE=false`
+- [ ] Set `NEXT_PUBLIC_PAYME_TEST_MODE=false`
+- [ ] Set `NEXT_PUBLIC_CLICK_TEST_MODE=false`
 - [ ] Update `PAYME_KEY` to production key
 - [ ] Update `CLICK_SECRET_KEY` to production key
 - [ ] Configure Payme webhook URL in merchant cabinet
@@ -826,7 +826,7 @@ Before going to production:
 - [ ] Verify bonus points are awarded
 - [ ] Test bonus points usage
 - [ ] Verify Telegram notifications work
-- [ ] Monitor Vercel logs for errors
+- [ ] Monitor the app logs on the server for errors
 
 ---
 
@@ -957,8 +957,8 @@ WHERE variants IS NOT NULL;
 
 For issues or questions:
 
-1. Check [WARP.md](./WARP.md) for general development guidelines
-2. Check Vercel logs for webhook errors
+1. Check [CLAUDE.md](../CLAUDE.md) for general development guidelines
+2. Check the app logs on the server for webhook errors
 3. Use diagnostic scripts in `scripts/` folder
 4. Review this documentation
 

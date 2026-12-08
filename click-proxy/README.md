@@ -1,13 +1,20 @@
 # Click Payment Proxy Server
 
-Simple proxy server for Click.uz payment gateway to work with Vercel serverless backend.
+> **Status (2026-12):** probably not needed any more. It was built because Click.uz whitelists a
+> static IP and the site then ran on Vercel (dynamic IPs). The site now runs on a Hetzner server
+> with its own static IP, and Click payments are switched off in the UI. If Click is turned on
+> again, whitelist the Hetzner server IP and point Click at `https://www.ailem.uz/api/click-webhook`
+> directly. The variable name `VERCEL_API_URL` below is kept only for compatibility; its value is
+> the site URL.
 
-## Why This Exists
+Simple proxy server for the Click.uz payment gateway (forwards to the site's `/api/click-webhook`).
 
-Click.uz requires static IP whitelisting, but Vercel uses dynamic IPs. This proxy:
+## Why This Existed
+
+Click.uz requires static IP whitelisting, but Vercel (the hosting at the time) used dynamic IPs. This proxy:
 - Runs on DigitalOcean with static IP
 - Receives Click webhooks
-- Forwards to Vercel API
+- Forwards to the site API (`/api/click-webhook`)
 - Handles signature verification
 
 ## Setup on DigitalOcean
@@ -117,7 +124,7 @@ Click.uz Gateway
     ↓
 VPS Proxy (Static IP) ← You whitelist this IP
     ↓
-Vercel API (/api/click-webhook)
+Site API (www.ailem.uz/api/click-webhook)
     ↓
 Supabase (Update Order)
 ```

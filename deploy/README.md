@@ -1,6 +1,8 @@
-# Hetzner Migration Runbook
+# Hetzner Server Runbook
 
-Migrate Ailem from Vercel to a single Hetzner VM. Supabase (Mumbai) stays as the DB/storage.
+Production runs on a single Hetzner VM (Docker + Caddy); Supabase (Mumbai) is the DB/storage.
+The move from Vercel was completed in 2026-03 — Vercel is no longer used. Sections 1–9 below
+describe how the server was set up and how to rebuild it from scratch.
 All functionality preserved: Payme + Click webhooks, Telegram support webhook, Telegram login,
 admin panel, two-phase loading, force-dynamic SSR.
 
@@ -38,7 +40,8 @@ cd /opt/ailem
 
 ## 4. Create `/opt/ailem/.env` (production secrets)
 
-Copy values from your current Vercel dashboard. Server-only secrets stay out of the bundle:
+Values: the current `/opt/ailem/.env` on the server, or the encrypted off-server backup (see
+`~/ailem-backups/*-env/RESTORE.md` on the owner's Mac). Server-only secrets stay out of the bundle:
 
 ```dotenv
 # Public (also baked into client bundle at build time via GH Actions)
@@ -51,19 +54,12 @@ NEXT_PUBLIC_CLICK_MERCHANT_ID=...
 NEXT_PUBLIC_CLICK_SERVICE_ID=...
 NEXT_PUBLIC_CLICK_TEST_MODE=false
 
-# Legacy VITE_ aliases (src/lib/supabase.js still reads these)
-VITE_SUPABASE_URL=https://jbdzhwenzedlwbdpguyt.supabase.co
-VITE_SUPABASE_ANON_KEY=...
-VITE_PAYME_MERCHANT_ID=...
-VITE_PAYME_TEST_MODE=false
-VITE_CLICK_MERCHANT_ID=...
-VITE_CLICK_SERVICE_ID=...
-VITE_CLICK_TEST_MODE=false
 
 # Server-only (never exposed to client)
 SUPABASE_SERVICE_ROLE_KEY=...
-TELEGRAM_BOT_TOKEN=...            # bot token — server-only, NEVER as NEXT_PUBLIC_/VITE_
-TELEGRAM_WEBHOOK_SECRET=...       # optional; must match setWebhook secret_token
+TELEGRAM_BOT_TOKEN=...            # bot token — server-only, NEVER as NEXT_PUBLIC_
+TELEGRAM_WEBHOOK_SECRET=...       # REQUIRED: without it the support webhook answers 403 to every update;
+                                  # must equal the secret_token given to setWebhook (see deploy/TELEGRAM_TOKEN_ROTATION.md)
 PAYME_KEY=...
 PAYME_TEST_KEY=...
 PAYME_ADDITIONAL_KEYS=
@@ -152,17 +148,22 @@ Payme/Click merchant dashboards: confirm callback URLs still point to
 
 BotFather → `/mybots` → Bot Settings → Domain: verify `ailem.uz` is listed (for Telegram Login Widget).
 
-## 10. Tear down Vercel
+## 10. Vercel (historical)
 
-Once 48 hours pass with no traffic issues:
-
-- Pause the Vercel project (keeps it for rollback)
-- After another week: delete it
+Done: the Vercel project is no longer used. Nothing to do.
 
 ## Rollback
 
-If something breaks, switch DNS back to the Vercel IPs (Vercel keeps them stable while the
-project is alive). With a 60 s TTL, recovery is fast.
+App only (migrations stay — each release note says which ones must never be undone):
+
+```bash
+cd /opt/ailem
+sed -i 's/^IMAGE_TAG=.*/IMAGE_TAG=sha-<previous>/' .deploy.env
+docker compose --env-file .deploy.env pull app && docker compose --env-file .deploy.env up -d app
+```
+
+or re-run the deploy workflow for an older commit / branch (`gh workflow run deploy.yml --ref <ref>`).
+Check: `grep IMAGE_TAG .deploy.env` and `docker compose --env-file .deploy.env ps` (healthy).
 
 ## Operations cheat sheet
 

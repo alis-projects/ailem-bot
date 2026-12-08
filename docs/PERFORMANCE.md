@@ -49,7 +49,7 @@ import OptimizedImage from './components/common/OptimizedImage';
 
 ### **2. Code Splitting** ✅
 
-Location: `src/App.jsx`
+Location: `src/App.jsx` — **historical** (Vite era; the file is gone — Next.js now splits code per route)
 
 **What Was Split:**
 - ✅ ProductPage
@@ -89,7 +89,7 @@ const ProductPage = lazy(() => import('./components/pages/ProductPage'));
 
 ### **3. HTTP Cache Headers** ✅
 
-Location: `vercel.json`
+Location: `vercel.json` — **historical**: Vercel is no longer used and this file is gone. On the Hetzner server, caching is set by Next.js (`next.config.mjs`) and Caddy (`Caddyfile`).
 
 **Configuration:**
 ```json
@@ -217,7 +217,7 @@ To enable Cloudflare image optimization:
 ### **3. Enable in App**
 Add to `.env`:
 ```bash
-VITE_USE_CLOUDFLARE_IMAGES=true
+NEXT_PUBLIC_USE_CLOUDFLARE_IMAGES=true   # proposal only — not implemented
 ```
 
 **Result:**

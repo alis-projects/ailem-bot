@@ -67,7 +67,7 @@
   - Testing best practices
   - Debugging tips
   - Coverage goals
-- ✅ `WARP.md`: Updated with testing commands
+- ✅ `WARP.md` (now in `docs/archive/`): Updated with testing commands
 
 ---
 
