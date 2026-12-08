@@ -63,17 +63,48 @@ describe('PaymentPage', () => {
     expect(window.location.href).toBe('https://checkout.example/pay');
   });
 
-  test('a changed total is shown to the buyer and nothing is paid', async () => {
+  test('a changed total at create: the new total is shown, nothing is paid until the buyer confirms it', async () => {
     fetchMock
       .mockImplementationOnce(() => json(200, { quote: quote(200000) }))
-      .mockImplementationOnce(() => json(409, { error: 'TOTAL_MISMATCH', message: 'changed', quote: quote(210000) }));
+      .mockImplementationOnce(() => json(409, { error: 'TOTAL_MISMATCH', message: 'changed', quote: quote(210000) }))
+      .mockImplementationOnce(() => json(201, { order: { orderNumber: 'ORD-1-3', paymeOrderId: '1795000000000124', ...quote(210000) } }));
     renderPage();
     await screen.findAllByText(/200\s?000/);
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: /payme/i })); });
-    await waitFor(() => expect(screen.getAllByText(/210\s?000/).length).toBeGreaterThan(0));
-    expect(screen.getByRole('status')).toHaveTextContent('yangilandi');
+    const box = await screen.findByRole('alert');
+    expect(box).toHaveTextContent("summasi o'zgardi");
+    expect(box).toHaveTextContent(/200\s?000/);
+    expect(box).toHaveTextContent(/210\s?000/);
+    expect(screen.getByRole('button', { name: /payme/i })).toBeDisabled();
     expect(m.payme).not.toHaveBeenCalled();
     expect(window.location.href).toBe('http://localhost/payment');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Yangi summani tasdiqlayman' }));
+    expect(screen.queryByRole('alert')).toBeNull();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /payme/i })); });
+    // the server still checks the amount: expectedTotal = the confirmed total
+    expect(bodyOf(fetchMock.mock.calls[2])).toMatchObject({ mode: 'create', expectedTotal: 210000 });
+    expect(m.payme).toHaveBeenCalledWith(expect.objectContaining({ amount: 210000 }));
+  });
+
+  test('the checkout total differs from the payment page quote: confirmation first', async () => {
+    fetchMock
+      .mockImplementationOnce(() => json(200, { quote: quote(205000) }))
+      .mockImplementationOnce(() => json(201, { order: { orderNumber: 'ORD-1-4', paymeOrderId: '1795000000000125', ...quote(205000) } }));
+    render(<UserContext.Provider value={{ user }}><PaymentPage checkoutData={{ ...checkoutData, quotedTotal: 200000 }} onNavigate={vi.fn()} /></UserContext.Provider>);
+    expect(await screen.findByRole('alert')).toHaveTextContent("summasi o'zgardi");
+    expect(screen.getByRole('button', { name: /payme/i })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Yangi summani tasdiqlayman' }));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /payme/i })); });
+    expect(bodyOf(fetchMock.mock.calls[1])).toMatchObject({ mode: 'create', expectedTotal: 205000 });
+  });
+
+  test('the same total as on the checkout page: no confirmation needed', async () => {
+    fetchMock.mockImplementationOnce(() => json(200, { quote: quote(200000) }));
+    render(<UserContext.Provider value={{ user }}><PaymentPage checkoutData={{ ...checkoutData, quotedTotal: 200000 }} onNavigate={vi.fn()} /></UserContext.Provider>);
+    await screen.findAllByText(/200\s?000/);
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByRole('button', { name: /payme/i })).toBeEnabled();
   });
 
   test('if the quote fails, an error is shown and paying is disabled', async () => {
@@ -153,5 +184,115 @@ describe('PaymentPage', () => {
     fetchMock.mockImplementationOnce(() => json(400, { error: 'PRODUCT_UNAVAILABLE', message: 'Savatdagi mahsulotlardan biri endi mavjud emas. Uni savatdan olib tashlang', details: { index: 7 } }));
     renderPage();
     expect(await screen.findByRole('alert')).toHaveTextContent('Savatdagi mahsulotlardan biri endi mavjud emas');
+  });
+
+  // The quote belongs to the current request (cart lines, user, checkout data)
+  const deferred = () => { let resolve; const promise = new Promise(r => { resolve = r; }); return { promise, resolve }; };
+  const page = (u = user) => <UserContext.Provider value={{ user: u }}><PaymentPage checkoutData={{ ...checkoutData, quotedTotal: 200000 }} onNavigate={vi.fn()} /></UserContext.Provider>;
+  const quoteCalls = () => fetchMock.mock.calls.filter(c => bodyOf(c).mode === 'quote');
+  const createCalls = () => fetchMock.mock.calls.filter(c => bodyOf(c).mode === 'create');
+
+  test('quantity changed, new answer delayed: the old total is hidden, Payme is locked and no order is created', async () => {
+    const late = deferred();
+    fetchMock
+      .mockImplementationOnce(() => json(200, { quote: quote(200000) }))
+      .mockImplementationOnce(() => late.promise)
+      .mockImplementationOnce(() => json(201, { order: { orderNumber: 'ORD-1-9', paymeOrderId: '1795000000000129', ...quote(300000) } }));
+    const view = render(page());
+    await waitFor(() => expect(screen.getByTestId('payment-total')).toHaveTextContent(/200\s?000/));
+    expect(screen.getByTestId('pay-button')).toBeEnabled();
+
+    // the cart changes (e.g. another tab): quantity 2 → 3
+    m.cart = [{ ...m.cart[0], quantity: 3 }];
+    view.rerender(page());
+    expect(screen.getByTestId('payment-total')).toHaveTextContent('Hisoblanmoqda…');
+    expect(screen.queryByText(/200\s?000/)).toBeNull();
+    expect(screen.getByTestId('pay-button')).toBeDisabled();
+    await waitFor(() => expect(quoteCalls()).toHaveLength(2));
+    expect(bodyOf(quoteCalls()[1]).items[0].quantity).toBe(3);
+    await act(async () => { fireEvent.click(screen.getByTestId('pay-button')); });
+    expect(createCalls()).toHaveLength(0);
+    expect(m.payme).not.toHaveBeenCalled();
+    expect(screen.getByTestId('pay-button')).toBeDisabled();
+
+    // the answer arrives: a new total, confirmation still required
+    await act(async () => { late.resolve({ ok: true, status: 200, json: () => Promise.resolve({ quote: quote(300000) }) }); });
+    const box = await screen.findByRole('alert');
+    expect(box).toHaveTextContent("summasi o'zgardi");
+    expect(box).toHaveTextContent(/300\s?000/);
+    expect(screen.getByTestId('pay-button')).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Yangi summani tasdiqlayman' }));
+    await act(async () => { fireEvent.click(screen.getByTestId('pay-button')); });
+    expect(createCalls()).toHaveLength(1);
+    expect(bodyOf(createCalls()[0])).toMatchObject({ mode: 'create', expectedTotal: 300000 });
+    expect(bodyOf(createCalls()[0]).items[0].quantity).toBe(3);
+  });
+
+  test('an answer to an older request is ignored', async () => {
+    const first = deferred();
+    fetchMock
+      .mockImplementationOnce(() => first.promise)
+      .mockImplementationOnce(() => json(200, { quote: quote(300000) }));
+    const view = render(page());
+    m.cart = [{ ...m.cart[0], quantity: 3 }];
+    view.rerender(page());
+    await waitFor(() => expect(screen.getByTestId('payment-total')).toHaveTextContent(/300\s?000/));
+    await act(async () => { first.resolve({ ok: true, status: 200, json: () => Promise.resolve({ quote: quote(200000) }) }); });
+    expect(screen.getByTestId('payment-total')).toHaveTextContent(/300\s?000/);
+    expect(screen.queryByText(/200\s?000/)).not.toBeNull(); // only as the confirmed «Avval» amount
+    expect(screen.getByRole('alert')).toHaveTextContent(/300\s?000/);
+  });
+
+  test('another signed-in user: the quote is requested again and Payme waits for it', async () => {
+    const late = deferred();
+    fetchMock
+      .mockImplementationOnce(() => json(200, { quote: quote(200000) }))
+      .mockImplementationOnce(() => late.promise);
+    const view = render(page());
+    await waitFor(() => expect(screen.getByTestId('pay-button')).toBeEnabled());
+    view.rerender(page({ ...user, id: '00000000-0000-4000-8000-0000000000b2', telegramId: '777' }));
+    expect(screen.getByTestId('pay-button')).toBeDisabled();
+    expect(screen.getByTestId('payment-total')).toHaveTextContent('Hisoblanmoqda…');
+    await waitFor(() => expect(quoteCalls()).toHaveLength(2));
+    await act(async () => { late.resolve({ ok: true, status: 200, json: () => Promise.resolve({ quote: quote(200000) }) }); });
+    await waitFor(() => expect(screen.getByTestId('pay-button')).toBeEnabled());
+  });
+
+  test('after TOTAL_MISMATCH and confirmation, 2 → 3 → 2 does not bring the create result back: Payme waits for the new answer', async () => {
+    const back = deferred();
+    fetchMock
+      .mockImplementationOnce(() => json(200, { quote: quote(200000) }))                                  // quote, qty 2
+      .mockImplementationOnce(() => json(409, { error: 'TOTAL_MISMATCH', message: 'changed', quote: quote(210000) })) // create
+      .mockImplementationOnce(() => json(200, { quote: quote(315000) }))                                  // quote, qty 3
+      .mockImplementationOnce(() => back.promise)                                                         // quote, qty 2 again (held)
+      .mockImplementationOnce(() => json(201, { order: { orderNumber: 'ORD-1-7', paymeOrderId: '1795000000000127', ...quote(220000) } }));
+    const view = render(page());
+    await waitFor(() => expect(screen.getByTestId('pay-button')).toBeEnabled());
+    await act(async () => { fireEvent.click(screen.getByTestId('pay-button')); });
+    await screen.findByRole('alert');
+    fireEvent.click(screen.getByRole('button', { name: 'Yangi summani tasdiqlayman' }));
+    expect(screen.getByTestId('pay-button')).toBeEnabled();                     // 210 000 confirmed
+
+    m.cart = [{ ...m.cart[0], quantity: 3 }];
+    view.rerender(page());
+    await waitFor(() => expect(screen.getByTestId('payment-total')).toHaveTextContent(/315\s?000/));
+    m.cart = [{ ...m.cart[0], quantity: 2 }];
+    view.rerender(page());
+    // back to the cart the create answered for: the old 210 000 must not come back
+    await waitFor(() => expect(quoteCalls()).toHaveLength(3));
+    expect(screen.getByTestId('payment-total')).toHaveTextContent('Hisoblanmoqda…');
+    expect(screen.queryByText(/210\s?000/)).toBeNull();
+    expect(screen.getByTestId('pay-button')).toBeDisabled();
+    await act(async () => { fireEvent.click(screen.getByTestId('pay-button')); });
+    expect(createCalls()).toHaveLength(1);
+
+    // the fresh answer: 220 000, a new confirmation
+    await act(async () => { back.resolve({ ok: true, status: 200, json: () => Promise.resolve({ quote: quote(220000) }) }); });
+    expect(screen.getByTestId('payment-total')).toHaveTextContent(/220\s?000/);
+    expect(screen.getByRole('alert')).toHaveTextContent(/220\s?000/);
+    expect(screen.getByTestId('pay-button')).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Yangi summani tasdiqlayman' }));
+    await act(async () => { fireEvent.click(screen.getByTestId('pay-button')); });
+    expect(bodyOf(createCalls()[1])).toMatchObject({ mode: 'create', expectedTotal: 220000 });
   });
 });
