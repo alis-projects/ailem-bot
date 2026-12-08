@@ -69,6 +69,23 @@ describe('Payme authorization', () => {
     expect(db.rpc).not.toHaveBeenCalled();
   });
 
+  test.each(['true', 'false', undefined])('accepts the test key only for an explicit test build (%s)', async (mode) => {
+    vi.stubEnv('NEXT_PUBLIC_PAYME_TEST_MODE', mode);
+    const response = await paymeCall(basic('Paycom', 'synthetic-test-key'));
+    expect(response.status).toBe(200);
+    expect((await response.json()).error.code).toBe(mode === 'true' ? -32601 : -32504);
+  });
+
+  test('a test key repeated in the live or rotation configuration is still denied in live mode', async () => {
+    vi.stubEnv('NEXT_PUBLIC_PAYME_TEST_MODE', 'false');
+    vi.stubEnv('PAYME_KEY', 'synthetic-test-key');
+    vi.stubEnv('PAYME_ADDITIONAL_KEYS', ' synthetic-rotation-key, synthetic-test-key ');
+    const denied = await paymeCall(basic('Paycom', 'synthetic-test-key'));
+    const allowed = await paymeCall(basic('Paycom', 'synthetic-rotation-key'));
+    expect((await denied.json()).error.code).toBe(-32504);
+    expect((await allowed.json()).error.code).toBe(-32601);
+  });
+
   test('keeps the internal error code and hides the exception text', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     db.rpc.mockRejectedValueOnce(new Error('private database failure'));
