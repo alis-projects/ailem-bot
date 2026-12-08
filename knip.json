@@ -1,0 +1,26 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "entry": [
+    "scripts/**/*.{js,mjs,cjs}",
+    "!scripts/archive/**",
+    "src/scripts/migrateToSupabase.js",
+    "supabase-tests/*.stand.mjs",
+    "run-language-migration.js"
+  ],
+  "ignore": [
+    "scripts/archive/**"
+  ],
+  "rules": {
+    "files": "warn",
+    "exports": "warn",
+    "devDependencies": "warn",
+    "unlisted": "warn"
+  },
+  "ignoreBinaries": [
+    "supabase"
+  ],
+  "project": [
+    "*.{js,jsx,mjs,cjs}",
+    "{app,src,scripts,supabase-tests}/**/*.{js,jsx,mjs,cjs,css}"
+  ]
+}
