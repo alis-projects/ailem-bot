@@ -7,6 +7,7 @@
 //       stock, otherwise selects one it has; «Tugadi» only for a variant that
 //       really has no stock.
 import React from 'react';
+import { renderToString } from 'react-dom/server';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, test, vi } from 'vitest';
 import { isProductAvailable, pickSizeForColor } from '../utils/variants';
@@ -21,6 +22,7 @@ vi.mock('./../components/product/APlusContent', () => ({ default: () => null }))
 
 import ProductDetails from '../components/product/ProductDetails';
 import { UserContext } from '../context/UserContext';
+import { stockNotificationsAPI } from '../services/api';
 
 const V = (color, size, stock, extra = {}) => ({ variant_id: `${color}-${size}`, color, size, stock, price: 0, ...extra });
 
@@ -126,6 +128,37 @@ describe('19: product page', () => {
   test('a product with stock 0 but a stocked variant is not «Tugadi»', () => {
     renderPage({ ...product, id: 'p3', stock: 0, colors: ['Oq', 'Qora'], sizes: ['Katta'], variants: [V('Oq', 'Katta', 0), V('Qora', 'Katta', 2)] });
     expect(screen.getByText(/Qora • Katta/)).toBeTruthy();
+    expect(stockText()).toBe('Omborda: 2 dona');
+  });
+
+  test('the first render uses the default variant before checking stock notifications', () => {
+    const stocked = { ...product, colors: ['Oq'], sizes: ['Katta'], variants: [V(' Oq ', 'Katta ', 2, { price: 70000 })] };
+    const page = (
+      <UserContext.Provider value={{ user: { id: 'buyer', isGuest: false } }}>
+        <ProductDetails product={stocked} onAddToCart={vi.fn()} />
+      </UserContext.Provider>
+    );
+    const html = renderToString(page);
+    expect(html).toContain('Omborda: 2 dona');
+    expect(html).not.toContain('Tugadi');
+    expect(html).toContain('70 000');
+    stockNotificationsAPI.isSubscribed.mockClear();
+    render(page);
+    expect(stockNotificationsAPI.isSubscribed).not.toHaveBeenCalled();
+  });
+
+  test('colour and size buttons match variant labels with surrounding whitespace', () => {
+    renderPage({ ...product, colors: ['Oq'], sizes: ['Katta'], variants: [V(' Oq ', 'Katta ', 3, { price: 70000 })] });
+    expect(colour('Oq')).toBeEnabled();
+    expect(colour('Katta')).toBeEnabled();
+    expect(stockText()).toBe('Omborda: 3 dona');
+    expect(screen.getByRole('button', { name: /Savatga qo'shish.*70 000/ })).toBeEnabled();
+  });
+
+  test('an ambiguous option is unavailable while other variants can still be selected', () => {
+    renderPage({ ...product, colors: ['Oq'], sizes: ['Katta', 'Kichik'], variants: [V(' Oq ', 'Katta', 4), V('Oq', 'Katta ', 0), V('Oq', 'Kichik', 2)] });
+    expect(colour('Katta')).toBeDisabled();
+    expect(colour('Kichik')).toBeEnabled();
     expect(stockText()).toBe('Omborda: 2 dona');
   });
 });

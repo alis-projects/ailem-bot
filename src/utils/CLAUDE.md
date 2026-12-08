@@ -69,7 +69,7 @@ Key functions:
 Variant management for color × size combinations.
 
 - `generateVariants(colors, sizes)` — cartesian product
-- `findVariant(variants, color, size)` — exact match lookup
+- `findVariant(variants, color, size)` — a unique color and size match, ignoring case and surrounding whitespace
 - `updateVariant(variants, color, size, updates)` — immutable update, returns new array
 - `getTotalVariantStock(variants)` — sum of all variant stocks
 - `decreaseVariantStock(variants, color, size, qty)` — returns updated variants array

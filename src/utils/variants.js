@@ -1,4 +1,6 @@
 import { baseSku, uniqueSku } from './variantSku';
+
+export const variantNameKey = (value) => typeof value === 'string' ? value.trim().toLowerCase() : '';
 /**
  * Variant Inventory Management Utilities
  * Handles stock tracking for color+size combinations
@@ -50,17 +52,18 @@ export const generateSKU = (color, size) => baseSku(color, size);
  * @returns {Object|null} Variant object or null
  */
 export const findVariant = (variants = [], color, size) => {
-  if (!variants || variants.length === 0 || !color || !size) {
-    return null;
+  const colorKey = variantNameKey(color);
+  const sizeKey = variantNameKey(size);
+  if (!Array.isArray(variants) || !colorKey || !sizeKey) return null;
+
+  let match = null;
+  for (const variant of variants) {
+    if (variantNameKey(variant?.color) !== colorKey || variantNameKey(variant?.size) !== sizeKey) continue;
+    // A name-only selection is safe only when it resolves to one variant.
+    if (match) return null;
+    match = variant;
   }
-
-  const colorLower = color.toLowerCase();
-  const sizeLower = size.toLowerCase();
-
-  return variants.find(v =>
-    v.color?.toLowerCase() === colorLower &&
-    v.size?.toLowerCase() === sizeLower
-  );
+  return match;
 };
 
 /**
@@ -174,8 +177,7 @@ export const isProductAvailable = (product) => {
  */
 export const pickSizeForColor = (variants = [], color, currentSize) => {
   const available = getAvailableSizesForColor(variants, color);
-  const norm = (s) => String(s ?? '').toLowerCase().trim();
-  const same = currentSize ? available.find(s => norm(s) === norm(currentSize)) : null;
+  const same = currentSize ? available.find(s => variantNameKey(s) === variantNameKey(currentSize)) : null;
   if (same) return { size: same, kept: true };
   return { size: available[0] ?? null, kept: false };
 };
@@ -219,7 +221,7 @@ export const isVariantAvailable = (variants = [], color, size, quantity = 1) => 
  */
 export const getAvailableColors = (variants = []) => {
   const colorsWithStock = variants
-    .filter(v => v.stock > 0)
+    .filter(v => v?.stock > 0 && findVariant(variants, v.color, v.size) === v)
     .map(v => v.color);
 
   // Remove duplicates and filter out null/undefined
@@ -233,15 +235,11 @@ export const getAvailableColors = (variants = []) => {
  * @returns {Array} Array of available size strings
  */
 export const getAvailableSizesForColor = (variants = [], color) => {
-  if (!color) return [];
-  
-  const colorLower = color.toLowerCase().trim();
-  
+  const colorKey = variantNameKey(color);
+  if (!colorKey) return [];
+
   const sizesWithStock = variants
-    .filter(v => {
-      const matchesColor = v.color?.toLowerCase().trim() === colorLower;
-      return matchesColor && v.stock > 0;
-    })
+    .filter(v => variantNameKey(v?.color) === colorKey && v.stock > 0 && findVariant(variants, v.color, v.size) === v)
     .map(v => v.size);
   
   // Remove duplicates and filter out null/undefined
@@ -383,8 +381,8 @@ export const updateVariantBarcode = (variants = [], color, size, barcode) => {
 export const findCartVariant = (variants = [], item = {}) => {
   if (!Array.isArray(variants) || variants.length === 0 || !item) return null;
   if (item.variantId) {
-    const id = String(item.variantId).toLowerCase();
-    return variants.find(v => v && v.variant_id && String(v.variant_id).toLowerCase() === id) || null;
+    const id = variantNameKey(item.variantId);
+    return id ? variants.find(v => variantNameKey(v?.variant_id) === id) || null : null;
   }
   return findVariant(variants, item.selectedColor, item.selectedSize);
 };

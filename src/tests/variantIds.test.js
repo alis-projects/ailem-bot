@@ -17,6 +17,15 @@ describe('variant ids on the client', () => {
     expect(findCartVariant(variants, { variantId: 'nope', selectedColor: 'Qora', selectedSize: 'Katta' })).toBeNull();
   });
 
+  test('legacy names ignore surrounding whitespace and never choose between colliding variants', () => {
+    const original = { variant_id: VA, color: ' Oq', size: 'Katta ', stock: 4 };
+    const duplicate = { variant_id: 'x2', color: 'Oq', size: 'Katta', stock: 0 };
+    const oldLine = { selectedColor: 'oq ', selectedSize: ' KATTA' };
+    expect(findCartVariant([original], oldLine)).toBe(original);
+    expect(findCartVariant([original, duplicate], oldLine)).toBeNull();
+    expect(findCartVariant([original, duplicate], { ...oldLine, variantId: VA })).toBe(original);
+  });
+
   test('cart availability: line with a removed variant id or an old name that no longer exists is unavailable', () => {
     const products = [{ id: 'p', visible: true, variants }, { id: 'plain', visible: true, variants: [] }];
     const cart = [

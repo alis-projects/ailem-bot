@@ -24,7 +24,7 @@
 //                CreateTransaction reserves stock under row locks
 //                (supabase-migrations/add-stock-reservation.sql).
 import { calculateItemTotalWithTierGrouping, getEffectivePriceWithTierGrouping } from '../utils/volumePricing';
-import { ownVariantPrice } from '../utils/variants';
+import { findCartVariant, ownVariantPrice, variantNameKey } from '../utils/variants';
 import { calculatePickupPointFee, DELIVERY_RATE_UNAVAILABLE, findPickupPointRate, fixedDeliveryPaymentType } from '../utils/deliveryCharge';
 
 export { SELF_PICKUP_COURIER } from '../utils/deliveryCharge';
@@ -42,22 +42,8 @@ export class PricingError extends Error {
   }
 }
 
-const lower = (v) => (typeof v === 'string' ? v.trim().toLowerCase() : '');
 const positive = (n) => typeof n === 'number' && Number.isFinite(n) && n > 0;
 const num = (v) => (v === null || v === undefined || v === '' ? NaN : Number(v));
-
-export function findVariantById(product, variantId) {
-  const variants = Array.isArray(product.variants) ? product.variants : [];
-  const id = lower(variantId);
-  if (!id) return null;
-  return variants.find(v => v && lower(v.variant_id) === id) || null;
-}
-
-export function findLiveVariant(product, color, size) {
-  const variants = Array.isArray(product.variants) ? product.variants : [];
-  if (!variants.length || !color || !size) return null;
-  return variants.find(v => v && lower(v.color) === lower(color) && lower(v.size) === lower(size)) || null;
-}
 
 // One line of the buyer's request against live catalog data. Returns
 // { r } (resolved) or { error } (the PricingError the strict path throws).
@@ -82,15 +68,11 @@ function resolveLine(line, index, byId) {
   // A line with variantId is resolved by product + variant_id ONLY: an
   // unknown id, an id of another product, or an id on a product without
   // variants is refused — never matched by name. A line without one (old
-  // carts) is resolved by colour + size as before.
-  let variant = null;
+  // carts) needs an unambiguous colour + size match.
   const variantId = typeof line.variantId === 'string' && line.variantId ? line.variantId : null;
-  if (variantId) {
-    variant = hasVariants ? findVariantById(product, variantId) : null;
-    if (!variant) return { error: new PricingError('VARIANT_UNAVAILABLE', 'Tanlangan variant mavjud emas', { index, productId: product.id }) };
-  } else if (hasVariants) {
-    variant = findLiveVariant(product, line.color, line.size);
-    if (!variant) return { error: new PricingError('VARIANT_UNAVAILABLE', 'Tanlangan variant mavjud emas', { index, productId: product.id }) };
+  const variant = findCartVariant(product.variants, { variantId, selectedColor: line.color, selectedSize: line.size });
+  if ((variantId || hasVariants) && !variant) {
+    return { error: new PricingError('VARIANT_UNAVAILABLE', 'Tanlangan variant mavjud emas', { index, productId: product.id }) };
   }
   // Same rule as the product page (utils/variants.js): own price only when > 0
   const variantPrice = variant ? ownVariantPrice(variant) : null;
@@ -112,8 +94,8 @@ function resolveLine(line, index, byId) {
 }
 
 const stockKey = (r) => (r.variant?.variant_id
-  ? `${r.product.id}|id:${lower(r.variant.variant_id)}`
-  : `${r.product.id}|${lower(r.variant?.color)}|${lower(r.variant?.size)}`);
+  ? `${r.product.id}|id:${variantNameKey(r.variant.variant_id)}`
+  : `${r.product.id}|${variantNameKey(r.variant?.color)}|${variantNameKey(r.variant?.size)}`);
 
 // Stock: the same product/variant on several lines counts together.
 // Returns the short groups (with the indexes of their lines) and the
