@@ -223,7 +223,7 @@ product.volume_pricing = [{ min_qty: 1, max_qty: 9, price: 100000 }, { min_qty: 
 // Variant-level (stored inside variants JSONB)
 variant.volume_pricing = [{ min_qty: 5, price: 50000 }]
 ```
-**Cart always resolves live `volume_pricing` from AdminContext** — never use stale cart snapshots for pricing.
+**Cart and checkout amounts come from the server** (`POST /api/cart/quote`, same rules as `/api/orders`) — never from cart snapshots or browser-side pricing. `volumePricing.js` is still used by the server pricing and the product page.
 
 ### Toast Notifications
 ```javascript
@@ -352,7 +352,7 @@ https://api.telegram.org/bot{TOKEN}/setWebhook?url=https://www.ailem.uz/api/supp
 - **"Invalid API key" on login**: Add `SUPABASE_SERVICE_ROLE_KEY` to `/opt/ailem/.env` on the server → re-deploy
 - **Env vars not taking effect**: runtime vars live in `/opt/ailem/.env` (restart the container); build-time `NEXT_PUBLIC_*` are GitHub Actions **secrets** baked into the image at build — update the secret and re-run the deploy workflow
 - **Telegram Login Widget domain error**: Register domain in BotFather → `/mybots` → Bot Settings → Domain → `ailem.uz`
-- **Stale cart pricing**: Always resolve live `volume_pricing` from AdminContext, not cart snapshot
+- **Stale cart pricing**: Cart / checkout / payment amounts come from the server quote; do not add browser-side pricing
 - **Payment pre-deduction**: Never clear the cart before payment is confirmed (PaymentStatusPage). Bonus points are reserved server-side and released if the order is not paid
 
 ## Deployment Checklist

@@ -7,16 +7,18 @@ import { formatPrice, getVisibleCartItems, getUnavailableCartItems } from '../..
 import ProductCard from '../product/ProductCard';
 import { UserContext } from '../../context/UserContext';
 import { CartContext } from '../../context/CartContext';
-import {
-  getEffectivePriceWithTierGrouping,
-  calculateItemTotalWithTierGrouping,
-  getTierGroupInfo
-} from '../../utils/volumePricing';
+import { getTierGroupInfo } from '../../utils/volumePricing';
 import { liveCartLine } from '../../utils/cartPricing';
 import { AdminContext } from '../../context/AdminContext';
+import { checkoutItems } from '../../services/api';
+import { useCartQuote, CALCULATING_LABEL } from '../../hooks/useCartQuote';
+
+// Server line statuses that keep the buyer from checking out (the server
+// message says what to do: lower the quantity or remove the line)
+const lineBlocks = (line) => Boolean(line) && line.status !== 'ok';
 
 const CartPage = ({ onNavigate }) => {
-  const { cartItems, updateQuantity, removeFromCart, getCartTotal } = useCart();
+  const { cartItems, updateQuantity, removeFromCart } = useCart();
   const { products } = useContext(AdminContext);
   const { toggleFavorite, isFavorite } = useContext(UserContext);
   const { addToCart } = useContext(CartContext);
@@ -59,7 +61,24 @@ const CartPage = ({ onNavigate }) => {
   // a remove button; checkout stays blocked until they are gone (the server
   // refuses them anyway).
   const unavailableItems = useMemo(() => getUnavailableCartItems(cartItems, products), [cartItems, products]);
-  const canCheckout = unavailableItems.length === 0;
+
+  // Every amount comes from the server (POST /api/cart/quote, read-only),
+  // priced by the same rules as order creation. Goods only: account 'guest'
+  // (no bonus, no delivery), so the answer does not depend on the session.
+  // First request at once, a burst of +/- waits for quiet, only the answer to
+  // the latest request counts; while it is pending the amounts show
+  // «Hisoblanmoqda…» and checkout is disabled.
+  const quoteRequest = cartItems.length === 0 ? null : { account: 'guest', items: checkoutItems(cartItems) };
+  const { pending, quote, error: quoteError, retry: retryQuote } = useCartQuote(quoteRequest);
+  // server line i = cartItems[i] (the request keeps the cart order)
+  const serverLines = useMemo(() => {
+    const map = new Map();
+    if (quote?.lines) cartItems.forEach((item, i) => { if (quote.lines[i]) map.set(item.cartItemId, quote.lines[i]); });
+    return map;
+  }, [quote, cartItems]);
+  const lineProblems = quote?.lines ? quote.lines.filter(lineBlocks) : [];
+  const canCheckout = unavailableItems.length === 0 && !pending && !quoteError && Boolean(quote) && lineProblems.length === 0;
+  const amount = (value) => (pending ? CALCULATING_LABEL : (quote && Number.isFinite(value)) ? formatPrice(value) : '—');
   const unavailableBlock = unavailableItems.length > 0 && (
     <div role="alert" className="bg-red-50 border border-red-200 text-red-700 rounded-xl p-4 text-sm">
       <p className="font-semibold mb-1">Sotuvda yo'q mahsulotlar</p>
@@ -120,10 +139,16 @@ const CartPage = ({ onNavigate }) => {
     );
   }
 
-  // Calculate subtotal only for visible items
-  const subtotal = visibleCartItems.reduce((total, item) => {
-    return total + calculateItemTotalWithTierGrouping(item, visibleCartItems);
-  }, 0);
+  const subtotal = quote?.subtotal;
+  const quoteErrorBlock = !pending && quoteError && (
+    <div role="alert" className="bg-red-50 border border-red-200 text-red-700 rounded-xl p-4 text-sm">
+      Summani hisoblab bo'lmadi: {quoteError.message}
+      <button type="button" onClick={retryQuote} className="block mt-2 font-semibold underline">
+        Qayta urinish
+      </button>
+    </div>
+  );
+  const checkoutLabel = pending ? CALCULATING_LABEL : t('cart.checkout');
 
   return (
     <div className="pb-40 lg:pb-8">
@@ -131,7 +156,14 @@ const CartPage = ({ onNavigate }) => {
         {/* Cart Items */}
         <div className="space-y-4 mb-6 lg:flex-1 lg:mb-0">
           {unavailableBlock}
-          {visibleCartItems.map((item) => (
+          {quoteErrorBlock}
+          {visibleCartItems.map((item) => {
+            const sl = serverLines.get(item.cartItemId);
+            // retail unit price before bulk tiers, from the server line
+            const retail = sl && sl.price !== undefined ? (sl.variantPrice ?? sl.basePrice) : null;
+            // what the line was added at (the cart's own snapshot)
+            const addedAt = Number(item.cartPrice ?? item.price);
+            return (
             <div key={item.cartItemId} className="bg-white rounded-lg shadow-md p-4">
               {/* Clickable Product Area */}
               <div
@@ -159,12 +191,12 @@ const CartPage = ({ onNavigate }) => {
                     <p className="text-sm text-gray-600">{t('product.sizes')}: {item.selectedSize}</p>
                   )}
                   <div className="mt-2">
-                    <p className="text-lg font-bold text-primary">
-                      {formatPrice(item.price)}
+                    <p className="text-lg font-bold text-primary" data-testid="line-unit-price">
+                      {amount(retail)}
                     </p>
-                    {item.priceChanged && (
+                    {!pending && Number.isFinite(retail) && Number.isFinite(addedAt) && addedAt !== retail && (
                       <p className="text-xs text-gray-500" role="note">
-                        Narx o'zgardi: savatga {formatPrice(item.cartPrice)} da qo'shilgan
+                        Narx o'zgardi: savatga {formatPrice(addedAt)} da qo'shilgan
                       </p>
                     )}
                     {item.volume_pricing && item.volume_pricing.length > 0 && (
@@ -205,6 +237,14 @@ const CartPage = ({ onNavigate }) => {
                 </button>
               </div>
 
+              {!pending && lineBlocks(sl) && (
+                <div role="alert" className="mt-2 text-sm text-red-700 bg-red-50 rounded p-2" data-line-problem>
+                  {sl.message || (sl.status === 'out_of_stock'
+                    ? `Omborda faqat ${sl.available} dona qoldi. Miqdorni kamaytiring`
+                    : "Mahsulot endi mavjud emas. Uni savatdan olib tashlang")}
+                </div>
+              )}
+
               {/* Stock limit indicator */}
               {(() => {
                 // Live stock of this line's variant (by id), else the product's
@@ -222,9 +262,12 @@ const CartPage = ({ onNavigate }) => {
 
               <div className="mt-3 pt-3 border-t border-gray-200">
                 {(() => {
-                  const effectivePrice = getEffectivePriceWithTierGrouping(item, visibleCartItems);
-                  const itemTotal = calculateItemTotalWithTierGrouping(item, visibleCartItems);
-                  const hasDiscount = effectivePrice < item.price;
+                  // amounts: the server line (tier price by the combined
+                  // quantity of all lines); the «add N more» hint is only a hint
+                  const effectivePrice = sl && Number.isFinite(sl.price) ? sl.price : null;
+                  const itemTotal = effectivePrice === null ? null
+                    : Number.isFinite(sl.lineTotal) ? sl.lineTotal : effectivePrice * sl.quantity;
+                  const hasDiscount = !pending && effectivePrice !== null && Number.isFinite(retail) && effectivePrice < retail;
                   const tierInfo = getTierGroupInfo(item, visibleCartItems);
 
                   return (
@@ -261,7 +304,7 @@ const CartPage = ({ onNavigate }) => {
                               Tejadingiz:
                             </span>
                             <span className="font-bold text-green-800">
-                              {formatPrice((item.price - effectivePrice) * item.quantity)}
+                              {formatPrice((retail - effectivePrice) * sl.quantity)}
                             </span>
                           </div>
                           {tierInfo && tierInfo.itemsInGroup > 1 && (
@@ -274,12 +317,12 @@ const CartPage = ({ onNavigate }) => {
                       <div className="flex justify-between items-center">
                         <span className="text-gray-600">{t('cart.subtotal')}:</span>
                         <div className="text-right">
-                          <span className="text-lg font-bold">
-                            {formatPrice(itemTotal)}
+                          <span className="text-lg font-bold" data-testid="line-total">
+                            {amount(itemTotal)}
                           </span>
                           {hasDiscount && (
                             <div className="text-xs text-gray-500 line-through">
-                              {formatPrice(item.price * item.quantity)}
+                              {formatPrice(retail * sl.quantity)}
                             </div>
                           )}
                         </div>
@@ -289,7 +332,8 @@ const CartPage = ({ onNavigate }) => {
                 })()}
               </div>
             </div>
-          ))}
+            );
+          })}
         </div>
 
         {/* Desktop Summary Sidebar */}
@@ -298,8 +342,8 @@ const CartPage = ({ onNavigate }) => {
             <h3 className="text-lg font-semibold mb-4">{t('checkout.orderSummary')}</h3>
             <div className="flex justify-between items-center mb-6">
               <span className="text-gray-600">{t('cart.subtotal')}:</span>
-              <span className="text-2xl font-bold text-primary">
-                {formatPrice(subtotal)}
+              <span className="text-2xl font-bold text-primary" data-testid="cart-subtotal">
+                {amount(subtotal)}
               </span>
             </div>
             <button
@@ -307,7 +351,7 @@ const CartPage = ({ onNavigate }) => {
               disabled={!canCheckout}
               className="w-full bg-accent text-white py-4 rounded-lg font-semibold hover:bg-red-700 transition-colors disabled:bg-gray-300 disabled:cursor-not-allowed"
             >
-              {t('cart.checkout')}
+              {checkoutLabel}
             </button>
           </div>
         </div>
@@ -318,8 +362,8 @@ const CartPage = ({ onNavigate }) => {
         <div className="max-w-6xl mx-auto px-4 py-4">
           <div className="flex justify-between items-center mb-4">
             <span className="text-lg font-semibold">{t('cart.subtotal')}:</span>
-            <span className="text-2xl font-bold text-primary">
-              {formatPrice(subtotal)}
+            <span className="text-2xl font-bold text-primary" data-testid="cart-subtotal">
+              {amount(subtotal)}
             </span>
           </div>
           <button
@@ -327,7 +371,7 @@ const CartPage = ({ onNavigate }) => {
             disabled={!canCheckout}
             className="w-full bg-accent text-white py-4 rounded-lg font-semibold hover:bg-red-700 transition-colors disabled:bg-gray-300 disabled:cursor-not-allowed"
           >
-            {t('cart.checkout')}
+            {checkoutLabel}
           </button>
         </div>
       </div>
