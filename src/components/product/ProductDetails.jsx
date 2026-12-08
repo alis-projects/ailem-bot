@@ -2,7 +2,7 @@ import { useState, useEffect, useContext, useRef } from 'react';
 import { t } from "../../utils/translation-fallback";
 import { Star, Minus, Plus, ShoppingCart, ChevronLeft, ChevronRight, Share2, Bell, BellOff, Truck, Shield } from 'lucide-react';
 import { formatPrice } from '../../utils/helpers';
-import { getVariantStock, getVariantPrice, getAvailableColors, getAvailableSizesForColor, getTotalVariantStock, findVariant, getVariantPriceRange, hasVariantPricing, pickSizeForColor, ownVariantPrice } from '../../utils/variants';
+import { effectiveVariantPrice, findVariant, getAvailableColors, getAvailableSizesForColor, getVariantPriceRange, hasVariantPricing, ownVariantPrice, pickSizeForColor, variantNameKey } from '../../utils/variants';
 import { UserContext } from '../../context/UserContext';
 import { stockNotificationsAPI } from '../../services/api';
 import DOMPurify from 'dompurify';
@@ -62,38 +62,8 @@ const ProductDetails = ({ product, onAddToCart, onNavigate }) => {
     ? [currentVariant.image, ...(product.images || [product.image])]
     : (product.images || [product.image]);
 
-  // Get current stock based on variant selection or total stock
-  const getCurrentStock = () => {
-    if (!hasVariants) {
-      return product.stock || 0;
-    }
-
-    if (selectedColor && selectedSize) {
-      return getVariantStock(product.variants, selectedColor, selectedSize);
-    }
-
-    // If variants exist but no selection yet, return total variant stock
-    return getTotalVariantStock(product.variants);
-  };
-
-  const currentStock = getCurrentStock();
-
-  // Get current price based on variant selection
-  const getCurrentPrice = () => {
-    const basePrice = product.price;
-
-    if (!hasVariants) {
-      return basePrice;
-    }
-
-    if (selectedColor && selectedSize) {
-      return getVariantPrice(product.variants, selectedColor, selectedSize, basePrice);
-    }
-
-    return basePrice;
-  };
-
-  const currentPrice = getCurrentPrice();
+  const currentStock = (hasVariants ? currentVariant?.stock : product.stock) || 0;
+  const currentPrice = effectiveVariantPrice(currentVariant, product.price);
 
   // Check if product has variant-specific pricing
   const hasVarPricing = hasVariantPricing(product.variants);
@@ -118,6 +88,9 @@ const ProductDetails = ({ product, onAddToCart, onNavigate }) => {
         setSelectedColor(colors[0]);
         const sizesForColor = getAvailableSizesForColor(product.variants, colors[0]);
         setSelectedSize(sizesForColor[0] || null);
+      } else {
+        setSelectedColor(null);
+        setSelectedSize(null);
       }
     } else if (productColors.length > 0 || productSizes.length > 0) {
       setSelectedColor(productColors[0] || null);
@@ -652,17 +625,15 @@ const ProductDetails = ({ product, onAddToCart, onNavigate }) => {
             <div className="flex gap-2 flex-wrap">
               {productColors.map((color) => {
                 // Check if this color has stock in ANY size
-                const isAvailable = !hasVariants || product.variants.some(v => {
-                  const matchesColor = v.color?.toLowerCase() === color.toLowerCase();
-                  return matchesColor && v.stock > 0;
-                });
+                const colorKey = variantNameKey(color);
+                const isAvailable = !hasVariants || availableColors.some(value => variantNameKey(value) === colorKey);
                 return (
                   <button
                     key={color}
                     onClick={() => isAvailable && handleColorSelect(color)}
                     disabled={!isAvailable}
                     className={`px-4 py-2 rounded-lg border-2 transition-all ${
-                      selectedColor === color
+                      variantNameKey(selectedColor) === colorKey
                         ? 'border-accent bg-accent/10 text-accent font-semibold'
                         : !isAvailable
                         ? 'border-gray-200 bg-gray-100 text-gray-400 cursor-not-allowed line-through'
@@ -690,14 +661,15 @@ const ProductDetails = ({ product, onAddToCart, onNavigate }) => {
             )}
             <div className="flex gap-2 flex-wrap">
               {productSizes.map((size) => {
-                const isAvailable = !hasVariants || availableSizes.includes(size);
+                const sizeKey = variantNameKey(size);
+                const isAvailable = !hasVariants || availableSizes.some(value => variantNameKey(value) === sizeKey);
                 return (
                   <button
                     key={size}
                     onClick={() => isAvailable && handleSizeSelect(size)}
                     disabled={!isAvailable}
                     className={`px-4 py-2 rounded-lg border-2 transition-all ${
-                      selectedSize === size
+                      variantNameKey(selectedSize) === sizeKey
                         ? 'border-accent bg-accent/10 text-accent font-semibold'
                         : !isAvailable
                         ? 'border-gray-200 bg-gray-100 text-gray-400 cursor-not-allowed line-through'

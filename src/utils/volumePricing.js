@@ -26,17 +26,11 @@ export const getVolumePricedUnit = (quantity, basePrice, volumePricing) => {
     return basePrice;
   }
 
-  // Sort tiers by min_qty to ensure proper order
-  const sortedTiers = [...volumePricing].sort((a, b) => a.min_qty - b.min_qty);
-
-  // Find the applicable tier
+  // A tier without a maximum stays eligible. A higher eligible minimum wins.
+  const sortedTiers = [...volumePricing].sort((a, b) => b.min_qty - a.min_qty);
   for (const tier of sortedTiers) {
-    // Check if quantity falls within this tier
-    if (quantity >= tier.min_qty) {
-      // If max_qty is null or quantity is within max, this is the tier
-      if (tier.max_qty === null || quantity <= tier.max_qty) {
-        return tier.price;
-      }
+    if (quantity >= tier.min_qty && (tier.max_qty == null || quantity <= tier.max_qty)) {
+      return tier.price;
     }
   }
 

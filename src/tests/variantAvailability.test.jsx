@@ -128,4 +128,19 @@ describe('19: product page', () => {
     expect(screen.getByText(/Qora • Katta/)).toBeTruthy();
     expect(stockText()).toBe('Omborda: 2 dona');
   });
+
+  test('colour and size buttons match variant labels with surrounding whitespace', () => {
+    renderPage({ ...product, colors: ['Oq'], sizes: ['Katta'], variants: [V(' Oq ', 'Katta ', 3, { price: 70000 })] });
+    expect(colour('Oq')).toBeEnabled();
+    expect(colour('Katta')).toBeEnabled();
+    expect(stockText()).toBe('Omborda: 3 dona');
+    expect(screen.getByRole('button', { name: /Savatga qo'shish.*70 000/ })).toBeEnabled();
+  });
+
+  test('an ambiguous option is unavailable while other variants can still be selected', () => {
+    renderPage({ ...product, colors: ['Oq'], sizes: ['Katta', 'Kichik'], variants: [V(' Oq ', 'Katta', 4), V('Oq', 'Katta ', 0), V('Oq', 'Kichik', 2)] });
+    expect(colour('Katta')).toBeDisabled();
+    expect(colour('Kichik')).toBeEnabled();
+    expect(stockText()).toBe('Omborda: 2 dona');
+  });
 });

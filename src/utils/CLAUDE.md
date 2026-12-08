@@ -62,14 +62,14 @@ Key functions:
 - `calculateItemTotalWithTierGrouping(item, allCartItems)` — final price with cross-product grouping
 - `getTierGroupInfo(item, allCartItems)` — UI data: progress bar, remaining to tier, savings
 
-**Critical**: Cart/checkout must resolve live `volume_pricing` from AdminContext products — never use stale cart snapshots.
+An omitted or null `max_qty` leaves the tier open. The eligible tier with the highest `min_qty` sets the unit price. The cart and checkout get these prices from the server's live catalog.
 
 ## variants.js
 
 Variant management for color × size combinations.
 
 - `generateVariants(colors, sizes)` — cartesian product
-- `findVariant(variants, color, size)` — exact match lookup
+- `findVariant(variants, color, size)` — a unique color and size match, ignoring case and surrounding whitespace
 - `updateVariant(variants, color, size, updates)` — immutable update, returns new array
 - `getTotalVariantStock(variants)` — sum of all variant stocks
 - `decreaseVariantStock(variants, color, size, qty)` — returns updated variants array

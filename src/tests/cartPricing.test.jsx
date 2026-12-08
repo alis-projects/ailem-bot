@@ -140,6 +140,17 @@ describe('«Savatga qo\'shish» total = server total for that quantity', () => {
       expect(productPageTotal(product, variant, q).total).toBe(expected);
     }
   });
+
+  test('open tiers begin at their minimum; a later bounded tier applies only in its own range', () => {
+    const product = { ...PLAIN, price: 50000, stock: 30, volume_pricing: [
+      { min_qty: 10, max_qty: 12, price: 30000 }, { min_qty: 5, price: 35000 }
+    ] };
+    for (const [quantity, price] of [[4, 50000], [5, 35000], [9, 35000], [10, 30000], [12, 30000], [13, 35000]]) {
+      const order = priceOrder({ products: [product], delivery: { courier: SELF_PICKUP_COURIER }, lines: [{ productId: product.id, quantity }] });
+      expect(order.subtotal).toBe(price * quantity);
+      expect(productPageTotal(product, null, quantity)).toMatchObject({ unitPrice: price, total: order.subtotal });
+    }
+  });
 });
 
 describe('pages', () => {
@@ -168,7 +179,8 @@ describe('pages', () => {
   });
 
   test('product page: the button follows the quantity and the bulk tier', () => {
-    render(ctx(<ProductDetails product={{ ...PLAIN, images: ['a.jpg'], image: 'a.jpg', description: '', reviews: [] }} onAddToCart={vi.fn()} />));
+    const product = { ...PLAIN, volume_pricing: [{ min_qty: 5, price: 90000 }], images: ['a.jpg'], image: 'a.jpg', description: '', reviews: [] };
+    render(ctx(<ProductDetails product={product} onAddToCart={vi.fn()} />));
     const button = () => screen.getByRole('button', { name: /Savatga qo'shish/ }).textContent;
     expect(button()).toContain(formatPrice(100000));
     const plus = () => screen.getAllByRole('button').find(b => b.querySelector('svg.lucide-plus'));

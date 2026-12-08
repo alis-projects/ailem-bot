@@ -159,6 +159,29 @@ describe('POST /api/cart/quote', () => {
     expect(created.json.order.total).toBe(c.json.quote.total);
   });
 
+  test('a padded legacy variant gets the highest open discount and the order stores its permanent ID', async () => {
+    const variant = m.db.products[1].variants[0];
+    Object.assign(variant, { color: ' Oq ', size: 'Katta ', stock: 12, volume_pricing: [
+      { min_qty: 5, price: 35000 }, { min_qty: 8, price: 33000 }
+    ] });
+    const body = cart({ items: [{ productId: P2, color: 'oq ', size: ' KATTA', quantity: 8 }] });
+
+    const quoted = await call(cartQuote, '/api/cart/quote', body);
+    expect(quoted.status).toBe(200);
+    expect(quoted.json.quote).toMatchObject({ valid: true, total: 264000, lines: [{ price: 33000, variantId: 'v1', status: 'ok' }] });
+    const created = await call(orders, '/api/orders', { ...body, mode: 'create', expectedTotal: quoted.json.quote.total });
+    expect(created.status).toBe(201);
+    expect(created.json.order).toMatchObject({ total: 264000, items: [{ price: 33000, variantId: 'v1', color: ' Oq ', size: 'Katta ' }] });
+
+    m.db.products[1].variants.push({ variant_id: 'v2', color: 'Oq', size: 'Katta', stock: 0 });
+    const ambiguous = await call(cartQuote, '/api/cart/quote', body);
+    expect(ambiguous.json.quote).toMatchObject({ valid: false, total: null, lines: [{ status: 'variant_unavailable' }] });
+    const rejected = await call(orders, '/api/orders', { ...body, mode: 'create', expectedTotal: 264000 });
+    expect(rejected.status).toBe(400);
+    expect(rejected.json.error).toBe('VARIANT_UNAVAILABLE');
+    expect(m.calls.filter(call => call === 'rpc:create_customer_order')).toHaveLength(1);
+  });
+
   for (const pointValue of [1, 500]) {
     test(`bonus rate ${pointValue}: fresh and stale balances match /api/orders`, async () => {
       m.db.app_settings[0].bonus_config = { purchaseBonus: 1, pointValue };

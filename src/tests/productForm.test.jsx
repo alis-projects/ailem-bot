@@ -391,7 +391,7 @@ describe('15: bulk-price tiers', () => {
     ['max below min', [{ min_qty: 10, max_qty: 5, price: 90000 }], "Max miqdor min miqdordan kam bo'lmasligi kerak (10-5)"],
     ['empty min', [{ min_qty: '', max_qty: null, price: 90000 }], "Min miqdor 1 yoki undan katta butun son bo'lishi kerak"],
     ['overlap', [{ min_qty: 3, max_qty: 10, price: 90000 }, { min_qty: 8, max_qty: null, price: 80000 }], 'Darajalar kesishmoqda: 3-10 va 8+'],
-    ['open tier before another', [{ min_qty: 3, max_qty: null, price: 90000 }, { min_qty: 20, max_qty: null, price: 80000 }], 'Darajalar kesishmoqda: 3+ va 20+'],
+    ['duplicate minimum', [{ min_qty: 3, max_qty: null, price: 90000 }, { min_qty: 3, max_qty: null, price: 80000 }], 'Darajalar kesishmoqda: 3+ va 3+'],
     ['price 0', [{ min_qty: 3, max_qty: null, price: 0 }], "Narx 0 dan katta bo'lishi kerak (3+)"],
     ['empty price', [{ min_qty: 3, max_qty: null, price: '' }], "Narx 0 dan katta bo'lishi kerak (3+)"],
     ['above the regular price', [{ min_qty: 3, max_qty: null, price: 100001 }], "Hajm narxi oddiy narxdan (100000) yuqori bo'lmasligi kerak (3+)"]
@@ -687,5 +687,9 @@ describe('productForm helpers', () => {
   test('tiersError: gaps between ranges are allowed, a tier may end where the next begins minus one', () => {
     expect(tiersError([{ min_qty: 2, max_qty: 4, price: 9 }, { min_qty: 10, max_qty: null, price: 8 }], 10)).toBeNull();
     expect(tiersError([{ min_qty: 2, max_qty: 4, price: 9 }, { min_qty: 4, max_qty: null, price: 8 }], 10)).toMatch(/kesishmoqda/);
+  });
+
+  test('tiersError: a higher threshold may supersede an open tier', () => {
+    expect(tiersError([{ min_qty: 5, price: 9 }, { min_qty: 10, max_qty: null, price: 8 }], 10)).toBeNull();
   });
 });

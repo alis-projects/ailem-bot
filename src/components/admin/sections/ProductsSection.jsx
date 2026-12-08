@@ -183,7 +183,8 @@ const ProductsSection = () => {
       if (skuDups.length > 0) errors.sku = duplicateSkuMessage(skuDups);
     }
 
-    // Bulk prices: valid ranges, no overlaps, 0 < price ≤ the regular price.
+    // Bulk prices: distinct minima, no overlapping explicit ranges, and a
+    // positive price up to the regular price.
     // As at checkout (src/lib/orderPricing.js): a variant with its own tiers
     // uses them; a variant without inherits the product's shared tiers. Its
     // regular price is its own price when > 0, else the product's.
