@@ -107,7 +107,6 @@ const rate = await getRate(courier, region, weight);  // returns price in UZS or
 | `useOrders` | User order history, filter by status |
 | `useAppNavigate` | `onNavigate(page, data)` → Next.js `router.push(url)` bridge |
 | `useBackButton` | No-op (Telegram back button not used in Next.js) |
-| `useMainButton` | No-op (Telegram main button replaced by in-page buttons) |
 
 ### useProducts — Featured Products Cache
 

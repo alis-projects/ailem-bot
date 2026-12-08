@@ -15,7 +15,7 @@ vi.mock('../lib/supabase-server', () => ({
   })
 }));
 vi.mock('../context/ToastContext', () => ({ useToast: () => ({ success: vi.fn(), error: vi.fn() }) }));
-vi.mock('../utils/telegram', () => ({ generateReferralLink: (c) => `https://t.me/x?start=${c}`, shareReferralLink: vi.fn() }));
+vi.mock('../utils/referralSharing', () => ({ generateReferralLink: (c) => `https://t.me/x?start=${c}`, shareReferralLink: vi.fn() }));
 import { GET } from '../../app/api/referral-rate/route';
 import { UserContext } from '../context/UserContext';
 import ReferralsPage from '../components/pages/ReferralsPage';

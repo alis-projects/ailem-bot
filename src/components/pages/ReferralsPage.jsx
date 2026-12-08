@@ -2,7 +2,7 @@ import { useContext, useState, useEffect, useCallback } from 'react';
 import { Users, Copy, Share2, Gift, UserPlus, Award, Link as LinkIcon, LogIn, RotateCw } from 'lucide-react';
 import { UserContext } from '../../context/UserContext';
 import { copyToClipboard } from '../../utils/helpers';
-import { generateReferralLink, shareReferralLink } from '../../utils/telegram';
+import { generateReferralLink, shareReferralLink } from '../../utils/referralSharing';
 import { useToast } from '../../context/ToastContext';
 
 const ReferralsPage = ({ hideHeader = false, onNavigate }) => {

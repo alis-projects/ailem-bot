@@ -11,13 +11,11 @@ import { loadFromLocalStorage } from '../utils/helpers';
 
 // Get Click credentials from environment or localStorage
 const getClickConfig = () => {
-  // Use production URL for Telegram Mini App
   const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://www.ailem.uz';
   
   return {
     merchantId: process.env.NEXT_PUBLIC_CLICK_MERCHANT_ID || loadFromLocalStorage('clickMerchantId'),
     serviceId: process.env.NEXT_PUBLIC_CLICK_SERVICE_ID || loadFromLocalStorage('clickServiceId'),
-    secretKey: process.env.NEXT_PUBLIC_CLICK_SECRET_KEY || loadFromLocalStorage('clickSecretKey'),
     testMode: process.env.NEXT_PUBLIC_CLICK_TEST_MODE !== 'false', // Default to test mode
     returnUrl: appUrl,
   };
@@ -66,38 +64,6 @@ export const generateClickLink = ({ orderId, amount, description = '', returnUrl
 };
 
 /**
- * Open Click Payment in Telegram WebView
- * Best method for Telegram Mini Apps - keeps user in Telegram
- *
- * @param {Object} params - Payment parameters
- * @param {string} params.orderId - Order ID
- * @param {number} params.amount - Amount in UZS
- * @param {string} params.description - Payment description
- * @param {Function} params.onSuccess - Success callback
- * @param {Function} params.onCancel - Cancel callback
- */
-export const openClickInBrowser = ({ orderId, amount, description }) => {
-  const paymentUrl = generateClickLink({ orderId, amount, description });
-  window.location.href = paymentUrl;
-};
-
-/**
- * Verify Click Payment Status
- * This should be done via webhook, not frontend
- *
- * @param {string} transactionId - Click transaction ID
- * @returns {Promise<boolean>} Payment status
- */
-export const verifyClickPayment = async (transactionId) => {
-  console.warn('⚠️ Payment verification MUST be done via webhook!');
-  console.log('Transaction ID:', transactionId);
-
-  // Frontend cannot verify payments securely
-  // The webhook will handle verification
-  return false;
-};
-
-/**
  * Format amount for display
  * Click uses UZS directly (not tiyin)
  */
@@ -106,50 +72,6 @@ export const formatClickAmount = (amountInUZS) => {
     style: 'currency',
     currency: 'UZS',
   });
-};
-
-/**
- * Save Click configuration
- */
-export const saveClickConfig = (config) => {
-  if (config.merchantId) {
-    localStorage.setItem('clickMerchantId', config.merchantId);
-  }
-  if (config.serviceId) {
-    localStorage.setItem('clickServiceId', config.serviceId);
-  }
-  if (config.secretKey) {
-    localStorage.setItem('clickSecretKey', config.secretKey);
-  }
-  if (config.testMode !== undefined) {
-    localStorage.setItem('clickTestMode', config.testMode.toString());
-  }
-};
-
-/**
- * Get Click test credentials
- * For development and testing
- */
-export const getClickTestCredentials = () => {
-  return {
-    merchantId: 'YOUR_TEST_MERCHANT_ID',
-    serviceId: 'YOUR_TEST_SERVICE_ID',
-    testCards: [
-      {
-        number: '8600 1234 5678 9012',
-        expiry: '03/99',
-        sms_code: '666666',
-        description: 'Successful payment',
-      },
-      {
-        number: '8600 1234 5678 9013',
-        expiry: '03/99',
-        sms_code: '666666',
-        description: 'Insufficient funds',
-      },
-    ],
-    note: 'Use these cards in test mode to simulate different scenarios',
-  };
 };
 
 /**
@@ -166,23 +88,4 @@ export const CLICK_ERROR_CODES = {
   TRANSACTION_NOT_FOUND: -6,
   BAD_REQUEST: -8,
   TRANSACTION_CANCELLED: -9,
-};
-
-/**
- * Click Transaction Actions
- */
-export const CLICK_ACTIONS = {
-  PREPARE: 0,
-  COMPLETE: 1,
-};
-
-export default {
-  generateClickLink,
-  openClickInBrowser,
-  verifyClickPayment,
-  formatClickAmount,
-  saveClickConfig,
-  getClickTestCredentials,
-  CLICK_ERROR_CODES,
-  CLICK_ACTIONS,
 };

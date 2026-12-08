@@ -1,9 +1,6 @@
 import { supabase } from '../lib/supabase';
 import {
-  validateShippingRate,
   imageTypeForExtension,
-  validatePickupPoint,
-  validateReview,
   validateImageFile,
   IMAGE_UPLOAD_RULES
 } from '../utils/validation';
@@ -36,21 +33,6 @@ export const usersAPI = {
     };
   },
 
-  // Get user by ID
-  async getById(userId) {
-    const { data, error } = await supabase
-      .from('users')
-      .select('*')
-      .eq('id', userId)
-      .single();
-
-    if (error) {
-      if (error.code === 'PGRST116') return null; // Not found
-      throw error;
-    }
-    return this._mapUserFromDB(data);
-  },
-
   // Get the CALLER'S OWN user row (server, session cookie).
   // The signed-in customer's own row, through the server (/api/me) which takes
   // the identity from the httpOnly session cookie — customers never read
@@ -80,99 +62,6 @@ export const usersAPI = {
       throw err;
     }
     return json.user ? this._mapUserFromDB(json.user) : null;
-  },
-
-  // Get or create user by email or phone
-  async getOrCreateByEmailOrPhone(userData) {
-    // Try to find existing user by email or phone
-    let query = supabase.from('users').select('*');
-
-    if (userData.email) {
-      query = query.eq('email', userData.email);
-    } else if (userData.phone) {
-      query = query.eq('phone', userData.phone);
-    } else {
-      throw new Error('Email or phone is required');
-    }
-
-    const { data: existingUser } = await query.maybeSingle();
-
-    if (existingUser) return this._mapUserFromDB(existingUser);
-
-    // Create new user
-    const newUser = {
-      name: userData.name,
-      email: userData.email || null,
-      phone: userData.phone || null,
-      username: userData.username || userData.email || userData.phone,
-      referral_code: userData.referralCode,
-      bonus_points: 0,
-      total_orders: 0
-    };
-
-    const { data, error } = await supabase
-      .from('users')
-      .insert([newUser])
-      .select()
-      .single();
-
-    if (error) throw error;
-    return this._mapUserFromDB(data);
-  },
-
-  // Get or create user by Telegram ID (legacy, keeping for compatibility)
-  async getOrCreate(telegramUser) {
-    // Try to get existing user
-    const { data: existingUser } = await supabase
-      .from('users')
-      .select('*')
-      .eq('telegram_id', telegramUser.telegramId)
-      .maybeSingle();
-
-    if (existingUser) {
-      // Update existing user with latest Telegram data (name, photo, username might have changed)
-      const updates = {
-        name: telegramUser.name,
-        username: telegramUser.username || existingUser.username,
-        photo_url: telegramUser.photoUrl || existingUser.photo_url
-      };
-
-      const { data: updatedUser, error: updateError } = await supabase
-        .from('users')
-        .update(updates)
-        .eq('id', existingUser.id)
-        .select()
-        .single();
-
-      if (updateError) {
-        console.error('Failed to update user:', updateError);
-        return this._mapUserFromDB(existingUser); // Return existing user if update fails
-      }
-
-      return this._mapUserFromDB(updatedUser);
-    }
-
-    // Create new user
-    const newUser = {
-      telegram_id: telegramUser.telegramId,
-      name: telegramUser.name,
-      phone: telegramUser.phone || '',
-      username: telegramUser.username || '',
-      photo_url: telegramUser.photoUrl || '',
-      referral_code: telegramUser.referralCode,
-      referred_by: telegramUser.referredBy || null,
-      bonus_points: 0,
-      total_orders: 0
-    };
-
-    const { data, error } = await supabase
-      .from('users')
-      .insert([newUser])
-      .select()
-      .single();
-
-    if (error) throw error;
-    return this._mapUserFromDB(data);
   },
 
   // Admin: one customer's bonus account for the card in «Foydalanuvchilar» —
@@ -232,77 +121,6 @@ export const usersAPI = {
     return data.map(user => this._mapUserFromDB(user));
   },
 
-  // Get user by ID (duplicate method, keeping for compatibility)
-  async getById(userId) {
-    const { data, error } = await supabase
-      .from('users')
-      .select('*')
-      .eq('id', userId)
-      .single();
-
-    if (error) throw error;
-    return this._mapUserFromDB(data);
-  },
-
-  // Update user data
-  async update(userId, updates) {
-    const { data, error } = await supabase
-      .from('users')
-      .update(updates)
-      .eq('id', userId)
-      .select()
-      .single();
-
-    if (error) throw error;
-    return this._mapUserFromDB(data);
-  },
-
-  // Add favorite product
-  async addFavorite(userId, productId) {
-    // Get current favorites
-    const user = await this.getById(userId);
-    const favorites = user.favorites || [];
-
-    if (!favorites.includes(productId)) {
-      favorites.push(productId);
-      return await this.update(userId, { favorites });
-    }
-
-    return user;
-  },
-
-  // Remove favorite product
-  async removeFavorite(userId, productId) {
-    const user = await this.getById(userId);
-    const favorites = (user.favorites || []).filter(id => id !== productId);
-    return await this.update(userId, { favorites });
-  },
-
-  // Increment referral count
-  async incrementReferrals(userId) {
-    const user = await this.getById(userId);
-    const referrals = (user.referrals || 0) + 1;
-    return await this.update(userId, { referrals });
-  },
-
-  // Get user by referral code
-  async getByReferralCode(referralCode) {
-    const { data, error } = await supabase
-      .from('users')
-      .select('*')
-      .eq('referral_code', referralCode)
-      .single();
-
-    if (error) {
-      if (error.code === 'PGRST116') {
-        // No user found with this referral code
-        return null;
-      }
-      throw error;
-    }
-    return data;
-  },
-
   // Admin: change a user's role on the server (admin_set_user_role): admin
   // check, only 'customer' / 'cashier', and the «Audit tarixi» entry is written
   // in the same transaction — if it cannot be written the role stays.
@@ -322,18 +140,6 @@ export const usersAPI = {
     err.code = data?.result || 'failed';
     throw err;
   },
-
-  // Get users by role
-  async getByRole(role) {
-    const { data, error } = await supabase
-      .from('users')
-      .select('*')
-      .eq('role', role)
-      .order('created_at', { ascending: false });
-
-    if (error) throw error;
-    return (data || []).map(user => this._mapUserFromDB(user));
-  }
 };
 
 // ============================================
@@ -507,18 +313,6 @@ export const ordersAPI = {
     return mapped;
   },
 
-  // Get orders by user
-  async getByUserId(userId) {
-    const { data, error } = await supabase
-      .from('orders')
-      .select('*')
-      .eq('user_id', userId)
-      .order('created_at', { ascending: false });
-
-    if (error) throw error;
-    return (data || []).map(order => this._mapOrderFromDB(order));
-  },
-
   // Get single order
   async getById(id) {
     // Check if ID looks like a UUID (contains dashes in UUID pattern)
@@ -649,7 +443,6 @@ export const ordersAPI = {
     return data;
   },
 
-
   // Admin rejection in the database (add-admin-approve-order.sql): refuses
   // orders that were already processed. Returns the function result object.
   async rejectAsAdmin(ref) {
@@ -749,47 +542,6 @@ export const reviewsAPI = {
     };
   },
 
-  // Get all reviews
-  async getAll() {
-    const { data, error } = await supabase
-      .from('reviews')
-      .select(`
-        *,
-        products:product_id (name, image)
-      `)
-      .order('created_at', { ascending: false });
-
-    if (error) throw error;
-
-    // Transform data to include product name, image and mapped fields
-    return data.map(review => this._mapReviewFromDB(review));
-  },
-
-  // Get reviews by product
-  async getByProductId(productId) {
-    const { data, error } = await supabase
-      .from('reviews')
-      .select('*')
-      .eq('product_id', productId)
-      .order('created_at', { ascending: false });
-
-    if (error) throw error;
-    return data.map(review => this._mapReviewFromDB(review));
-  },
-
-  // Get approved reviews by product
-  async getApprovedByProductId(productId) {
-    const { data, error } = await supabase
-      .from('reviews')
-      .select(PUBLIC_REVIEW_COLUMNS)
-      .eq('product_id', productId)
-      .eq('approved', true)
-      .order('created_at', { ascending: false });
-
-    if (error) throw error;
-    return data.map(review => this._mapReviewFromDB(review));
-  },
-
   // Customer: submit a review through the server (/api/reviews). The server
   // takes the author from the session, checks the purchase and stores it as
   // waiting for moderation. Throws with .code (login_required,
@@ -862,21 +614,6 @@ export const reviewsAPI = {
       userName: r.user_name,
       createdAt: r.created_at
     };
-  },
-
-  // Create review (direct insert — admin tooling only; customers use submit)
-  async create(review) {
-    // Validate review data
-    validateReview(review);
-
-    const { data, error } = await supabase
-      .from('reviews')
-      .insert([review])
-      .select()
-      .single();
-
-    if (error) throw error;
-    return this._mapReviewFromDB(data);
   },
 
   // Approve / delete a review (admins). The server function changes the
@@ -1019,14 +756,6 @@ export const storageAPI = {
     }
   },
 
-  // Upload multiple images
-  async uploadMultipleImages(files, folder = 'products') {
-    const uploadPromises = Array.from(files).map(file =>
-      this.uploadImage(file, folder)
-    );
-    return await Promise.all(uploadPromises);
-  },
-
   // Delete image from Supabase Storage
   async deleteImage(path) {
     try {
@@ -1049,15 +778,6 @@ export const storageAPI = {
       throw err;
     }
   },
-
-  // Get public URL for existing image
-  getPublicUrl(path) {
-    const { data: { publicUrl } } = supabase.storage
-      .from('product-images')
-      .getPublicUrl(path);
-
-    return publicUrl;
-  }
 };
 
 // ============================================
@@ -1122,21 +842,6 @@ export const settingsAPI = {
     return data.settings;
   },
 
-  // Update banners array (new format)
-  async updateBanners(banners) {
-    return (await this._adminUpdate({ banners })).banners;
-  },
-
-  // Update single banner settings (legacy support)
-  async updateBanner(banner) {
-    return (await this._adminUpdate({ sale_banner: banner })).sale_banner;
-  },
-
-  // Update timer settings
-  async updateTimer(timer) {
-    return (await this._adminUpdate({ sale_timer: timer })).sale_timer;
-  },
-
   // Update bonus configuration ({ purchaseBonus, referralCommission }, 0..100)
   async updateBonusConfig(bonusConfig) {
     return (await this._adminUpdate({ bonus_config: bonusConfig })).bonus_config;
@@ -1181,101 +886,6 @@ export const migrationAPI = {
 
     if (error) throw error;
     return data;
-  }
-};
-
-// ============================================
-// REFERRALS API
-// ============================================
-
-export const referralsAPI = {
-  // Create a new referral when a user signs up with a referral code
-  async createReferral(referrerId, referredId, referralCode) {
-    const { data, error } = await supabase
-      .from('referrals')
-      .insert([{
-        referrer_id: referrerId,
-        referred_id: referredId,
-        referral_code: referralCode,
-        status: 'pending'
-      }])
-      .select()
-      .single();
-
-    if (error) throw error;
-    return data;
-  },
-
-  // Get all referrals for a user (as referrer)
-  async getUserReferrals(userId) {
-    const { data, error } = await supabase
-      .from('referrals')
-      .select(`
-        *,
-        referred:referred_id (
-          id,
-          name,
-          telegram_id,
-          created_at
-        )
-      `)
-      .eq('referrer_id', userId)
-      .order('created_at', { ascending: false });
-
-    if (error) throw error;
-    return data;
-  },
-
-  // Get referral stats for a user
-  async getReferralStats(userId) {
-    const { data, error } = await supabase
-      .from('referrals')
-      .select('status, reward_amount')
-      .eq('referrer_id', userId);
-
-    if (error) throw error;
-
-    const stats = {
-      total: data.length,
-      pending: data.filter(r => r.status === 'pending').length,
-      completed: data.filter(r => r.status === 'completed').length,
-      rewarded: data.filter(r => r.status === 'rewarded').length,
-      totalEarnings: data
-        .filter(r => r.status === 'rewarded')
-        .reduce((sum, r) => sum + (r.reward_amount || 0), 0)
-    };
-
-    return stats;
-  },
-
-  // Check if user was referred
-  async getUserReferralInfo(userId) {
-    const { data, error } = await supabase
-      .from('referrals')
-      .select(`
-        *,
-        referrer:referrer_id (
-          id,
-          name,
-          referral_code
-        )
-      `)
-      .eq('referred_id', userId)
-      .single();
-
-    if (error && error.code !== 'PGRST116') throw error; // PGRST116 = no rows
-    return data;
-  },
-
-  // Generate share link for product
-  generateShareLink(botUsername, userId, productId = null) {
-    const user = userId;
-    // Format: /start=ref_USERID or /start=ref_USERID_prod_PRODUCTID
-    const param = productId
-      ? `ref_${user}_prod_${productId}`
-      : `ref_${user}`;
-
-    return `https://t.me/${botUsername}?start=${param}`;
   }
 };
 
@@ -1335,27 +945,6 @@ export const stockNotificationsAPI = {
   async isSubscribed(_userId, productId, variantColor = null, variantSize = null) {
     const r = await this._self('GET', productId, variantColor, variantSize);
     return !!r.subscribed;
-  },
-
-  // Get all active notifications for a user
-  async getUserNotifications(userId) {
-    const { data, error } = await supabase
-      .from('stock_notifications')
-      .select(`
-        *,
-        product:products (
-          id,
-          name,
-          image,
-          price
-        )
-      `)
-      .eq('user_id', userId)
-      .eq('notified', false)
-      .order('created_at', { ascending: false });
-
-    if (error) throw error;
-    return data || [];
   },
 
   // Get all users waiting for a specific product/variant
