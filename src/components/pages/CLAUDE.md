@@ -65,14 +65,13 @@ Per-variant weight: `handleAddToCart` overrides `product.weight` with variant's 
 - Creates order with status `'pending'`
 - Stores `pendingPayment` in localStorage: `{ orderId, paymentMethod, timestamp }`
 - Opens Payme by redirecting the page (`window.location.href = paymentUrl`)
-- **Does NOT deduct bonus points or clear cart** — both happen in PaymentStatusPage
+- The server settles bonus points. PaymentStatusPage clears the cart after approval in the browser that started that order.
 - Click payment: disabled (lines 372–432 commented out)
 
 ### PaymentStatusPage
-- Polls order status every 3s, up to 6 attempts (18s total)
-- On `'approved'`: `clearCart()` + `updateBonusPoints(-bonusPointsUsed)` + redirect to OrderDetails
-- On `'rejected'`/timeout: failure UI shown, cart intact
-- Auto-redirects to OrderDetailsPage after 4s on success
+- Checks the order immediately and then every 3s, up to 6 attempts. A missing order ID shows an invalid-link message.
+- Clears the cart on 'approved' only when the browser started that order. The order result can be opened from other browsers without affecting their carts. Rejected payments and timeouts preserve the cart.
+- Stops polling on navigation. A signed-in order owner is redirected to OrderDetailsPage after 4s.
 
 **Critical rule**: Never deduct user resources (cart, bonus) before payment is confirmed.
 

@@ -3,15 +3,5 @@
   "extends": "next/core-web-vitals",
   "rules": {
     "react/no-unescaped-entities": "warn"
-  },
-  "overrides": [
-    {
-      "files": [
-        "src/components/pages/PaymentStatusPage.jsx"
-      ],
-      "rules": {
-        "react-hooks/rules-of-hooks": "warn"
-      }
-    }
-  ]
+  }
 }
