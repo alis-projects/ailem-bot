@@ -34,16 +34,29 @@ const PaymentPage = ({ checkoutData, onNavigate }) => {
   // from live catalog data — never from checkoutData's client-side numbers.
   const [quote, setQuote] = useState(null);
   const [quoteError, setQuoteError] = useState(null);
-  const [notice, setNotice] = useState(null);
   const [sessionRequired, setSessionRequired] = useState(false);
   const [outOfStock, setOutOfStock] = useState(false);
+  // The amount the buyer agreed to: the total they saw on the checkout page.
+  // If the server total differs (prices, stock, bonus or tariff changed), the
+  // new total is shown and payment waits until the buyer confirms it.
+  const [confirmedTotal, setConfirmedTotal] = useState(
+    Number.isFinite(checkoutData?.quotedTotal) ? checkoutData.quotedTotal : null
+  );
 
   useEffect(() => {
     if (!checkoutData || !user?.id || cartItems.length === 0) return;
     let cancelled = false;
     setQuoteError(null);
     checkoutAPI.quote(buildCheckoutRequest(user, cartItems, checkoutData))
-      .then(q => { if (!cancelled) { setQuote(q); setSessionRequired(false); setOutOfStock(false); } })
+      .then(q => {
+        if (cancelled) return;
+        setQuote(q);
+        setSessionRequired(false);
+        setOutOfStock(false);
+        // no checkout amount to compare with (old navigation state): the buyer
+        // agrees to the amount shown here by pressing the pay button
+        setConfirmedTotal(prev => (prev === null ? q.total : prev));
+      })
       .catch(e => {
         if (cancelled) return;
         setQuote(null);
@@ -75,17 +88,21 @@ const PaymentPage = ({ checkoutData, onNavigate }) => {
   const [processingPayment, setProcessingPayment] = useState(false);
 
   // Handler for Payme payment
+  const totalChanged = Boolean(quote) && confirmedTotal !== null && quote.total !== confirmedTotal;
+  const canPay = Boolean(quote) && !totalChanged;
+
   const handlePaymePayment = async () => {
-    if (!quote) return;
+    if (!canPay) return;
     try {
       setProcessingPayment(true);
-      setNotice(null);
 
       // The server prices and stores the order; it refuses (409) if the
       // amount shown here is no longer the amount it would charge.
       let order;
       try {
-        order = await checkoutAPI.create(buildCheckoutRequest(user, cartItems, checkoutData), quote.total);
+        // expectedTotal = the amount the buyer confirmed; the server re-prices
+        // and refuses (TOTAL_MISMATCH) if it would charge anything else
+        order = await checkoutAPI.create(buildCheckoutRequest(user, cartItems, checkoutData), confirmedTotal);
       } catch (e) {
         if (e.code === 'SESSION_REQUIRED') {
           setQuote(null);
@@ -106,8 +123,8 @@ const PaymentPage = ({ checkoutData, onNavigate }) => {
           return;
         }
         if (e.code === 'TOTAL_MISMATCH' && e.quote) {
+          // nothing stored; the new total waits for the buyer's confirmation
           setQuote(e.quote);
-          setNotice("Buyurtma summasi yangilandi. Yangi summani tekshirib, qayta to'lang.");
           return;
         }
         throw e;
@@ -196,9 +213,21 @@ const PaymentPage = ({ checkoutData, onNavigate }) => {
             )}
           </div>
         )}
-        {notice && (
-          <div role="status" className="bg-yellow-50 border border-yellow-200 text-yellow-800 rounded-lg p-3 text-sm">
-            {notice}
+        {totalChanged && (
+          <div role="alert" className="bg-yellow-50 border border-yellow-300 text-yellow-900 rounded-lg p-3 text-sm" data-total-changed>
+            <p className="font-semibold">Buyurtma summasi o'zgardi</p>
+            <p className="mt-1">
+              Avval: <span className="line-through">{formatPrice(confirmedTotal)}</span>
+              {' → '}Yangi: <strong>{formatPrice(quote.total)}</strong>
+            </p>
+            <p className="mt-1 text-xs">Narx, qoldiq, bonus yoki yetkazib berish tarifi yangilangan. To'lashdan oldin yangi summani tasdiqlang.</p>
+            <button
+              type="button"
+              onClick={() => setConfirmedTotal(quote.total)}
+              className="mt-2 w-full bg-accent text-white py-2 rounded-lg font-semibold hover:bg-red-700"
+            >
+              Yangi summani tasdiqlayman
+            </button>
           </div>
         )}
 
@@ -267,7 +296,7 @@ const PaymentPage = ({ checkoutData, onNavigate }) => {
         <div className="max-w-7xl mx-auto">
           <button
             onClick={handlePaymePayment}
-            disabled={processingPayment || !quote}
+            disabled={processingPayment || !canPay}
             className="w-full bg-accent text-white py-4 rounded-lg font-bold text-lg hover:bg-red-700 transition-colors disabled:opacity-50"
           >
             {processingPayment ? (

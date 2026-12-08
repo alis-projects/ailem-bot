@@ -63,17 +63,48 @@ describe('PaymentPage', () => {
     expect(window.location.href).toBe('https://checkout.example/pay');
   });
 
-  test('a changed total is shown to the buyer and nothing is paid', async () => {
+  test('a changed total at create: the new total is shown, nothing is paid until the buyer confirms it', async () => {
     fetchMock
       .mockImplementationOnce(() => json(200, { quote: quote(200000) }))
-      .mockImplementationOnce(() => json(409, { error: 'TOTAL_MISMATCH', message: 'changed', quote: quote(210000) }));
+      .mockImplementationOnce(() => json(409, { error: 'TOTAL_MISMATCH', message: 'changed', quote: quote(210000) }))
+      .mockImplementationOnce(() => json(201, { order: { orderNumber: 'ORD-1-3', paymeOrderId: '1795000000000124', ...quote(210000) } }));
     renderPage();
     await screen.findAllByText(/200\s?000/);
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: /payme/i })); });
-    await waitFor(() => expect(screen.getAllByText(/210\s?000/).length).toBeGreaterThan(0));
-    expect(screen.getByRole('status')).toHaveTextContent('yangilandi');
+    const box = await screen.findByRole('alert');
+    expect(box).toHaveTextContent("summasi o'zgardi");
+    expect(box).toHaveTextContent(/200\s?000/);
+    expect(box).toHaveTextContent(/210\s?000/);
+    expect(screen.getByRole('button', { name: /payme/i })).toBeDisabled();
     expect(m.payme).not.toHaveBeenCalled();
     expect(window.location.href).toBe('http://localhost/payment');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Yangi summani tasdiqlayman' }));
+    expect(screen.queryByRole('alert')).toBeNull();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /payme/i })); });
+    // the server still checks the amount: expectedTotal = the confirmed total
+    expect(bodyOf(fetchMock.mock.calls[2])).toMatchObject({ mode: 'create', expectedTotal: 210000 });
+    expect(m.payme).toHaveBeenCalledWith(expect.objectContaining({ amount: 210000 }));
+  });
+
+  test('the checkout total differs from the payment page quote: confirmation first', async () => {
+    fetchMock
+      .mockImplementationOnce(() => json(200, { quote: quote(205000) }))
+      .mockImplementationOnce(() => json(201, { order: { orderNumber: 'ORD-1-4', paymeOrderId: '1795000000000125', ...quote(205000) } }));
+    render(<UserContext.Provider value={{ user }}><PaymentPage checkoutData={{ ...checkoutData, quotedTotal: 200000 }} onNavigate={vi.fn()} /></UserContext.Provider>);
+    expect(await screen.findByRole('alert')).toHaveTextContent("summasi o'zgardi");
+    expect(screen.getByRole('button', { name: /payme/i })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Yangi summani tasdiqlayman' }));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /payme/i })); });
+    expect(bodyOf(fetchMock.mock.calls[1])).toMatchObject({ mode: 'create', expectedTotal: 205000 });
+  });
+
+  test('the same total as on the checkout page: no confirmation needed', async () => {
+    fetchMock.mockImplementationOnce(() => json(200, { quote: quote(200000) }));
+    render(<UserContext.Provider value={{ user }}><PaymentPage checkoutData={{ ...checkoutData, quotedTotal: 200000 }} onNavigate={vi.fn()} /></UserContext.Provider>);
+    await screen.findAllByText(/200\s?000/);
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByRole('button', { name: /payme/i })).toBeEnabled();
   });
 
   test('if the quote fails, an error is shown and paying is disabled', async () => {

@@ -1,22 +1,40 @@
-import { useState, useContext, useEffect, useMemo } from 'react';
+import { useState, useContext, useEffect } from 'react';
 import { t } from "../../utils/translation-fallback";
 import { MapPin, Clock, Phone } from 'lucide-react';
 import { useCart } from '../../hooks/useCart';
 import { UserContext } from '../../context/UserContext';
-import { AdminContext } from '../../context/AdminContext';
 import { PickupPointsContext } from '../../context/PickupPointsContext';
-import { ShippingRatesContext } from '../../context/ShippingRatesContext';
-import { formatPrice, bonusPointsToDollars, calculateMaxBonusUsage } from '../../utils/helpers';
-import { calculateItemTotalWithTierGrouping } from '../../utils/volumePricing';
-import { liveCartLines } from '../../utils/cartPricing';
+import { formatPrice } from '../../utils/helpers';
 import { useBackButton } from '../../hooks/useBackButton';
 import CustomDropdown from '../common/CustomDropdown';
-import { usersAPI } from '../../services/api';
+import { usersAPI, checkoutAccount, checkoutItems } from '../../services/api';
+import { useCartQuote } from '../../hooks/useCartQuote';
 import { useToast } from '../../context/ToastContext';
 import {
   YANDEX_PAID_SEPARATELY, BTS_PAID_ON_RECEIPT, DELIVERY_NOT_CHOSEN_LABEL, DELIVERY_POINT_NOT_CHOSEN_LABEL,
-  DELIVERY_RATE_UNAVAILABLE, calculatePickupPointFee, deliveryFeeLabel, fixedDeliveryPaymentType
+  deliveryFeeLabel, fixedDeliveryPaymentType
 } from '../../utils/deliveryCharge';
+
+export const CALCULATING_LABEL = 'Hisoblanmoqda…';
+
+// Required fields, checked here on their own: the server quote only says the
+// cart can be PRICED (valid); name, phone, Yandex district/address, BTS
+// address are checked again by POST /api/orders create.
+export function missingCheckoutFields({ fullName, phone, courier, yandexDistrict, yandexAddress, btsAddress, pickupPoint }) {
+  const missing = [];
+  if (!String(fullName || '').trim()) missing.push('Ism');
+  if (String(phone || '').replace(/\D/g, '').slice(3).length !== 9) missing.push('Telefon raqami');
+  if (!courier) missing.push('Yetkazib berish usuli');
+  else if (courier === 'Yandex') {
+    if (!yandexDistrict) missing.push('Tuman');
+    if (!String(yandexAddress || '').trim()) missing.push('Manzil');
+  } else if (courier === 'BTS') {
+    if (!String(btsAddress || '').trim()) missing.push('Manzil');
+  } else if (!fixedDeliveryPaymentType(courier) && !pickupPoint) {
+    missing.push('Olib ketish punkti');
+  }
+  return missing;
+}
 
 // Self-pickup store address
 const SELF_PICKUP_ADDRESS = {
@@ -45,14 +63,12 @@ const CheckoutPage = ({ onNavigate }) => {
   const { cartItems } = useCart();
   const { user } = useContext(UserContext);
   const toast = useToast();
-  const { products } = useContext(AdminContext);
   const {
     getCourierServices,
     getStatesByCourier,
     getCitiesByCourierAndState,
     getPickupPointsByCourierStateCity
   } = useContext(PickupPointsContext);
-  const { getRate, loading: ratesLoading, loadError: ratesLoadError, loadShippingRates } = useContext(ShippingRatesContext);
 
   // Format phone number helper
   const formatPhoneNumber = (value) => {
@@ -91,6 +107,7 @@ const CheckoutPage = ({ onNavigate }) => {
   });
 
   const [useBonusPoints, setUseBonusPoints] = useState(false);
+  const [showMissing, setShowMissing] = useState(false);
 
   // Common state
   const [pickupCourier, setPickupCourier] = useState('');
@@ -166,44 +183,52 @@ const CheckoutPage = ({ onNavigate }) => {
     }
   }, [pickupCourier, pickupState, pickupCity, getPickupPointsByCourierStateCity]);
 
-  // Price, bulk tiers and weight from the live catalog (cart lines keep what
-  // they were added at, which may be old) — the same rules as the server
-  const liveCartItems = useMemo(() => liveCartLines(cartItems, products), [cartItems, products]);
-
-  const subtotal = liveCartItems.reduce((total, item) => {
-    return total + calculateItemTotalWithTierGrouping(item, liveCartItems);
-  }, 0);
-
-  // Calculate total weight from cart items (default to 0.5kg if weight not specified)
-  const totalWeight = liveCartItems.reduce((total, item) => {
-    const weight = Number(item.weight);
-    const itemWeight = Number.isFinite(weight) && weight > 0 ? weight : 0.5;
-    return total + (itemWeight * item.quantity);
-  }, 0);
-
+  // All amounts come from the server (POST /api/cart/quote, read-only), priced
+  // by the same rules as order creation. Only what changes the price is sent:
+  // the lines, the courier / pickup point and the bonus choice — typing a
+  // name or an address does not re-price.
+  const account = checkoutAccount(user);
   const fixedPaymentType = fixedDeliveryPaymentType(pickupCourier);
   const needsPickupPoint = Boolean(pickupCourier) && !fixedPaymentType;
-  const selectedRate = needsPickupPoint && selectedPickupPoint && !ratesLoading && !ratesLoadError
-    ? getRate(pickupCourier, selectedPickupPoint.state)
-    : null;
-  const deliveryFee = needsPickupPoint
-    ? calculatePickupPointFee(selectedRate?.firstKg, selectedRate?.additionalKg, totalWeight)
-    : 0;
-  const shippingPaymentType = fixedPaymentType || selectedRate?.paymentType || 'prepaid';
-  const isShippingPrepaid = shippingPaymentType !== 'postpaid';
-  const rateUnavailable = needsPickupPoint && selectedPickupPoint && deliveryFee === null;
+  const quoteDelivery = !pickupCourier ? null
+    : needsPickupPoint
+      ? (selectedPickupPoint ? { courier: pickupCourier, pickupPointId: selectedPickupPoint.id } : null)
+      : { courier: pickupCourier };
+  const quoteRequest = cartItems.length === 0 ? null : {
+    account,
+    items: checkoutItems(cartItems),
+    ...(quoteDelivery ? { delivery: quoteDelivery } : {}),
+    useBonusPoints: account === 'user' && useBonusPoints
+  };
+  const { pending, quote, lastQuote, error: quoteError, retry: retryQuote } = useCartQuote(quoteRequest);
+
+  const bonus = quote?.bonus || null;
+  // The bonus block keeps its layout from the last answer while recalculating
+  // (the checkbox must not vanish under the buyer's finger); its amounts show
+  // «Hisoblanmoqda…» until the current answer arrives.
+  const bonusLayout = bonus || lastQuote?.bonus || null;
+  const delivery = quote?.delivery || null;
+  const deliveryProblem = delivery?.code ? delivery : null;
+  const lineProblems = (quote?.lines || []).filter(l => l.status !== 'ok');
+  const isPostpaid = delivery?.shippingPaymentType === 'postpaid';
+
   let shippingSummary = deliveryFeeLabel(pickupCourier);
   if (!pickupCourier) shippingSummary = DELIVERY_NOT_CHOSEN_LABEL;
   else if (needsPickupPoint && !selectedPickupPoint) shippingSummary = DELIVERY_POINT_NOT_CHOSEN_LABEL;
-  else if (rateUnavailable) shippingSummary = ratesLoading ? 'Hisoblanmoqda…' : "Narx mavjud emas";
-  else if (!shippingSummary) shippingSummary = deliveryFee === 0 ? t('cart.deliveryFree') : formatPrice(deliveryFee);
+  else if (!shippingSummary) {
+    if (pending) shippingSummary = CALCULATING_LABEL;
+    else if (deliveryProblem) shippingSummary = "Narx mavjud emas";
+    else if (delivery) shippingSummary = delivery.fee === 0 ? t('cart.deliveryFree') : formatPrice(delivery.fee);
+    else shippingSummary = '—';
+  }
 
-  const maxBonusPoints = calculateMaxBonusUsage(subtotal);
-  const availableBonusPoints = Math.min(user.bonusPoints, maxBonusPoints);
-  const bonusDiscount = useBonusPoints ? bonusPointsToDollars(availableBonusPoints) : 0;
-
-  // Only include delivery fee in total if it's prepaid
-  const total = deliveryFee === null ? null : subtotal - bonusDiscount + (isShippingPrepaid ? deliveryFee : 0);
+  const missing = missingCheckoutFields({
+    fullName: formData.fullName, phone: formData.phone, courier: pickupCourier,
+    yandexDistrict, yandexAddress, btsAddress, pickupPoint: selectedPickupPoint
+  });
+  // Continue only with the answer to the latest request, for a priceable order
+  const quoteBlocks = pending || Boolean(quoteError) || lineProblems.length > 0 || Boolean(deliveryProblem);
+  const canContinue = !pending && quote?.valid === true && Number.isFinite(quote.total);
 
   const handleInputChange = (e) => {
     const { name, value } = e.target;
@@ -235,38 +260,13 @@ const CheckoutPage = ({ onNavigate }) => {
   const handleSubmit = async (e) => {
     e.preventDefault();
 
-    // Validation
-    if (!formData.fullName || !formData.phone) {
-      toast.warning(t('checkout.required'));
+    if (missing.length > 0) {
+      setShowMissing(true);
+      toast.warning(`To'ldiring: ${missing.join(', ')}`);
       return;
     }
-
-    if (!pickupCourier) {
-      toast.warning(t('checkout.selectCourier'));
-      return;
-    }
-
-    // Yandex validation
-    if (pickupCourier === 'Yandex') {
-      if (!yandexDistrict || !yandexAddress) {
-        toast.warning(t('checkout.selectDistrictAddress'));
-        return;
-      }
-    } else if (pickupCourier === "O'zi olib ketish") {
-      // No extra validation — store address is fixed
-    } else if (pickupCourier === 'BTS') {
-      if (!btsAddress) {
-        toast.warning('Manzilni kiriting');
-        return;
-      }
-    } else {
-      // Other couriers validation
-      if (!selectedPickupPoint) {
-        toast.warning(t('checkout.selectPickupPoint'));
-        return;
-      }
-      if (rateUnavailable) return;
-    }
+    // never continue with an old amount or a cart that cannot be priced
+    if (!canContinue) return;
 
     // Save phone number to user profile if not already saved
     if (user.id && !user.isGuest) {
@@ -331,13 +331,15 @@ const CheckoutPage = ({ onNavigate }) => {
       checkoutData: {
         ...formData,
         ...deliveryInfo,
-        useBonusPoints,
-        bonusPointsUsed: useBonusPoints ? availableBonusPoints : 0,
-        bonusDiscount,
-        subtotal,
-        deliveryFee,
-        total,
-        shippingPaymentType
+        useBonusPoints: account === 'user' && useBonusPoints,
+        bonusPointsUsed: quote.bonus.used,
+        bonusDiscount: quote.bonus.discount,
+        subtotal: quote.subtotal,
+        deliveryFee: quote.delivery.fee,
+        total: quote.total,
+        // the amount the buyer saw here; PaymentPage asks again if it changes
+        quotedTotal: quote.total,
+        shippingPaymentType: quote.delivery.shippingPaymentType
       }
     });
   };
@@ -590,22 +592,26 @@ const CheckoutPage = ({ onNavigate }) => {
           </div>
         </div>
 
-        {/* Bonus Points — hidden for guest users */}
-        {!user.isGuest && (
+        {/* Bonus Points — signed-in customers only; figures from the server */}
+        {account === 'user' && (
           <div className="bg-white rounded-lg shadow-md p-4">
             <h3 className="text-lg font-semibold mb-4">{t('cart.bonusPoints')}</h3>
 
-            <div className="mb-3">
-              <p className="text-sm text-gray-600">
-                {t('cart.availableBonus', { points: user.bonusPoints })}
-              </p>
-              <p className="text-sm text-gray-600">
-                {t('cart.maxBonus', { points: availableBonusPoints })}
-                {' = '}{formatPrice(bonusPointsToDollars(availableBonusPoints))}
-              </p>
-            </div>
+            {bonus ? (
+              <div className="mb-3">
+                <p className="text-sm text-gray-600">
+                  {t('cart.availableBonus', { points: bonus.balance })}
+                </p>
+                <p className="text-sm text-gray-600">
+                  {t('cart.maxBonus', { points: bonus.available })}
+                  {' = '}{formatPrice(bonus.available * bonus.pointValue)}
+                </p>
+              </div>
+            ) : (
+              <p className="mb-3 text-sm text-gray-500" data-bonus-pending>{pending ? CALCULATING_LABEL : '—'}</p>
+            )}
 
-            {availableBonusPoints > 0 && (
+            {(useBonusPoints || bonusLayout?.available > 0) && (
               <label className="flex items-center gap-3 p-3 border-2 border-gray-300 rounded-lg cursor-pointer">
                 <input
                   type="checkbox"
@@ -613,7 +619,7 @@ const CheckoutPage = ({ onNavigate }) => {
                   onChange={(e) => setUseBonusPoints(e.target.checked)}
                   className="w-5 h-5 text-accent"
                 />
-                <span>{t('cart.applyBonus')} ({formatPrice(bonusDiscount)})</span>
+                <span>{t('cart.applyBonus')} ({bonus ? formatPrice(bonus.available * bonus.pointValue) : CALCULATING_LABEL})</span>
               </label>
             )}
           </div>
@@ -627,16 +633,16 @@ const CheckoutPage = ({ onNavigate }) => {
         <div className="bg-white rounded-lg shadow-md p-4">
           <h3 className="text-lg font-semibold mb-4">{t('checkout.orderSummary')}</h3>
 
-          <div className="space-y-2">
+          <div className="space-y-2" aria-busy={pending}>
             <div className="flex justify-between text-gray-700">
               <span>{t('cart.subtotal')}</span>
-              <span>{formatPrice(subtotal)}</span>
+              <span data-testid="checkout-subtotal">{pending ? CALCULATING_LABEL : quote ? formatPrice(quote.subtotal) : '—'}</span>
             </div>
 
-            {useBonusPoints && bonusDiscount > 0 && (
+            {!pending && bonus?.discount > 0 && (
               <div className="flex justify-between text-success">
-                <span>{t('cart.bonusDiscount')}</span>
-                <span>-{formatPrice(bonusDiscount)}</span>
+                <span>{t('checkout.bonusDiscount')}</span>
+                <span>-{formatPrice(bonus.discount)}</span>
               </div>
             )}
 
@@ -645,11 +651,34 @@ const CheckoutPage = ({ onNavigate }) => {
               <span className="font-semibold">{shippingSummary}</span>
             </div>
 
-            {rateUnavailable && !ratesLoading && (
+            {!pending && lineProblems.length > 0 && (
+              <div role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700" data-line-problems>
+                <ul className="space-y-1">
+                  {lineProblems.map(l => (
+                    <li key={l.index}>«{cartItems[l.index]?.name || 'Mahsulot'}»: {l.message}</li>
+                  ))}
+                </ul>
+                <button type="button" onClick={() => onNavigate('cart')} className="block mt-2 font-semibold underline">
+                  Savatga qaytish
+                </button>
+              </div>
+            )}
+
+            {!pending && deliveryProblem && (
               <div role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">
-                {ratesLoadError ? "Yetkazib berish tariflarini yuklab bo'lmadi" : DELIVERY_RATE_UNAVAILABLE}
-                {ratesLoadError && (
-                  <button type="button" onClick={loadShippingRates} className="block mt-2 font-semibold underline">
+                {deliveryProblem.message}
+              </div>
+            )}
+
+            {!pending && quoteError && (
+              <div role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">
+                Summani hisoblab bo'lmadi: {quoteError.message}
+                {quoteError.code === 'SESSION_REQUIRED' ? (
+                  <button type="button" onClick={() => onNavigate('login')} className="block mt-2 font-semibold underline">
+                    Telegram orqali kirish
+                  </button>
+                ) : (
+                  <button type="button" onClick={retryQuote} className="block mt-2 font-semibold underline">
                     Qayta urinish
                   </button>
                 )}
@@ -657,13 +686,13 @@ const CheckoutPage = ({ onNavigate }) => {
             )}
 
             {/* Show notice if shipping is postpaid */}
-            {deliveryFee > 0 && !isShippingPrepaid && (
+            {!pending && delivery?.fee > 0 && isPostpaid && (
               <div className="bg-orange-50 border border-orange-200 rounded-lg p-3 text-sm">
                 <p className="text-orange-800 font-medium">
                   ⚠️ Yetkazib berish to'lovi pickup punktida to'lanadi
                 </p>
                 <p className="text-orange-600 text-xs mt-1">
-                  Yetkazib berish to'lovi ({formatPrice(deliveryFee)}) onlayn to'lovga kiritilmagan. Mahsulotni olishda to'lanadi.
+                  Yetkazib berish to'lovi ({formatPrice(delivery.fee)}) onlayn to'lovga kiritilmagan. Mahsulotni olishda to'lanadi.
                 </p>
               </div>
             )}
@@ -671,7 +700,9 @@ const CheckoutPage = ({ onNavigate }) => {
             <div className="border-t border-gray-300 pt-2 mt-2">
               <div className="flex justify-between text-xl font-bold">
                 <span>{t('cart.total')}</span>
-                <span className="text-primary">{total === null ? '—' : formatPrice(total)}</span>
+                <span className="text-primary" data-testid="checkout-total">
+                  {pending ? CALCULATING_LABEL : (quote && Number.isFinite(quote.total)) ? formatPrice(quote.total) : '—'}
+                </span>
               </div>
             </div>
           </div>
@@ -680,11 +711,16 @@ const CheckoutPage = ({ onNavigate }) => {
         {/* Continue Button */}
         <button
           type="submit"
-          disabled={Boolean(rateUnavailable)}
+          disabled={quoteBlocks}
           className="w-full bg-accent text-white py-4 rounded-lg font-semibold hover:bg-red-700 transition-colors disabled:opacity-50"
         >
-          {t('checkout.placeOrder')}
+          {pending ? CALCULATING_LABEL : t('checkout.placeOrder')}
         </button>
+        {showMissing && missing.length > 0 && (
+          <p role="alert" className="text-sm text-red-700" data-missing-fields>
+            To'ldiring: {missing.join(', ')}
+          </p>
+        )}
 
         </div>{/* end right column */}
         </div>{/* end flex wrapper */}

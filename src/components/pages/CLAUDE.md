@@ -57,7 +57,10 @@ Self-pickup and BTS are special-cased — no cascading dropdowns, no shipping ra
 
 Per-variant weight: `handleAddToCart` overrides `product.weight` with variant's weight.
 
+**Amounts (PR B):** every amount on CheckoutPage comes from `POST /api/cart/quote` via `useCartQuote` (`src/hooks/useCartQuote.js`) — no client-side pricing. Only price inputs are sent (lines, courier / pickup point id, bonus choice); typing a name or address does not re-price. First request at once, a burst of quick changes waits for 400 ms of quiet, only the answer to the latest request counts (older ones aborted and ignored). While recalculating: «Hisoblanmoqda…» for the amounts and on the button, which is disabled. Problem lines (`out_of_stock`, `unavailable`, …) and delivery problems are shown and block the way to payment. `valid` = priceable only: required fields (name, full phone, courier, Yandex district + address, BTS address, pickup point) are checked separately by `missingCheckoutFields`. The total the buyer saw goes to PaymentPage as `checkoutData.quotedTotal`.
+
 ### PaymentPage
+- Re-quotes on `/api/orders`; if the server total differs from `quotedTotal` (or create answers `TOTAL_MISMATCH`), shows «Buyurtma summasi o'zgardi» old → new and keeps the Payme button disabled until «Yangi summani tasdiqlayman». `expectedTotal` sent to create = the confirmed total; the server still re-prices and checks it.
 - Creates order with status `'pending'`
 - Stores `pendingPayment` in localStorage: `{ orderId, paymentMethod, timestamp }`
 - Opens Payme by redirecting the page (`window.location.href = paymentUrl`)
