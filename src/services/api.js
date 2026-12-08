@@ -333,11 +333,6 @@ export const usersAPI = {
 
     if (error) throw error;
     return (data || []).map(user => this._mapUserFromDB(user));
-  },
-
-  // Get all cashiers
-  async getCashiers() {
-    return this.getByRole('cashier');
   }
 };
 
@@ -585,13 +580,6 @@ export const ordersAPI = {
     if (!res.ok) throw new Error(`orders/status: ${res.status}`);
     const { order, access } = await res.json();
     return { ...this._mapOrderFromDB(order), access: access || 'public' };
-  },
-
-  // A cashier's own POS orders (CashierMode today's-sales). Uses get_cashier_orders RPC.
-  async getCashierOrders(cashierId) {
-    const { data, error } = await supabase.rpc('get_cashier_orders', { p_cashier_id: cashierId });
-    if (error) throw error;
-    return (data || []).map(order => this._mapOrderFromDB(order));
   },
 
   // Create order

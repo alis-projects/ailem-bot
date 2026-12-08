@@ -143,12 +143,3 @@ products  // no filter
 // Customer: show only visible (handles undefined gracefully)
 products.filter(p => p.visible !== false)
 ```
-
-## CashierMode (POS)
-
-File: `src/components/cashier/CashierMode.jsx`
-
-- Barcode scanning via `html5-qrcode`
-- Variant selection for walk-in sales
-- Uses a positive variant price or the regular product price and multiplies by quantity.
-- Creates `walk_in_customers` records for POS sales
