@@ -45,10 +45,12 @@ const PaymentPage = ({ checkoutData, onNavigate }) => {
     ? buildCheckoutRequest(user, cartItems, checkoutData)
     : null;
   const live = useCartQuote(checkoutRequest, { scope: user?.id ?? null, fetchQuote: fetchOrderQuote });
-  // Results of «create» (a new total or an error) for the request it was sent
-  // with; dropped as soon as the request changes
-  const [createResult, setCreateResult] = useState({ key: null, quote: null, error: null });
-  const fromCreate = createResult.key !== null && createResult.key === live.key;
+  // Results of «create» (a new total or an error) belong to the quote RUN the
+  // buyer paid from. Any change of the request starts a new run, so they are
+  // dropped for good — also when the cart goes back to an earlier content
+  // (2 → 3 → 2): then Payme waits for that new run's own answer.
+  const [createResult, setCreateResult] = useState({ run: null, quote: null, error: null });
+  const fromCreate = createResult.run !== null && createResult.run === live.run;
   const quote = fromCreate ? (createResult.quote ?? null) : live.quote;
   const quoteFailure = fromCreate ? createResult.error : live.error;
   const pending = !fromCreate && live.pending;
@@ -96,7 +98,7 @@ const PaymentPage = ({ checkoutData, onNavigate }) => {
   const handlePaymePayment = async () => {
     if (!canPay || !checkoutRequest) return;
     // exactly the request the shown, confirmed total was priced for
-    const sentKey = live.key;
+    const sentRun = live.run;
     const sentRequest = checkoutRequest;
     try {
       setProcessingPayment(true);
@@ -111,13 +113,13 @@ const PaymentPage = ({ checkoutData, onNavigate }) => {
       } catch (e) {
         if (e.code === 'TOTAL_MISMATCH' && e.quote) {
           // nothing stored; the new total waits for the buyer's confirmation
-          setCreateResult({ key: sentKey, quote: e.quote, error: null });
+          setCreateResult({ run: sentRun, quote: e.quote, error: null });
           return;
         }
         // Session expired, sold out / unavailable meanwhile (the buyer edits
         // the cart) or the pickup tariff removed: no order was stored
         if (e.code === 'SESSION_REQUIRED' || CART_FIX_CODES.has(e.code) || e.code === 'DELIVERY_RATE_UNAVAILABLE') {
-          setCreateResult({ key: sentKey, quote: null, error: e });
+          setCreateResult({ run: sentRun, quote: null, error: e });
           return;
         }
         throw e;

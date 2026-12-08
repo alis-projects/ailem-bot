@@ -70,6 +70,9 @@ export function useCartQuote(request, { delay = QUOTE_DEBOUNCE_MS, fetchQuote = 
     // identity of the current request: an action taken on `quote` must check
     // that the request it sends still has this key
     key,
+    // id of the run whose answer is used (null while pending): a request sent
+    // again — also back to an earlier cart — is a new run with a new id
+    run: answered ? answer.seq : null,
     pending: key !== null && !answered,
     quote: answered ? answer.quote : null,
     error: answered ? answer.error : null,
