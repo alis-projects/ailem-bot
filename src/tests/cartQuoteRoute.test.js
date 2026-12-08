@@ -99,7 +99,7 @@ beforeEach(() => {
   m.hooks = {};
   m.db = {
     products: [
-      { id: P1, name: 'Choyshab', price: 100000, visible: true, variants: [], volume_pricing: null, weight: 1.2, image: 'p1.jpg', stock: 50 },
+      { id: P1, name: 'Choyshab', price: 100000, visible: true, variants: [], volume_pricing: [{ min_qty: 2, max_qty: null, price: 90000 }], weight: 1.2, image: 'p1.jpg', stock: 50 },
       { id: P2, name: 'Sochiq', price: 50000, visible: true, weight: 0.4, image: 'p2.jpg', volume_pricing: null,
         variants: [{ variant_id: 'v1', color: 'Oq', size: 'Katta', price: 70000, stock: 5, volume_pricing: [{ min_qty: 2, max_qty: null, price: 65000 }] }] },
       { id: P3, name: 'Yashirin', price: 10000, visible: false, variants: [] }
@@ -151,12 +151,15 @@ describe('POST /api/cart/quote', () => {
     }
   });
 
-  test('the cart quote is then accepted by /api/orders create (expectedTotal)', async () => {
-    const c = await call(cartQuote, '/api/cart/quote', cart({ useBonusPoints: true }));
-    m.db.orders = [];
-    const created = await call(orders, '/api/orders', { ...cart({ useBonusPoints: true }), mode: 'create', expectedTotal: c.json.quote.total });
+  test('cart quote, order quote and create all use regular prices even with saved bulk thresholds', async () => {
+    const body = cart({ items: [{ productId: P1, quantity: 2 }, { productId: P2, variantId: 'v1', quantity: 2 }] });
+    const c = await call(cartQuote, '/api/cart/quote', body);
+    expect(c.json.quote).toMatchObject({ total: 340000, lines: [{ price: 100000, lineTotal: 200000 }, { price: 70000, lineTotal: 140000 }] });
+    const quote = await call(orders, '/api/orders', { ...body, mode: 'quote' });
+    expect(quote.json.quote).toMatchObject({ total: c.json.quote.total, items: [{ price: 100000 }, { price: 70000 }] });
+    const created = await call(orders, '/api/orders', { ...body, mode: 'create', expectedTotal: c.json.quote.total });
     expect(created.status).toBe(201);
-    expect(created.json.order.total).toBe(c.json.quote.total);
+    expect(created.json.order).toMatchObject({ total: c.json.quote.total, items: [{ price: 100000 }, { price: 70000 }] });
   });
 
   test('a padded legacy variant is priced and the order stores its permanent ID', async () => {
@@ -240,7 +243,7 @@ describe('POST /api/cart/quote', () => {
     expect(q.lines.map(l => l.status)).toEqual(['ok', 'unavailable', 'out_of_stock', 'out_of_stock']);
     expect(q.lines[2]).toMatchObject({ requested: 6, available: 5 });
     expect(q.lines[1]).toEqual({ index: 1, productId: P3, quantity: 1, status: 'unavailable', code: 'PRODUCT_UNAVAILABLE', message: expect.any(String) });
-    expect(q).toMatchObject({ valid: false, total: null, subtotal: 100000 + 6 * 65000 });
+    expect(q).toMatchObject({ valid: false, total: null, subtotal: 100000 + 6 * 70000 });
     // /api/orders refuses the same cart with the first of these problems
     const o = await call(orders, '/api/orders', { ...cart({ items: [{ productId: P1, quantity: 1 }, { productId: P3, quantity: 1 }] }), mode: 'quote' });
     expect(o.json.error).toBe(q.problems[0].code);

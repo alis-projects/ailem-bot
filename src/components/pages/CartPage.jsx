@@ -7,8 +7,7 @@ import { formatPrice, getUnavailableCartItems } from '../../utils/helpers';
 import ProductCard from '../product/ProductCard';
 import { UserContext } from '../../context/UserContext';
 import { CartContext } from '../../context/CartContext';
-import { getTierGroupInfo } from '../../utils/volumePricing';
-import { liveCartLine } from '../../utils/cartPricing';
+import { findCartVariant } from '../../utils/variants';
 import { AdminContext } from '../../context/AdminContext';
 import { checkoutItems } from '../../services/api';
 import { useCartQuote, CALCULATING_LABEL } from '../../hooks/useCartQuote';
@@ -74,10 +73,9 @@ const CartPage = ({ onNavigate }) => {
   const visibleCartItems = cartItems.filter(item => !isUnavailable(item)).map(item => {
     const liveProduct = products.find(p => p.id === item.id);
     if (!liveProduct) return item;
-    const line = liveCartLine(item, liveProduct);
-    const liveVariant = line.liveVariant;
+    const liveVariant = findCartVariant(liveProduct.variants, item);
     return {
-      ...line,
+      ...item,
       liveStock: liveVariant ? (Number(liveVariant.stock) || 0) : (Number(liveProduct.stock) || 0),
       // show the variant's current name (it may have been renamed)
       selectedColor: liveVariant?.color || item.selectedColor,
@@ -184,10 +182,8 @@ const CartPage = ({ onNavigate }) => {
           {quoteErrorBlock}
           {visibleCartItems.map((item) => {
             const sl = serverLines.get(item.cartItemId);
-            // retail unit price before bulk tiers, from the server line
-            const retail = sl && sl.price !== undefined ? (sl.variantPrice ?? sl.basePrice) : null;
-            // what the line was added at (the cart's own snapshot)
-            const addedAt = Number(item.cartPrice ?? item.price);
+            const unitPrice = sl?.price;
+            const addedAt = Number(item.price);
             return (
             <div key={item.cartItemId} className="bg-white rounded-lg shadow-md p-4">
               {/* Clickable Product Area */}
@@ -217,16 +213,11 @@ const CartPage = ({ onNavigate }) => {
                   )}
                   <div className="mt-2">
                     <p className="text-lg font-bold text-primary" data-testid="line-unit-price">
-                      {amount(retail)}
+                      {amount(unitPrice)}
                     </p>
-                    {!pending && Number.isFinite(retail) && Number.isFinite(addedAt) && addedAt !== retail && (
+                    {!pending && Number.isFinite(unitPrice) && Number.isFinite(addedAt) && addedAt !== unitPrice && (
                       <p className="text-xs text-gray-500" role="note">
                         Narx o'zgardi: savatga {formatPrice(addedAt)} da qo'shilgan
-                      </p>
-                    )}
-                    {item.volume_pricing && item.volume_pricing.length > 0 && (
-                      <p className="text-xs text-green-600 font-medium">
-                        💰 Hajm bo'yicha chegirma mavjud
                       </p>
                     )}
                   </div>
@@ -286,75 +277,12 @@ const CartPage = ({ onNavigate }) => {
               })()}
 
               <div className="mt-3 pt-3 border-t border-gray-200">
-                {(() => {
-                  // amounts: the server line (tier price by the combined
-                  // quantity of all lines); the «add N more» hint is only a hint
-                  const effectivePrice = sl && Number.isFinite(sl.price) ? sl.price : null;
-                  const itemTotal = effectivePrice === null ? null
-                    : Number.isFinite(sl.lineTotal) ? sl.lineTotal : effectivePrice * sl.quantity;
-                  const hasDiscount = !pending && effectivePrice !== null && Number.isFinite(retail) && effectivePrice < retail;
-                  const tierInfo = getTierGroupInfo(item, visibleCartItems);
-
-                  return (
-                    <>
-                      {/* Show tier progress if item has volume pricing */}
-                      {tierInfo && !tierInfo.qualifies && (
-                        <div className="mb-2 bg-blue-50 border border-blue-200 rounded p-2">
-                          <div className="flex items-center justify-between text-xs">
-                            <span className="text-blue-700">
-                              {tierInfo.threshold}+ chegirma uchun:
-                            </span>
-                            <span className="font-bold text-blue-800">
-                              {tierInfo.combinedQty}/{tierInfo.threshold} dona
-                            </span>
-                          </div>
-                          <div className="text-xs text-blue-600 mt-1">
-                            Yana {tierInfo.remaining} dona qo'shing
-                            {tierInfo.itemsInGroup > 1 && ` (${tierInfo.itemsInGroup} xil mahsulot birlashtirilgan)`}
-                          </div>
-                        </div>
-                      )}
-                      {hasDiscount && (
-                        <div className="mb-2 bg-green-50 border border-green-200 rounded p-2">
-                          <div className="flex items-center justify-between text-xs">
-                            <span className="text-green-700">
-                              Har biri ({item.quantity} dona):
-                            </span>
-                            <span className="font-bold text-green-800">
-                              {formatPrice(effectivePrice)}
-                            </span>
-                          </div>
-                          <div className="flex items-center justify-between text-xs mt-1">
-                            <span className="text-green-700">
-                              Tejadingiz:
-                            </span>
-                            <span className="font-bold text-green-800">
-                              {formatPrice((retail - effectivePrice) * sl.quantity)}
-                            </span>
-                          </div>
-                          {tierInfo && tierInfo.itemsInGroup > 1 && (
-                            <div className="text-xs text-green-600 mt-1">
-                              {tierInfo.itemsInGroup} xil mahsulot birlashtirilgan ({tierInfo.combinedQty} dona jami)
-                            </div>
-                          )}
-                        </div>
-                      )}
-                      <div className="flex justify-between items-center">
-                        <span className="text-gray-600">{t('cart.subtotal')}:</span>
-                        <div className="text-right">
-                          <span className="text-lg font-bold" data-testid="line-total">
-                            {amount(itemTotal)}
-                          </span>
-                          {hasDiscount && (
-                            <div className="text-xs text-gray-500 line-through">
-                              {formatPrice(retail * sl.quantity)}
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                    </>
-                  );
-                })()}
+                <div className="flex justify-between items-center">
+                  <span className="text-gray-600">{t('cart.subtotal')}:</span>
+                  <span className="text-lg font-bold" data-testid="line-total">
+                    {amount(sl?.lineTotal)}
+                  </span>
+                </div>
               </div>
             </div>
             );

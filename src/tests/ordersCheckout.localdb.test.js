@@ -163,7 +163,7 @@ describe.skipIf(!enabled)('local stack: server-priced, session-bound customer or
     expect(await balance(victimId)).toBe(900000);
   });
 
-  test('own bonus discount: variant + sale + tier + courier, bonus capped by the own balance', async () => {
+  test('own bonus discount: regular variant price + courier, bonus capped by the own balance', async () => {
     const req = {
       account: 'user',
       items: [{ productId: variantId, color: 'oq', size: 'katta', quantity: 2 }],
@@ -171,15 +171,15 @@ describe.skipIf(!enabled)('local stack: server-priced, session-bound customer or
       useBonusPoints: true
     };
     const q = (await api({ ...req, mode: 'quote' })).json.quote;
-    expect(q).toMatchObject({ subtotal: 130000, bonusPointsUsed: 15000, bonusDiscount: 15000, deliveryFee: 15000, total: 130000 });
-    const c = await api({ ...req, mode: 'create', expectedTotal: 130000 });
+    expect(q).toMatchObject({ subtotal: 140000, bonusPointsUsed: 15000, bonusDiscount: 15000, deliveryFee: 15000, total: 140000 });
+    const c = await api({ ...req, mode: 'create', expectedTotal: 140000 });
     expect(c.status).toBe(201);
     bonusOrder = c.json.order;
     const r = await row(bonusOrder.orderNumber);
     expect(r).toMatchObject({ user_id: buyerId, bonus_points_used: 15000, bonus_reserved: 15000, bonus_reservation: 'held' });
     // reserved at creation: the balance is already reduced
     expect(await balance(buyerId)).toBe(0);
-    expect(r.items[0]).toMatchObject({ price: 65000, variantPrice: 70000, color: 'Oq', size: 'Katta' });
+    expect(r.items[0]).toMatchObject({ price: 70000, variantPrice: 70000, color: 'Oq', size: 'Katta' });
   });
 
   test('a wrong amount is refused and nothing is stored', async () => {
@@ -231,7 +231,7 @@ describe.skipIf(!enabled)('local stack: server-priced, session-bound customer or
     // bonusOrder holds 15 000; nobody opens /payment/status
     const before = await balance(buyerId);
     const account = { order_id: bonusOrder.paymeOrderId };
-    expect((await payme('CreateTransaction', { id: `${tag}-a`, time: Date.now(), amount: 130000 * 100, account })).result?.state).toBe(1);
+    expect((await payme('CreateTransaction', { id: `${tag}-a`, time: Date.now(), amount: bonusOrder.total * 100, account })).result?.state).toBe(1);
     expect((await payme('PerformTransaction', { id: `${tag}-a` })).result?.state).toBe(2);
     const r = await row(bonusOrder.orderNumber);
     expect(r).toMatchObject({ status: 'approved', bonus_reservation: 'spent', bonus_reserved: 15000 });

@@ -18,11 +18,8 @@ Quick stats: total revenue, pending orders, total users, recent activity.
 
 ### ProductsSection
 Full CRUD with:
-- **Variants**: color + size combinations; each variant has independent `stock`, `price`, `image`, `sku`, `barcode`, `weight`, `volume_pricing`
-- **Volume Pricing**:
-  - Products WITHOUT variants: product-level `volume_pricing` editor
-  - Products WITH variants: collapsible "💰 Hajm narxi" per variant card; product-level editor hidden
-  - On save: product-level `volume_pricing` auto-cleared when variants exist
+- **Variants**: color + size combinations; each variant has independent `stock`, `price`, `image`, `sku`, `barcode`, `weight`
+- **Legacy bulk prices**: Existing `volume_pricing` on products and variants is preserved when a product is edited. The editor and product exports omit bulk prices.
 - **Per-Variant Weight**: weight input per variant card
 - **A+ Content**: 9 module types via `APlusEditor`
 - **Visibility toggle**: Eye/EyeOff — green = visible, gray = hidden
@@ -153,5 +150,5 @@ File: `src/components/cashier/CashierMode.jsx`
 
 - Barcode scanning via `html5-qrcode`
 - Variant selection for walk-in sales
-- Resolves live variant weight + volume pricing from AdminContext
+- Uses a positive variant price or the regular product price and multiplies by quantity.
 - Creates `walk_in_customers` records for POS sales

@@ -118,8 +118,9 @@ describe('products', () => {
   test('one row per variant; product without variants = one row; price 0 on a variant = product price', () => {
     expect(rows).toHaveLength(3);
     expect(rows[0]).toMatchObject({ name: '=1+1', visible: "Ko'rinadi", color: 'Oq', size: '1,5', sku: '0012', barcode: '04600000000017', price: 100000, originalPrice: 130000, stock: 3, weight: 1.2, variantId: 'v-1', createdAt: { y: 2026, m: 11, d: 21 } });
-    expect(rows[0].volumeTiers).toBe('1–9 dona: 100000\n10+ dona: 90000');
-    expect(rows[1]).toMatchObject({ sku: '=SKU', price: 120000, stock: 0, weight: 1.5, volumeTiers: '5+ dona: 110000' });
+    expect(PRODUCT_EXPORT_COLUMNS.map(c => c.key)).not.toContain('volumeTiers');
+    expect(rows.every(row => !Object.hasOwn(row, 'volumeTiers'))).toBe(true);
+    expect(rows[1]).toMatchObject({ sku: '=SKU', price: 120000, stock: 0, weight: 1.5 });
     expect(rows[2]).toMatchObject({ name: 'Sochiq', visible: 'Yashirin', color: '', sku: 'S-01', barcode: '0001', price: 30000, stock: 7, variantId: '' });
   });
   test('.xlsx: SKU / barcode with leading zeros are text, stock 0 is the number 0', () => {

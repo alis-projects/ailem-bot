@@ -191,8 +191,10 @@ describe('Editing colours/sizes keeps variant data (audit #12)', () => {
     });
     expect(after).toHaveLength(6);
     for (const v of VARIANTS) expect(find(after, v.color, v.size)).toEqual(v);
-    expect(find(after, "Ko'k", 'Katta')).toMatchObject({ stock: 0, price: null, image: null, volume_pricing: null });
+    expect(find(after, "Ko'k", 'Katta')).toMatchObject({ stock: 0, price: null, image: null });
     expect(find(after, "Ko'k", 'Kichik')).toMatchObject({ stock: 0, price: null });
+    expect(find(after, "Ko'k", 'Katta')).not.toHaveProperty('volume_pricing');
+    expect(find(after, "Ko'k", 'Kichik')).not.toHaveProperty('volume_pricing');
   });
 
   test('adding a size adds empty variants for it and does not change the existing ones', async () => {

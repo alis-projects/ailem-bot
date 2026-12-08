@@ -13,7 +13,7 @@
 - [src/components/admin/AGENTS.md](src/components/admin/AGENTS.md) — 12 admin sections, auth, audit logging
 - [src/context/AGENTS.md](src/context/AGENTS.md) — 7 contexts, loading phases, hooks
 - [src/services/AGENTS.md](src/services/AGENTS.md) — API modules, Payme/Click, Telegram, webhooks
-- [src/utils/AGENTS.md](src/utils/AGENTS.md) — utilities, volume pricing, image protection
+- [src/utils/AGENTS.md](src/utils/AGENTS.md) — utilities, variant pricing, image protection
 
 ## Tech Stack
 
@@ -90,7 +90,7 @@ src/
 ├── context/                 # 7 contexts (AGENTS.md)
 ├── hooks/                   # 7 custom hooks
 ├── services/                # api.js, payme.js, click.js, telegram.js, etc. (AGENTS.md)
-├── utils/                   # helpers.js, volumePricing.js, variants.js, etc. (AGENTS.md)
+├── utils/                   # helpers.js, variants.js, etc. (AGENTS.md)
 ├── lib/
 │   ├── supabase.js          # Client-side Supabase (lazy-loaded, noop proxy at build time)
 │   ├── supabase-server.js   # Server-side Supabase (service role key, bypasses RLS)
@@ -211,15 +211,9 @@ products.filter(p => p.visible !== false)
 products  // no filter
 ```
 
-### Volume Pricing (Tier-Based Bulk Discounts)
-```javascript
-// Product-level (no variants)
-product.volume_pricing = [{ min_qty: 1, max_qty: 9, price: 100000 }, { min_qty: 10, price: 90000 }]
+### Pricing
 
-// Variant-level (stored inside variants JSONB)
-variant.volume_pricing = [{ min_qty: 5, price: 50000 }]
-```
-**Cart always resolves live `volume_pricing` from AdminContext** — never use stale cart snapshots for pricing.
+The storefront and the POS use a variant's own price when positive and fall back to the product price. Cart and checkout totals come from the server through `POST /api/cart/quote`. Existing `volume_pricing` data stays in the database for compatibility with older releases.
 
 ### Toast Notifications
 ```javascript
@@ -340,7 +334,7 @@ https://api.telegram.org/bot{TOKEN}/setWebhook?url=https://www.ailem.uz/api/supp
 - **"Invalid API key" on login**: Add `SUPABASE_SERVICE_ROLE_KEY` to `/opt/ailem/.env` on the server → re-deploy
 - **Env vars not taking effect**: runtime vars live in `/opt/ailem/.env` (restart the container); build-time `NEXT_PUBLIC_*` are GitHub Actions **secrets** baked into the image at build — update the secret and re-run the deploy workflow
 - **Telegram Login Widget domain error**: Register domain in BotFather → `/mybots` → Bot Settings → Domain → `ailem.uz`
-- **Stale cart pricing**: Always resolve live `volume_pricing` from AdminContext, not cart snapshot
+- **Stale cart pricing**: Use the latest server quote for displayed amounts
 - **Payment pre-deduction**: Never deduct cart/bonus before payment confirmed — always in PaymentStatusPage
 
 ## Deployment Checklist

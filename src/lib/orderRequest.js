@@ -75,7 +75,7 @@ export async function loadPricingData(supabase, lines, courier) {
   const ids = [...new Set(lines.map(l => l.productId).filter(Boolean))];
   const [productsRes, ratesRes, settingsRes] = await Promise.all([
     ids.length
-      ? supabase.from('products').select('id, name, price, visible, variants, volume_pricing, weight, image, stock').in('id', ids)
+      ? supabase.from('products').select('id, name, price, visible, variants, weight, image, stock').in('id', ids)
       : Promise.resolve({ data: [], error: null }),
     courier
       ? supabase.from('shipping_rates').select('courier, state, first_kg, additional_kg, payment_type').eq('courier', courier)

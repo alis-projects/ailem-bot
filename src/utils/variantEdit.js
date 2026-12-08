@@ -91,7 +91,7 @@ export const newVariantId = () => {
 // SKU unique within the product: «KUL-5», then «KUL-5-2» for «Kulrang ko'k / 50x90»
 const emptyVariant = (color, size, takenSkus = []) => ({
   variant_id: newVariantId(),
-  color, size, stock: 0, price: null, image: null, weight: null, volume_pricing: null,
+  color, size, stock: 0, price: null, image: null, weight: null,
   sku: uniqueSku(baseSku(color, size), takenSkus)
 });
 

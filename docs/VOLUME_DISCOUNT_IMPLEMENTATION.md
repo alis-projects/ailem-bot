@@ -1,5 +1,7 @@
 # Volume Discount System Implementation
 
+> Historical reference. The storefront and POS use regular unit prices. The saved tier data remains in the database for older releases.
+
 ## Overview
 A complete volume discount/pricing system has been implemented that allows you to set tiered pricing based on quantity purchased. Customers buying in bulk get better per-unit prices.
 
@@ -33,7 +35,7 @@ A complete volume discount/pricing system has been implemented that allows you t
 - Visual preview of all tiers
 
 ### 3. Price Calculation Logic
-- **File**: [src/utils/volumePricing.js](src/utils/volumePricing.js)
+- **File**: `src/utils/volumePricing.js` (removed)
 - Core functions:
   - `getVolumePricedUnit()` - Returns effective price per unit based on quantity
   - `calculateItemTotal()` - Calculates total price for item with volume discount

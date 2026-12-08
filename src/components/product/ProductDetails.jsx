@@ -8,7 +8,6 @@ import { stockNotificationsAPI } from '../../services/api';
 import DOMPurify from 'dompurify';
 import { useToast } from '../../context/ToastContext';
 import APlusContent from './APlusContent';
-import { productPageTotal } from '../../utils/cartPricing';
 import { approvedReviewStats, formatRating } from '../../utils/reviewStats';
 
 const ProductDetails = ({ product, onAddToCart, onNavigate }) => {
@@ -58,11 +57,6 @@ const ProductDetails = ({ product, onAddToCart, onNavigate }) => {
   const currentVariant = hasVariants && selectedColor && selectedSize
     ? findVariant(product.variants, selectedColor, selectedSize)
     : null;
-
-  // Get active volume pricing: variant's own, or product-level fallback
-  const activeVolumePricing = (hasVariants && currentVariant?.volume_pricing?.length > 0)
-    ? currentVariant.volume_pricing
-    : product.volume_pricing;
 
   // Use variant image if available, otherwise use product images
   const images = currentVariant?.image
@@ -267,14 +261,7 @@ const ProductDetails = ({ product, onAddToCart, onNavigate }) => {
     // Own positive price or null (the cart then uses the product price, as the server does)
     const variantPrice = ownVariantPrice(currentVariant);
 
-    // Override product fields with variant's if available
-    let productForCart = product;
-    if (currentVariant) {
-      const overrides = {};
-      if (currentVariant.volume_pricing?.length > 0) overrides.volume_pricing = currentVariant.volume_pricing;
-      if (currentVariant.weight) overrides.weight = currentVariant.weight;
-      if (Object.keys(overrides).length > 0) productForCart = { ...product, ...overrides };
-    }
+    const productForCart = currentVariant?.weight ? { ...product, weight: currentVariant.weight } : product;
 
     onAddToCart(productForCart, quantity, selectedColor, selectedSize, variantPrice, currentVariant?.variant_id || null);
   };
@@ -351,7 +338,7 @@ const ProductDetails = ({ product, onAddToCart, onNavigate }) => {
 
   // «Savatga qo'shish» total: selected quantity × unit price after the bulk
   // tier that applies (the variant's own tiers, else the product's)
-  const { unitPrice: buttonUnitPrice, total: totalPrice, bulk: buttonBulk } = productPageTotal(product, currentVariant, quantity);
+  const totalPrice = currentPrice * quantity;
 
   // rating and count from the approved reviews (same rule as «Ommabop» and recommendations)
   const { rating: ratingValue, count: approvedReviewsCount } = approvedReviewStats(product.reviews);
@@ -545,36 +532,6 @@ const ProductDetails = ({ product, onAddToCart, onNavigate }) => {
             )}
           </div>
 
-          {/* Volume Pricing Display */}
-          {activeVolumePricing && activeVolumePricing.length > 0 && (
-            <div className="mb-4 bg-gradient-to-r from-green-50 to-emerald-50 border border-green-200 rounded-lg p-3">
-              <div className="flex items-center gap-2 mb-2">
-                <span className="text-sm font-bold text-green-900">
-                  💰 Ulgurji xarid uchun chegirma
-                </span>
-              </div>
-              <div className="space-y-1">
-                {[...activeVolumePricing]
-                  .sort((a, b) => a.min_qty - b.min_qty)
-                  .map((tier, idx) => (
-                  <div key={idx} className="text-sm text-green-800 flex items-center gap-2 flex-wrap">
-                    <span className="font-medium">
-                      {tier.min_qty}{tier.max_qty ? `-${tier.max_qty}` : '+'} dona:
-                    </span>
-                    <span className="font-bold text-green-900">
-                      har biri {formatPrice(tier.price)}
-                    </span>
-                    {tier.price < currentPrice && (
-                      <span className="text-xs bg-green-200 text-green-800 px-2 py-0.5 rounded-full whitespace-nowrap">
-                        {formatPrice(currentPrice - tier.price)} tejang
-                      </span>
-                    )}
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
           <div className="mb-4">
             {hasVariants && selectedColor && selectedSize ? (
               <div className="space-y-1">
@@ -740,12 +697,6 @@ const ProductDetails = ({ product, onAddToCart, onNavigate }) => {
             {`${t('product.addToCart')} - ${formatPrice(totalPrice)}`}
           </button>
         )}
-        {buttonBulk && currentStock > 0 && (
-          <p className="text-xs text-green-700 -mt-2 mb-3 text-center">
-            Ulgurji narx: {quantity} dona × {formatPrice(buttonUnitPrice)}
-          </p>
-        )}
-
         {/* Trust Badges */}
         <div className="flex items-center justify-around py-3 mb-3 bg-gray-50 rounded-lg">
           <div className="flex flex-col items-center gap-1 text-center">

@@ -48,9 +48,9 @@ User profile, favorites, bonus points.
 
 Shopping cart with variant support.
 
-- Cart item shape: `{ id, name, price, quantity, selectedColor, selectedSize, image, volume_pricing, weight }`
+- Cart item shape: `{ id, name, price, quantity, selectedColor, selectedSize, image, weight }`
 - Persistent in localStorage, synced to Supabase (debounced 500ms)
-- **Volume pricing in cart**: always resolves **live** from AdminContext products — never use stale cart snapshot
+- **Cart pricing**: cart lines keep the price at the time of adding. The server supplies current unit prices and totals via `POST /api/cart/quote`.
 - `clearCart()` — called from PaymentStatusPage **only** after order status = `'approved'`
 
 ## ToastContext

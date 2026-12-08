@@ -17,7 +17,7 @@ import { exportProducts } from '../../../utils/csvExport';
 import { notifyProductBackInStock } from '../../../services/stockNotifications';
 import APlusEditor from '../shared/APlusEditor';
 import { newDuplicateSkus, duplicateSkuMessage, normalizeSku } from '../../../utils/variantSku';
-import { emptyProductForm, productToForm, productImages, stockError, tiersError, normalizeTiers, formSnapshot, hasOwnTiers } from '../../../utils/productForm';
+import { emptyProductForm, productToForm, productImages, stockError, formSnapshot } from '../../../utils/productForm';
 
 // Configure marked for proper line breaks
 marked.setOptions({
@@ -46,7 +46,6 @@ const ProductsSection = () => {
   const [formErrors, setFormErrors] = useState({});
   const [showUrlInput, setShowUrlInput] = useState(false);
   const [imageUrl, setImageUrl] = useState('');
-  const [expandedVP, setExpandedVP] = useState(new Set());
   const [tagSuggestions, setTagSuggestions] = useState([]);
   const [showTagSuggestions, setShowTagSuggestions] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -183,24 +182,6 @@ const ProductsSection = () => {
       if (skuDups.length > 0) errors.sku = duplicateSkuMessage(skuDups);
     }
 
-    // Bulk prices: valid ranges, no overlaps, 0 < price ≤ the regular price.
-    // As at checkout (src/lib/orderPricing.js): a variant with its own tiers
-    // uses them; a variant without inherits the product's shared tiers. Its
-    // regular price is its own price when > 0, else the product's.
-    const productPrice = parseFloat(formData.salePrice || formData.price);
-    const problems = [];
-    const shared = tiersError(formData.volume_pricing, productPrice);
-    if (shared) problems.push(shared);
-    if (hasVariants) {
-      for (const v of formData.variants) {
-        const base = Number(v.price) > 0 ? Number(v.price) : productPrice;
-        const own = hasOwnTiers(v);
-        const problem = own ? tiersError(v.volume_pricing, base) : (shared ? null : tiersError(formData.volume_pricing, base));
-        if (problem) problems.push(`${v.color} / ${v.size}${own ? '' : ' (umumiy narxlar)'}: ${problem}`);
-      }
-    }
-    if (problems.length) errors.volumePricing = problems[0];
-
     setFormErrors(errors);
     return Object.keys(errors).length === 0;
   };
@@ -329,11 +310,8 @@ const ProductsSection = () => {
             ? [...new Set(formData.variants.map(v => v.size).filter(Boolean))]
             : []),
         tags: formData.tags ? formData.tags.split(',').map(t => t.trim().toLowerCase()).filter(t => t) : [],
-        // Bulk-price tiers are stored as numbers, sorted by min_qty
-        variants: (formData.variants || []).map(v => (v.volume_pricing ? { ...v, volume_pricing: normalizeTiers(v.volume_pricing) } : v)),
-        // Shared tiers are kept for products with variants too: variants
-        // without their own tiers use them at checkout
-        volume_pricing: normalizeTiers(formData.volume_pricing),
+        // Keep saved variant fields verbatim, including legacy bulk prices.
+        variants: formData.variants || [],
         barcode: formData.barcode || null,
         uzumUrl: formData.uzumUrl || null,
         aPlusContent: formData.aPlusContent || null
@@ -735,16 +713,6 @@ const ProductsSection = () => {
     const updatedVariants = formData.variants.map(v => {
       if (v.color?.toLowerCase() === color.toLowerCase() && v.size?.toLowerCase() === size.toLowerCase()) {
         return { ...v, barcode: barcode || null };
-      }
-      return v;
-    });
-    setFormData(prev => ({ ...prev, variants: updatedVariants }));
-  };
-
-  const handleVariantVolumePricingChange = (color, size, newTiers) => {
-    const updatedVariants = formData.variants.map(v => {
-      if (v.color?.toLowerCase() === color.toLowerCase() && v.size?.toLowerCase() === size.toLowerCase()) {
-        return { ...v, volume_pricing: newTiers && newTiers.length > 0 ? newTiers : null };
       }
       return v;
     });
@@ -1245,109 +1213,6 @@ const ProductsSection = () => {
                             <span className="a-faint text-xs">kg</span>
                           </div>
                         </div>
-                        {/* Per-variant volume pricing */}
-                        {(() => {
-                          const vpKey = `${variant.color}-${variant.size}`;
-                          const isExpanded = expandedVP.has(vpKey);
-                          const tiers = variant.volume_pricing || [];
-                          const variantBasePrice = variant.price || parseFloat(formData.salePrice || formData.price) || 0;
-
-                          return (
-                            <div className="mt-2">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  const next = new Set(expandedVP);
-                                  if (isExpanded) next.delete(vpKey); else next.add(vpKey);
-                                  setExpandedVP(next);
-                                }}
-                                className="text-xs px-2 py-1 rounded flex items-center gap-1 transition-colors"
-                                style={tiers.length > 0
-                                  ? { background: 'var(--ok-weak)', color: 'var(--ok)' }
-                                  : { background: 'var(--surface-2)', color: 'var(--text-2)' }}
-                              >
-                                💰 Hajm narxi {tiers.length > 0 ? `(${tiers.length})` : (formData.volume_pricing?.length > 0 ? '(umumiy)' : '')}
-                                <ChevronRight className={`w-3 h-3 transition-transform ${isExpanded ? 'rotate-90' : ''}`} />
-                              </button>
-
-                              {isExpanded && (
-                                <div className="mt-2 p-2 rounded space-y-2" style={{ background: 'var(--ok-weak)', border: '1px solid var(--ok)' }}>
-                                  {tiers.map((tier, tIdx) => (
-                                    <div key={tIdx} className="flex items-center gap-1.5 text-xs">
-                                      <input
-                                        type="number"
-                                                                                aria-label="Min miqdor"
-                                        value={tier.min_qty}
-                                        onChange={(e) => {
-                                          const updated = [...tiers];
-                                          updated[tIdx] = { ...updated[tIdx], min_qty: e.target.value === '' ? '' : parseInt(e.target.value, 10) };
-                                          handleVariantVolumePricingChange(variant.color, variant.size, updated);
-                                        }}
-                                        className="a-input text-xs"
-                                        style={{ width: 56, padding: '4px 6px' }}
-                                        placeholder="Min"
-                                      />
-                                      <span className="a-faint">-</span>
-                                      <input
-                                        type="number"
-                                        value={tier.max_qty || ''}
-                                        onChange={(e) => {
-                                          const updated = [...tiers];
-                                          updated[tIdx] = { ...updated[tIdx], max_qty: e.target.value ? parseInt(e.target.value, 10) : null };
-                                          handleVariantVolumePricingChange(variant.color, variant.size, updated);
-                                        }}
-                                        className="a-input text-xs"
-                                        style={{ width: 56, padding: '4px 6px' }}
-                                        placeholder="∞"
-                                      />
-                                      <span className="a-faint">=</span>
-                                      <input
-                                        type="number"
-                                        value={tier.price}
-                                        onChange={(e) => {
-                                          const updated = [...tiers];
-                                          updated[tIdx] = { ...updated[tIdx], price: e.target.value === '' ? '' : parseFloat(e.target.value) };
-                                          handleVariantVolumePricingChange(variant.color, variant.size, updated);
-                                        }}
-                                        className="a-input text-xs"
-                                        style={{ width: 80, padding: '4px 6px' }}
-                                        placeholder="Narx"
-                                      />
-                                      <span className="a-faint">so'm</span>
-                                      <button
-                                        type="button"
-                                        onClick={() => {
-                                          const updated = tiers.filter((_, i) => i !== tIdx);
-                                          handleVariantVolumePricingChange(variant.color, variant.size, updated);
-                                        }}
-                                        className="p-0.5"
-                                        style={{ color: 'var(--danger)' }}
-                                      >
-                                        <X className="w-3 h-3" />
-                                      </button>
-                                    </div>
-                                  ))}
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      const newTier = {
-                                        min_qty: tiers.length > 0 ? (Number(tiers[tiers.length - 1].max_qty || tiers[tiers.length - 1].min_qty) || 0) + 1 : 2,
-                                        max_qty: null,
-                                        price: variantBasePrice
-                                      };
-                                      handleVariantVolumePricingChange(variant.color, variant.size, [...tiers, newTier]);
-                                    }}
-                                    className="text-xs text-white px-2 py-1 rounded flex items-center gap-1"
-                                    style={{ background: 'var(--ok)' }}
-                                  >
-                                    <Plus className="w-3 h-3" /> Daraja
-                                  </button>
-                                </div>
-                              )}
-                            </div>
-                          );
-                        })()}
-
                         {variant.image && (
                           <div className="mt-1 text-xs flex items-center gap-1" style={{ color: 'var(--ok)' }}>
                             <ImagePlus className="w-3 h-3" />
@@ -1361,7 +1226,7 @@ const ProductsSection = () => {
 
                 <div className="mt-3 p-2 rounded" style={{ background: 'var(--warn-weak)', border: '1px solid var(--warn)' }}>
                   <p className="text-xs" style={{ color: 'var(--warn)' }}>
-                    💡 <strong>Eslatma:</strong> Har bir variant uchun alohida narx, ombor va hajm narxlashni belgilashingiz mumkin.
+                    💡 <strong>Eslatma:</strong> Har bir variant uchun alohida narx va ombor qoldig'ini belgilashingiz mumkin.
                     Agar narx bo'sh qoldirilsa, asosiy narx ishlatiladi.
                   </p>
                 </div>
@@ -1502,137 +1367,6 @@ const ProductsSection = () => {
 
             </div>
 
-            {/* Volume Pricing Section. With variants these are the shared tiers:
-                a variant without its own «Hajm narxi» uses them */}
-            <div className="md:col-span-2 pt-6" style={{ borderTop: '1px solid var(--border)' }}>
-              <div className="rounded-lg p-4" style={{ background: 'var(--ok-weak)', border: '1px solid var(--ok)' }}>
-                <div className="flex items-center justify-between mb-3">
-                  <label className="text-sm" style={{ fontWeight: 700, color: 'var(--ok)' }}>
-                    {formData.variants.length > 0 ? 'Umumiy hajmli narxlash (variantlar uchun)' : 'Hajmli narxlash (Volume Discounts)'}
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const newTier = {
-                        min_qty: formData.volume_pricing?.length > 0
-                          ? (Number(formData.volume_pricing[formData.volume_pricing.length - 1].max_qty || formData.volume_pricing[formData.volume_pricing.length - 1].min_qty) || 0) + 1
-                          : 2,
-                        max_qty: null,
-                        price: parseFloat(formData.salePrice || formData.price) || 0
-                      };
-                      setFormData(prev => ({
-                        ...prev,
-                        volume_pricing: [...(prev.volume_pricing || []), newTier]
-                      }));
-                    }}
-                    className="a-btn text-white"
-                    style={{ background: 'var(--ok)', borderColor: 'var(--ok)' }}
-                  >
-                    <Plus className="w-4 h-4" />
-                    Daraja qo'shish
-                  </button>
-                </div>
-
-                <p className="text-xs mb-4" style={{ color: 'var(--ok)' }}>
-                  {formData.variants.length > 0
-                    ? 'O\'z hajm narxi bo\'lmagan variantlar shu narxlardan foydalanadi. O\'z hajm narxi bor variantlar o\'zinikidan foydalanadi.'
-                    : 'Ko\'p miqdorda xarid qilgan xaridorlar uchun maxsus narxlarni belgilang'}
-                </p>
-
-                {formData.volume_pricing && formData.volume_pricing.length > 0 ? (
-                  <div className="space-y-3">
-                    {/* Rows stay in the order they were added; sorted only on save */}
-                    {formData.volume_pricing.map((tier, index) => (
-                      <div key={index} className="p-3 rounded-lg flex items-center gap-3" style={{ background: 'var(--surface)', border: '1px solid var(--border)' }}>
-                        <div className="flex-1 grid grid-cols-3 gap-3">
-                          <div>
-                            <label className="a-muted block text-xs font-medium mb-1">
-                              Min miqdor
-                            </label>
-                            <input
-                              type="number"
-                                                            aria-label="Min miqdor"
-                              value={tier.min_qty}
-                              onChange={(e) => {
-                                const value = e.target.value === '' ? '' : parseInt(e.target.value, 10);
-                                setFormData(prev => ({ ...prev, volume_pricing: prev.volume_pricing.map((t, i) => (i === index ? { ...t, min_qty: value } : t)) }));
-                              }}
-                              className="a-input text-sm"
-                              style={{ padding: '6px 12px' }}
-                            />
-                          </div>
-                          <div>
-                            <label className="a-muted block text-xs font-medium mb-1">
-                              Max miqdor
-                            </label>
-                            <input
-                              type="number"
-                              aria-label="Max miqdor"
-                              value={tier.max_qty || ''}
-                              onChange={(e) => {
-                                const value = e.target.value ? parseInt(e.target.value, 10) : null;
-                                setFormData(prev => ({ ...prev, volume_pricing: prev.volume_pricing.map((t, i) => (i === index ? { ...t, max_qty: value } : t)) }));
-                              }}
-                              placeholder="Cheksiz"
-                              className="a-input text-sm"
-                              style={{ padding: '6px 12px' }}
-                            />
-                          </div>
-                          <div>
-                            <label className="a-muted block text-xs font-medium mb-1">
-                              Har bir narxi (UZS)
-                            </label>
-                            <input
-                              type="number"
-                              aria-label="Har bir narxi"
-                              value={tier.price}
-                              onChange={(e) => {
-                                const value = e.target.value === '' ? '' : parseFloat(e.target.value);
-                                setFormData(prev => ({ ...prev, volume_pricing: prev.volume_pricing.map((t, i) => (i === index ? { ...t, price: value } : t)) }));
-                              }}
-                              className="a-input text-sm"
-                              style={{ padding: '6px 12px' }}
-                            />
-                          </div>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const updated = formData.volume_pricing.filter((_, i) => i !== index);
-                            setFormData(prev => ({ ...prev, volume_pricing: updated.length > 0 ? updated : null }));
-                          }}
-                          className="p-2 rounded-lg transition-colors"
-                          style={{ background: 'var(--danger-weak)', color: 'var(--danger)' }}
-                          title="Darajani o'chirish"
-                          aria-label="Darajani o'chirish"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      </div>
-                    ))}
-
-                    <div className="rounded-lg p-3" style={{ background: 'var(--info-weak)', border: '1px solid var(--info)' }}>
-                      <p className="text-xs font-semibold mb-2" style={{ color: 'var(--info)' }}>📊 Ko'rinish:</p>
-                      <div className="text-xs space-y-1" style={{ color: 'var(--info)' }}>
-                        {[...formData.volume_pricing]
-                          .sort((a, b) => Number(a.min_qty) - Number(b.min_qty))
-                          .map((tier, idx) => (
-                          <div key={idx}>
-                            • {tier.min_qty}{tier.max_qty ? `-${tier.max_qty}` : '+'} dona: har biri {formatPrice(tier.price)}
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="a-faint text-center py-6 text-sm">
-                    <p className="mb-2">Hozircha hajmli narxlash yo'q</p>
-                    <p className="text-xs">Yuqoridagi "Daraja qo'shish" tugmasini bosing</p>
-                  </div>
-                )}
-              </div>
-            </div>
-
             {/* A+ Content Section */}
             <div className="md:col-span-2">
               <div className="rounded-lg p-4" style={{ border: '1px solid var(--border)' }}>
@@ -1646,12 +1380,6 @@ const ProductsSection = () => {
             {formErrors.sku && (
               <div role="alert" className="md:col-span-2 rounded-lg p-3 text-sm" style={{ background: 'var(--danger-weak, #fef2f2)', border: '1px solid var(--danger)', color: 'var(--danger)' }}>
                 {formErrors.sku}
-              </div>
-            )}
-
-            {formErrors.volumePricing && (
-              <div role="alert" className="md:col-span-2 rounded-lg p-3 text-sm" style={{ background: 'var(--danger-weak, #fef2f2)', border: '1px solid var(--danger)', color: 'var(--danger)' }}>
-                Hajmli narxlash: {formErrors.volumePricing}
               </div>
             )}
 
