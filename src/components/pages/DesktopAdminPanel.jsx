@@ -76,7 +76,7 @@ const DesktopAdminPanel = ({ onLogout }) => {
       return next;
     });
   };
-  const { products, categories, orders, reviews, users, loading, addProduct, updateProduct, deleteProduct, approveReview, deleteReview, adminLoadError, reloadAdminData } = useContext(AdminContext);
+  const { products, categories, orders, reviews, users, loading, error, adminLoading, loadAllData, addProduct, updateProduct, deleteProduct, approveReview, deleteReview, adminLoadError, reloadAdminData } = useContext(AdminContext);
   const toast = useToast();
   const confirm = useConfirm();
 
@@ -106,17 +106,8 @@ const DesktopAdminPanel = ({ onLogout }) => {
     }
   }, []);
 
-  // Show loading state if data is still being fetched
-  if (loading) {
-    return (
-      <div className="flex h-screen bg-gray-100 items-center justify-center">
-        <div className="text-center">
-          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary mx-auto mb-4"></div>
-          <p className="text-gray-600">Ma'lumotlar yuklanmoqda...</p>
-        </div>
-      </div>
-    );
-  }
+  const refreshing = loading || adminLoading;
+  const refresh = () => loadAllData?.();
 
   // Calculate stats
   const pendingOrders = orders.filter(o => o.status === 'pending').length;
@@ -323,6 +314,9 @@ const DesktopAdminPanel = ({ onLogout }) => {
               </p>
             </div>
             <div className="flex items-center gap-2.5">
+              <button type="button" onClick={refresh} disabled={refreshing} className="a-btn" style={{ padding: 8 }} title="Ma'lumotlarni yangilash" aria-label="Ma'lumotlarni yangilash">
+                <RotateCw className={`w-4 h-4 ${refreshing ? 'animate-spin' : ''}`} />
+              </button>
               <button onClick={toggleTheme} className="a-btn" style={{ padding: 8 }} title="Yorug'/qorong'i mavzu" aria-label="Mavzuni almashtirish">
                 <svg viewBox="0 0 24 24" style={{ width: 16, height: 16, stroke: 'currentColor', fill: 'none', strokeWidth: 1.7 }}><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" /></svg>
               </button>
@@ -345,14 +339,24 @@ const DesktopAdminPanel = ({ onLogout }) => {
         </header>
 
         {/* Content Area */}
-        <main className="flex-1 overflow-auto p-6">
+        {refreshing && (
+          <p role="status" className="px-6 py-2 text-sm" style={{ color: 'var(--text-3)' }}>
+            Ma&apos;lumotlar yuklanmoqda…
+          </p>
+        )}
+        <main className="flex-1 overflow-auto p-6" aria-busy={Boolean(refreshing)}>
+          {error && (
+            <div role="alert" className="a-card" style={{ padding: 12, marginBottom: 12, borderLeft: '4px solid var(--danger)' }}>
+              Katalog yuklanmadi. Ma&apos;lumotlarni yangilash orqali qayta urinib ko&apos;ring.
+            </div>
+          )}
           {adminLoadError && (
             <div role="alert" className="a-card flex items-center justify-between gap-3" style={{ padding: 12, marginBottom: 12, borderLeft: '4px solid var(--danger)' }}>
               <span style={{ color: 'var(--text)' }}>
                 {adminLoadError.includes('orders') && adminLoadError.includes('users') ? 'Buyurtmalar va mijozlar'
                   : adminLoadError.includes('orders') ? 'Buyurtmalar' : 'Mijozlar'} yuklanmadi — ko'rsatkichlar va ro'yxatlar to'liq emas.
               </span>
-              <button className="a-btn a-btn-primary" onClick={() => reloadAdminData?.()}>Qayta yuklash</button>
+              <button className="a-btn a-btn-primary" onClick={() => reloadAdminData?.()} disabled={adminLoading}>Qayta yuklash</button>
             </div>
           )}
           <ErrorBoundary key={activeSection} fallbackMessage={`Ushbu bo'limda xatolik yuz berdi.`}>

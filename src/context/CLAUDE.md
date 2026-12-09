@@ -9,23 +9,24 @@ ErrorBoundary
   ToastProvider
     ConfirmProvider
       UserProvider
-        AdminProvider (composes CatalogProvider, AdminSessionProvider, then the AdminContext bridge)
-          PickupPointsProvider
-            ShippingRatesProvider
-              CartProvider
-                {children}
-                <GlobalEffects />
+        CatalogProvider
+          AdminSessionProvider
+            PickupPointsProvider
+              ShippingRatesProvider
+                CartProvider
+                  {children}
+                  <GlobalEffects />
 ```
 
 ## CatalogContext
 
 Products, categories, reviews and catalog loading state. The storefront reads it directly. The catalog loads through `get_essential_data` in one DB call and merges the customer's own reviews asynchronously. `lightweight=true` omits `description`, `images` and `a_plus_content`. The product page fetches them on demand via `productsAPI.getById()`.
 
-`refreshCatalog()` refreshes products and categories without setting `loading`, so reconciling an admin write keeps the current form mounted. The explicit full reload still uses `loadCatalog({ lightweight: false })`.
+`refreshCatalog()` quietly refreshes products and categories after an uncertain write. The explicit full reload uses `loadCatalog({ lightweight: false })`. Both operations share a sequence so only the newest response can update the catalog. The admin panel keeps its sections mounted while refreshing.
 
-## AdminContext
+## AdminDataContext and AdminContext
 
-For existing admin consumers, the bridge provides the same catalog fields and actions from `CatalogContext` alongside orders, users and their loading state. Orders and users load only for verified admins.
+The `/admin` layout mounts `AdminDataProvider`, followed by the compatibility `AdminProvider`. Orders and users load only for the current verified admin. Load results from an earlier request or admin session are ignored. The compatibility provider keeps the existing catalog and admin data fields and actions for the panel sections.
 
 Key methods:
 - `updateOrderStatus(id, status)` — «Jo'natildi»/«Yetkazildi» only (approved → shipped → delivered), checked by the database via `admin_set_order_status` with the status the list shows; throws `.code` (`not_allowed` / `status_changed`) when refused; notifies the customer once. Payment, rejection and refunds use their own operations (`approveOrder`, `rejectOrder`, Payme, `confirmReturn`)
@@ -36,7 +37,7 @@ Key methods:
 
 Owns the Supabase admin login and logout, saved-session restoration and verification against `admin_users`. The admin login screen and the compatibility bridge read it. The provider refreshes the catalog when the verified identity changes after initialization. Customer login still uses `UserContext` and the separate Telegram session.
 
-A successful lookup with no matching `admin_users` row ends the unauthorized session. An unavailable or timed-out lookup keeps the saved session and blocks the admin panel until the membership check succeeds. The admin can retry from the error screen.
+A successful lookup with no matching `admin_users` row ends the unauthorized session. An unavailable or timed-out lookup keeps the saved session and blocks the admin panel until the membership check succeeds. The admin can retry or sign out from the error screen.
 
 ## UserContext
 
@@ -107,20 +108,10 @@ const rate = await getRate(courier, region, weight);  // returns price in UZS or
 
 | Hook | Purpose |
 |------|---------|
-| `useProducts` | Filtering, sorting, search, featured products (module-level cache) |
+| `useProducts` | Filtering, sorting, search, featured products from the public catalog |
 | `useCart` | Add/remove/update cart items |
 | `useOrders` | User order history, filter by status |
 | `useAppNavigate` | `onNavigate(page, data)` → Next.js `router.push(url)` bridge |
 | `useBackButton` | No-op (Telegram back button not used in Next.js) |
 
-### useProducts — Featured Products Cache
-
-Module-level variables (not `useRef`) persist across all hook instances and re-mounts.
-`useRef` creates new ref per component mount — causes flicker when navigating back to homepage.
-Only locks permanently after orders data arrives (allows one fallback → real data transition).
-
-```javascript
-// Module-level (outside component)
-let featuredProductsCache = null;
-let featuredProductsCacheLocked = false;
-```
+Featured products come from visible, in-stock products with the `BEST SELLER` badge. If there are none, the page takes the newest visible, in-stock products from the catalog. The ranking is the same for every session.

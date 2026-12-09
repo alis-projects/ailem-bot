@@ -29,9 +29,14 @@ const AdminAuth = () => {
       <div className="min-h-screen bg-gray-50 flex items-center justify-center p-4">
         <div className="w-full max-w-md bg-white rounded-lg shadow-lg p-8 text-center">
           <p role="alert" className="mb-4 text-red-600">Administrator huquqlarini tekshirib bo&apos;lmadi.</p>
-          <button type="button" onClick={retryVerification} className="bg-primary text-white font-semibold py-2 px-4 rounded-lg">
-            Qayta urinish
-          </button>
+          <div className="flex justify-center gap-3">
+            <button type="button" onClick={retryVerification} className="bg-primary text-white font-semibold py-2 px-4 rounded-lg">
+              Qayta urinish
+            </button>
+            <button type="button" onClick={handleLogout} className="border font-semibold py-2 px-4 rounded-lg">
+              Chiqish
+            </button>
+          </div>
         </div>
       </div>
     );

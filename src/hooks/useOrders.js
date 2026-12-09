@@ -1,35 +1,30 @@
 import { useContext, useState, useEffect } from 'react';
-import { AdminContext } from '../context/AdminContext';
 import { UserContext } from '../context/UserContext';
 import { ordersAPI } from '../services/api';
 
 export const useOrders = () => {
-  const { orders: adminOrders, addOrder } = useContext(AdminContext);
   const { user } = useContext(UserContext);
-  const [selfOrders, setSelfOrders] = useState([]);
+  const [selfOrders, setSelfOrders] = useState(null);
+  const userId = user?.id;
+  const customerId = userId && !user.isGuest && !String(userId).startsWith('guest-') ? userId : null;
 
-  // Admin sessions load ALL orders into AdminContext (Phase 2). Customers use the
-  // anon key, for which blanket SELECT on `orders` is blocked by RLS — so a
-  // logged-in customer fetches only their OWN orders from the server (/api/me/orders).
+  // The storefront always uses the signed-in buyer's own orders.
   useEffect(() => {
     let active = true;
-    const uid = user?.id;
-    if (uid && !user?.isGuest && !String(uid).startsWith('guest-')) {
+    if (customerId) {
       ordersAPI.getUserOrdersSelf()
-        .then(o => { if (active) setSelfOrders(o); })
+        .then(orders => { if (active) setSelfOrders({ customerId, orders }); })
         .catch(err => console.error('❌ Failed to load your orders:', err));
     } else {
-      setSelfOrders([]);
+      setSelfOrders(null);
     }
     return () => { active = false; };
-  }, [user?.id, user?.isGuest]);
+  }, [customerId]);
 
-  // Prefer the admin-loaded full list when present (admin views); otherwise fall
-  // back to the customer's own fetched orders.
-  const orders = adminOrders.length > 0 ? adminOrders : selfOrders;
+  const orders = selfOrders?.customerId === customerId ? selfOrders.orders : [];
 
   const getUserOrders = () => {
-    return orders.filter(order => order.userId === user.id);
+    return orders.filter(order => order.userId === customerId);
   };
 
   const getOrderById = (orderId) => {
@@ -47,7 +42,6 @@ export const useOrders = () => {
 
   return {
     orders,
-    addOrder,
     getUserOrders,
     getOrderById,
     getOrdersByStatus,

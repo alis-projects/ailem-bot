@@ -4,8 +4,10 @@
 import React, { useContext } from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { AdminContext, AdminProvider } from '../context/AdminContext';
-import { CatalogContext } from '../context/CatalogContext';
+import { AdminContext } from '../context/AdminContext';
+import { AdminSessionProvider } from '../context/AdminSessionContext';
+import AdminLayout from '../../app/admin/layout';
+import { CatalogContext, CatalogProvider } from '../context/CatalogContext';
 import Panel from '../components/pages/DesktopAdminPanel';
 import { useProducts } from '../hooks/useProducts';
 import CategoryNavBar from '../components/layout/CategoryNavBar';
@@ -66,7 +68,7 @@ async function ui(overrides = {}) {
 }
 // Sidebar navigation is async (sections may veto leaving)
 const goTo = async (name) => { await act(async () => { fireEvent.click(screen.getByRole('button', { name })); }); };
-async function provider() { render(<AdminProvider><Probe /><ShopProbe /></AdminProvider>); await waitFor(() => expect(latest.loading).toBe(false)); }
+async function provider() { render(<CatalogProvider><AdminSessionProvider><AdminLayout><Probe /><ShopProbe /></AdminLayout></AdminSessionProvider></CatalogProvider>); await waitFor(() => expect(latest.loading).toBe(false)); }
 
 beforeEach(() => {
   vi.clearAllMocks(); localStorage.clear(); window.history.replaceState({}, '', '/admin');

@@ -1,18 +1,11 @@
 import { useContext, useState, useMemo, useEffect } from 'react';
-import { AdminContext } from '../context/AdminContext';
 import { CatalogContext } from '../context/CatalogContext';
 import { loadFromLocalStorage, saveToLocalStorage } from '../utils/helpers';
 import { isProductAvailable } from '../utils/variants';
 import { t } from '../utils/translation-fallback';
 
-// Module-level lock: persists across all hook instances and re-mounts
-// Prevents featured products from changing when navigating back to homepage
-let featuredProductsCache = null;
-let featuredHadOrders = false;
-
 export const useProducts = () => {
   const { products, categories, loading, error } = useContext(CatalogContext);
-  const { orders } = useContext(AdminContext); // featured-product sales ranking until the admin data split
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState(() => {
     return loadFromLocalStorage('selectedCategory', t('shop.all'));
@@ -145,76 +138,13 @@ export const useProducts = () => {
     return products.find(product => product.id === id || product.id === parseInt(id));
   };
 
-  // Calculate best sellers based on actual order data
+  // Use the existing storefront ranking for everyone: in-stock items with
+  // the merchandising badge, otherwise the newest in-stock catalog items.
   const featuredProducts = useMemo(() => {
-    // If already locked with order data, return cached result
-    // Module-level cache persists across hook instances and re-mounts
-    if (featuredProductsCache && featuredHadOrders) {
-      return featuredProductsCache;
-    }
-
-
-    // Only count completed/delivered orders (exclude cancelled)
-    const validOrders = (orders || []).filter(order =>
-      order.status !== 'cancelled' && order.status !== 'refunded'
-    );
-
-    // Count total quantity sold per product
-    const salesCount = {};
-    validOrders.forEach(order => {
-      if (order.items && Array.isArray(order.items)) {
-        order.items.forEach(item => {
-          const productId = item.productId || item.id;
-          if (productId) {
-            salesCount[productId] = (salesCount[productId] || 0) + (item.quantity || 1);
-          }
-        });
-      }
-    });
-
-    // Sort products by sales count
-    const productsWithSales = products
-      .filter(product => product.visible !== false) // Only visible products
-      .filter(product => isProductAvailable(product)) // Only in-stock products
-      .map(product => ({
-        ...product,
-        totalSold: salesCount[product.id] || 0
-      }))
-      .sort((a, b) => b.totalSold - a.totalSold);
-
-    // If we have sales data, return top sellers
-    const topSellers = productsWithSales.filter(p => p.totalSold > 0).slice(0, 6);
-
-    let result;
-
-    // Fallback: if no sales data, show products with BEST SELLER badge or newest products
-    if (topSellers.length === 0) {
-      const badgedProducts = products
-        .filter(p => p.visible !== false && p.badge === 'BEST SELLER' && isProductAvailable(p))
-        .slice(0, 6);
-
-      if (badgedProducts.length > 0) {
-        result = badgedProducts;
-      } else {
-        // Last fallback: show newest in-stock products
-        result = products
-          .filter(p => p.visible !== false && isProductAvailable(p))
-          .slice(0, 6);
-      }
-    } else {
-      result = topSellers;
-    }
-
-    // Cache the result; only permanently lock once we have orders data
-    if (products.length > 0) {
-      featuredProductsCache = result;
-      if (validOrders.length > 0) {
-        featuredHadOrders = true;
-      }
-    }
-
-    return result;
-  }, [products, orders]);
+    const available = products.filter(product => product.visible !== false && isProductAvailable(product));
+    const badged = available.filter(product => product.badge === 'BEST SELLER');
+    return (badged.length ? badged : available).slice(0, 6);
+  }, [products]);
 
   const getFeaturedProducts = () => featuredProducts;
 
