@@ -24,6 +24,7 @@ const json = (status, body) => Promise.resolve({ ok: status < 400, status, json:
 
 let fetchMock;
 beforeEach(() => {
+  localStorage.clear();
   m.cart = [{ id: P1, name: 'Choyshab', price: 1, quantity: 2, selectedColor: null, selectedSize: null }];
   m.payme.mockClear();
   fetchMock = vi.fn();
@@ -40,6 +41,56 @@ const renderPage = (u = user, onNavigate = vi.fn()) => render(
 const bodyOf = (call) => JSON.parse(call[1].body);
 
 describe('PaymentPage', () => {
+  test('retries a lost create response after reloading with the same key and confirmed amount', async () => {
+    const attemptKey = '00000000-0000-4000-8000-0000000000ff';
+    const data = { ...checkoutData, attemptKey, quotedTotal: 200000 };
+    const showPayment = () => render(<UserContext.Provider value={{ user }}><PaymentPage checkoutData={data} onNavigate={vi.fn()} /></UserContext.Provider>);
+    const order = { orderNumber: 'ORD-REPLAY', paymeOrderId: '1795000000000126', statusToken: 'status-proof', ...quote(200000) };
+    fetchMock
+      .mockImplementationOnce(() => json(200, { quote: quote(200000) }))
+      .mockRejectedValueOnce(new Error('connection closed'))
+      .mockImplementationOnce(() => json(200, { quote: quote(215000) }))
+      .mockImplementationOnce(() => json(200, { order }));
+
+    const first = showPayment();
+    await screen.findAllByText(/200\s?000/);
+    fireEvent.click(screen.getByRole('button', { name: /payme/i }));
+    await screen.findByText("To'lovni davom ettirish");
+    expect(JSON.parse(localStorage.getItem('pendingPayment'))).toMatchObject({ attemptKey, expectedTotal: 200000 });
+    expect(m.payme).not.toHaveBeenCalled();
+    first.unmount();
+
+    showPayment();
+    const retry = screen.getByRole('button', { name: 'Qayta urinish' });
+    await waitFor(() => expect(retry).toBeEnabled());
+    expect(screen.queryByText(/215\s?000/)).not.toBeInTheDocument();
+    fireEvent.click(retry);
+    await waitFor(() => expect(m.payme).toHaveBeenCalledWith(expect.objectContaining({ orderId: order.paymeOrderId, amount: 200000 })));
+    for (const call of [fetchMock.mock.calls[1], fetchMock.mock.calls[3]]) {
+      expect(new Headers(call[1].headers).get('Idempotency-Key')).toBe(attemptKey);
+      expect(bodyOf(call)).toMatchObject({ mode: 'create', expectedTotal: 200000 });
+    }
+    expect(JSON.parse(localStorage.getItem('pendingPayment'))).toMatchObject({ attemptKey, orderId: order.orderNumber, statusToken: 'status-proof' });
+  });
+
+  test('two immediate Payme clicks send a single create request', async () => {
+    let finishCreate;
+    fetchMock
+      .mockImplementationOnce(() => json(200, { quote: quote(200000) }))
+      .mockImplementationOnce(() => new Promise(resolve => { finishCreate = resolve; }));
+    renderPage();
+    await screen.findAllByText(/200\s?000/);
+    const pay = screen.getByRole('button', { name: /payme/i });
+    await act(async () => {
+      pay.click();
+      pay.click();
+    });
+    expect(fetchMock.mock.calls.map(call => bodyOf(call).mode)).toEqual(['quote', 'create']);
+    expect(pay).toBeDisabled();
+    await act(async () => finishCreate(await json(201, { order: { orderNumber: 'ORD-ONE', paymeOrderId: '1795000000000127', ...quote(200000) } })));
+    expect(m.payme).toHaveBeenCalledTimes(1);
+  });
+
   test('shows the server total and sends only ids, quantities and the delivery choice', async () => {
     fetchMock.mockImplementationOnce(() => json(200, { quote: quote(200000) }));
     renderPage();

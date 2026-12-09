@@ -42,8 +42,10 @@ export function validatePatch(body) {
 
 
 // Both order endpoints expose the same owner projection. Keep all current
-// order fields, apart from the hash used only to verify status-link access.
-const SERVER_ONLY_ORDER_FIELDS = new Set(['status_token_hash']);
+// order fields except status-link and checkout attempt hashes.
+const SERVER_ONLY_ORDER_FIELDS = new Set([
+  'status_token_hash', 'checkout_attempt_key_hash', 'checkout_request_hash'
+]);
 
 export function ownerOrder(order) {
   return Object.fromEntries(Object.entries(order).filter(([field]) => !SERVER_ONLY_ORDER_FIELDS.has(field)));

@@ -337,6 +337,8 @@ const CheckoutPage = ({ onNavigate }) => {
         subtotal: quote.subtotal,
         deliveryFee: quote.delivery.fee,
         total: quote.total,
+        // A new checkout starts a new attempt; a reload on /payment reuses it.
+        attemptKey: crypto.randomUUID(),
         // the amount the buyer saw here; PaymentPage asks again if it changes
         quotedTotal: quote.total,
         shippingPaymentType: quote.delivery.shippingPaymentType

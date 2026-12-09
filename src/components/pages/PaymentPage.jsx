@@ -1,4 +1,4 @@
-import { useState, useContext, useEffect } from 'react';
+import { useState, useContext, useEffect, useRef } from 'react';
 import { t } from "../../utils/translation-fallback";
 import { CreditCard, ArrowLeft, Loader } from 'lucide-react';
 import { formatPrice, saveToLocalStorage, loadFromLocalStorage, removeFromLocalStorage } from '../../utils/helpers';
@@ -31,10 +31,29 @@ export function checkoutErrorMessage(e, cartItems) {
 // the full order quote (app/api/orders, mode quote) for the payment page
 const fetchOrderQuote = (request, opts) => checkoutAPI.quote(request, opts);
 
+// A request can commit even if its response never arrives. Keep its key and
+// confirmed total before sending it, without storing another copy of contacts.
+function unresolvedPayment(checkoutData) {
+  const saved = loadFromLocalStorage('pendingPayment');
+  if (!saved?.orderId && typeof saved?.attemptKey === 'string' && Number.isFinite(saved.expectedTotal)
+      && (!checkoutData?.attemptKey || checkoutData.attemptKey === saved.attemptKey)) {
+    return saved;
+  }
+  return null;
+}
+
+function forgetAttempt(attemptKey) {
+  const saved = loadFromLocalStorage('pendingPayment');
+  if (!saved?.orderId && saved?.attemptKey === attemptKey) removeFromLocalStorage('pendingPayment');
+}
+
 const PaymentPage = ({ checkoutData, onNavigate }) => {
   const { cartItems } = useCart();
   const { user } = useContext(UserContext);
   const toast = useToast();
+  const [retryAttempt, setRetryAttempt] = useState(() => unresolvedPayment(checkoutData));
+  const attemptKeyRef = useRef(retryAttempt?.attemptKey ?? checkoutData?.attemptKey);
+  const paymentInFlight = useRef(false);
 
   // Amounts shown and charged come from the server (app/api/orders), priced
   // from live catalog data — never from checkoutData's client-side numbers.
@@ -58,14 +77,14 @@ const PaymentPage = ({ checkoutData, onNavigate }) => {
   const pending = !fromCreate && live.pending;
   const quoteError = quoteFailure ? checkoutErrorMessage(quoteFailure, cartItems) : null;
   const sessionRequired = quoteFailure?.code === 'SESSION_REQUIRED';
-  const outOfStock = CART_FIX_CODES.has(quoteFailure?.code);
+  const needsCheckout = CART_FIX_CODES.has(quoteFailure?.code) || quoteFailure?.code === 'CHECKOUT_ATTEMPT_CONFLICT';
 
   // The amount the buyer agreed to: the total they saw on the checkout page.
   // If the server total differs (prices, stock, bonus, tariff or the cart
   // changed), the new total is shown and payment waits until the buyer
   // confirms it.
   const [confirmedTotal, setConfirmedTotal] = useState(
-    Number.isFinite(checkoutData?.quotedTotal) ? checkoutData.quotedTotal : null
+    retryAttempt?.expectedTotal ?? (Number.isFinite(checkoutData?.quotedTotal) ? checkoutData.quotedTotal : null)
   );
   // no checkout amount to compare with (old navigation state): the buyer
   // agrees to the first amount shown here by pressing the pay button
@@ -77,7 +96,7 @@ const PaymentPage = ({ checkoutData, onNavigate }) => {
   useEffect(() => {
     const pendingPayment = loadFromLocalStorage('pendingPayment');
 
-    if (pendingPayment && cartItems.length === 0) {
+    if (pendingPayment?.orderId && cartItems.length === 0) {
       const { orderId, paymentMethod, timestamp } = pendingPayment;
 
       // Only redirect if payment was initiated recently (within 1 hour)
@@ -98,12 +117,18 @@ const PaymentPage = ({ checkoutData, onNavigate }) => {
   const canPay = !pending && Boolean(quote) && confirmedTotal !== null && !totalChanged;
 
   const handlePaymePayment = async () => {
-    if (!canPay || !checkoutRequest) return;
-    // exactly the request the shown, confirmed total was priced for
+    if (!checkoutRequest || paymentInFlight.current || pending || (!canPay && !retryAttempt)) return;
+
     const sentRun = live.run;
     const sentRequest = checkoutRequest;
+    const attemptKey = attemptKeyRef.current ?? crypto.randomUUID();
+    attemptKeyRef.current = attemptKey;
+    const attempt = retryAttempt ?? { attemptKey, expectedTotal: confirmedTotal, timestamp: Date.now() };
+
+    paymentInFlight.current = true;
+    setProcessingPayment(true);
+    saveToLocalStorage('pendingPayment', attempt);
     try {
-      setProcessingPayment(true);
 
       // The server prices and stores the order; it refuses (409) if the
       // amount shown here is no longer the amount it would charge.
@@ -111,16 +136,23 @@ const PaymentPage = ({ checkoutData, onNavigate }) => {
       try {
         // expectedTotal = the amount the buyer confirmed; the server re-prices
         // and refuses (TOTAL_MISMATCH) if it would charge anything else
-        order = await checkoutAPI.create(sentRequest, confirmedTotal);
+        order = await checkoutAPI.create(sentRequest, attempt.expectedTotal, { attemptKey });
       } catch (e) {
         if (e.code === 'TOTAL_MISMATCH' && e.quote) {
-          // nothing stored; the new total waits for the buyer's confirmation
+          // The server found no committed attempt and returned a new total.
+          forgetAttempt(attemptKey);
+          setRetryAttempt(null);
           setCreateResult({ run: sentRun, quote: e.quote, error: null });
           return;
         }
         // Session expired, sold out / unavailable meanwhile (the buyer edits
         // the cart) or the pickup tariff removed: no order was stored
-        if (e.code === 'SESSION_REQUIRED' || CART_FIX_CODES.has(e.code) || e.code === 'DELIVERY_RATE_UNAVAILABLE') {
+        if (
+          e.code === 'SESSION_REQUIRED' || CART_FIX_CODES.has(e.code) ||
+          e.code === 'DELIVERY_RATE_UNAVAILABLE' || e.code === 'CHECKOUT_ATTEMPT_CONFLICT'
+        ) {
+          if (e.code !== 'SESSION_REQUIRED') forgetAttempt(attemptKey);
+          setRetryAttempt(null);
           setCreateResult({ run: sentRun, quote: null, error: e });
           return;
         }
@@ -148,6 +180,7 @@ const PaymentPage = ({ checkoutData, onNavigate }) => {
 
       // Store pending payment info
       saveToLocalStorage('pendingPayment', {
+        ...attempt,
         orderId,
         paymentMethod: 'payme',
         statusToken,
@@ -158,8 +191,10 @@ const PaymentPage = ({ checkoutData, onNavigate }) => {
       window.location.href = paymentUrl;
     } catch (error) {
       console.error('Payment failed:', error);
+      setRetryAttempt(attempt);
       toast.error(t('payment.startFailed'));
     } finally {
+      paymentInFlight.current = false;
       setProcessingPayment(false);
     }
   };
@@ -173,6 +208,22 @@ const PaymentPage = ({ checkoutData, onNavigate }) => {
           onClick={() => onNavigate('cart')}
           className="text-accent font-semibold hover:underline"
         >
+          {t('payment.backToCart')}
+        </button>
+      </div>
+    );
+  }
+
+  if (retryAttempt) {
+    return (
+      <div className="p-4 max-w-lg mx-auto space-y-4">
+        <h2 className="text-2xl font-bold">{"To'lovni davom ettirish"}</h2>
+        <p>Avval tasdiqlangan summa <strong>{formatPrice(retryAttempt.expectedTotal)}</strong></p>
+        <button type="button" onClick={handlePaymePayment} disabled={processingPayment || pending || !checkoutRequest}
+          className="w-full bg-accent text-white py-3 rounded-lg font-semibold disabled:opacity-50">
+          {processingPayment ? t('payment.pleaseWait') : t('payment.tryAgain')}
+        </button>
+        <button type="button" onClick={() => onNavigate('cart')} className="w-full py-2 font-semibold">
           {t('payment.backToCart')}
         </button>
       </div>
@@ -203,7 +254,7 @@ const PaymentPage = ({ checkoutData, onNavigate }) => {
                 Telegram orqali kirish
               </button>
             )}
-            {outOfStock && (
+            {needsCheckout && (
               <button type="button" onClick={() => onNavigate('cart')} className="block mt-2 font-semibold underline">
                 Savatga qaytish
               </button>
