@@ -231,6 +231,7 @@ export const t = (key, params = {}) => {
     'payment.bonusDiscount': 'Bonus chegirmasi',
     'payment.delivery': 'Yetkazib berish',
     'payment.total': 'Jami',
+    'payment.startFailed': "To'lovni boshlashda xatolik yuz berdi. Qayta urinib ko'ring.",
     'payment.noCheckoutData': 'Buyurtma ma\'lumotlari topilmadi',
     'payment.backToCart': 'Savatga qaytish',
     // Order Details page

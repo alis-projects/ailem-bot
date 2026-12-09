@@ -4,6 +4,7 @@ import { CreditCard, ArrowLeft, Loader } from 'lucide-react';
 import { formatPrice, saveToLocalStorage, loadFromLocalStorage, removeFromLocalStorage } from '../../utils/helpers';
 import { useCart } from '../../hooks/useCart';
 import { UserContext } from '../../context/UserContext';
+import { useToast } from '../../context/ToastContext';
 import { checkoutAPI, buildCheckoutRequest } from '../../services/api';
 
 import { useCartQuote, CALCULATING_LABEL } from '../../hooks/useCartQuote';
@@ -33,6 +34,7 @@ const fetchOrderQuote = (request, opts) => checkoutAPI.quote(request, opts);
 const PaymentPage = ({ checkoutData, onNavigate }) => {
   const { cartItems } = useCart();
   const { user } = useContext(UserContext);
+  const toast = useToast();
 
   // Amounts shown and charged come from the server (app/api/orders), priced
   // from live catalog data — never from checkoutData's client-side numbers.
@@ -156,7 +158,7 @@ const PaymentPage = ({ checkoutData, onNavigate }) => {
       window.location.href = paymentUrl;
     } catch (error) {
       console.error('Payment failed:', error);
-      alert(`Failed to create order: ${error.message || 'Please try again.'}`);
+      toast.error(t('payment.startFailed'));
     } finally {
       setProcessingPayment(false);
     }

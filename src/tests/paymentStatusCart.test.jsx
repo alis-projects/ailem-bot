@@ -1,7 +1,7 @@
 // Payment status page: what is shown comes from the server's access level;
 // the cart is cleared only in the browser that started this payment.
 import React from 'react';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 
 const m = vi.hoisted(() => ({
@@ -77,11 +77,13 @@ test('missing order ID can appear and disappear without changing hook order', as
   expect(m.clearCart).not.toHaveBeenCalled();
 });
 
-test.each(['rejected', 'failed'])('%s payment leaves its own browser cart intact', async (status) => {
+test.each(['rejected', 'failed'])('%s payment sends the customer back to the intact cart', async (status) => {
   m.order = { ...approved('token'), status };
   render(asGuest(<PaymentStatusPage orderId="ORD-1-2" ownPending onNavigate={m.navigate} />));
 
   expect(await screen.findByText("To'lov bekor qilindi")).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Savatga qaytish' }));
+  expect(m.navigate).toHaveBeenCalledExactlyOnceWith('cart');
   expect(m.clearCart).not.toHaveBeenCalled();
 });
 

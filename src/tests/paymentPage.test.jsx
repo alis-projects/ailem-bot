@@ -1,9 +1,10 @@
 // PaymentPage shows and charges the server quote (app/api/orders), never the
 // client-side checkout numbers.
 import React from 'react';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render as renderComponent, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { UserContext } from '../context/UserContext';
+import { ToastProvider } from '../context/ToastContext';
 import PaymentPage from '../components/pages/PaymentPage';
 
 const m = vi.hoisted(() => ({ cart: [], payme: vi.fn(() => 'https://checkout.example/pay') }));
@@ -30,6 +31,8 @@ beforeEach(() => {
   delete window.location;
   window.location = { href: 'http://localhost/payment' };
 });
+
+const render = (component) => renderComponent(component, { wrapper: ToastProvider });
 
 const renderPage = (u = user, onNavigate = vi.fn()) => render(
   <UserContext.Provider value={{ user: u }}><PaymentPage checkoutData={checkoutData} onNavigate={onNavigate} /></UserContext.Provider>
@@ -61,6 +64,27 @@ describe('PaymentPage', () => {
     expect(bodyOf(fetchMock.mock.calls[1])).toMatchObject({ mode: 'create', expectedTotal: 200000 });
     expect(m.payme).toHaveBeenCalledWith(expect.objectContaining({ orderId: '1795000000000123', amount: 200000, account: { order_id: '1795000000000123' } }));
     expect(window.location.href).toBe('https://checkout.example/pay');
+  });
+
+  test('shows an Uzbek toast when creation fails without exposing internal error text', async () => {
+    fetchMock
+      .mockImplementationOnce(() => json(200, { quote: quote(200000) }))
+      .mockImplementationOnce(() => json(500, { error: 'SERVER_ERROR', message: 'Internal database detail' }));
+    const alert = vi.spyOn(window, 'alert').mockImplementation(() => {});
+    try {
+      renderPage();
+      await screen.findAllByText(/200\s?000/);
+      fireEvent.click(screen.getByRole('button', { name: /payme/i }));
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        "To'lovni boshlashda xatolik yuz berdi. Qayta urinib ko'ring."
+      );
+      expect(screen.queryByText('Internal database detail')).not.toBeInTheDocument();
+      expect(alert).not.toHaveBeenCalled();
+      expect(window.location.href).toBe('http://localhost/payment');
+    } finally {
+      alert.mockRestore();
+    }
   });
 
   test('a changed total at create: the new total is shown, nothing is paid until the buyer confirms it', async () => {

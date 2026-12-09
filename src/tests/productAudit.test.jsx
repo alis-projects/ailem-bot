@@ -9,7 +9,9 @@ import { beforeEach, describe, expect, test, vi } from 'vitest';
 const m = vi.hoisted(() => ({
   products: [],
   api: {},
-  log: null
+  log: null,
+  getDeletedProductSnapshot: vi.fn(),
+  cleanupUnusedImages: vi.fn()
 }));
 vi.mock('../lib/supabase', () => ({
   supabase: {
@@ -22,17 +24,21 @@ vi.mock('../lib/supabase', () => ({
 vi.mock('../services/api', async (importOriginal) => ({
   categoriesAPI: {},
   reviewsAPI: {},
-  storageAPI: { deleteImage: () => Promise.resolve() },
   productsAPI: new Proxy({}, { get: (_, k) => (...args) => m.api[k](...args) }),
   essentialDataAPI: { getAll: () => Promise.resolve({ products: m.products, categories: [], reviews: [] }) },
   ordersAPI: { getAll: () => Promise.resolve([]) },
   usersAPI: { getAll: () => Promise.resolve([]) },
-  extractStoragePath: () => null,
   isDefinitiveError: (await importOriginal()).isDefinitiveError
 }));
 vi.mock('../services/auditLog', async (importOriginal) => ({
   ...(await importOriginal()),
-  logAuditAction: (...args) => m.log(...args)
+  logAuditAction: (...args) => m.log(...args),
+  auditLogsAPI: { getDeletedProductSnapshot: m.getDeletedProductSnapshot }
+}));
+
+vi.mock('../utils/storageCleanup', () => ({
+  cleanupUnusedImage: vi.fn(),
+  cleanupUnusedImages: m.cleanupUnusedImages
 }));
 
 import { AdminContext, AdminProvider } from '../context/AdminContext';
@@ -65,6 +71,8 @@ const entries = () => m.log.mock.calls.map(c => c[0]);
 beforeEach(() => {
   m.products = [light(row())];
   m.log = vi.fn().mockResolvedValue(undefined);
+  m.getDeletedProductSnapshot.mockReset().mockResolvedValue(null);
+  m.cleanupUnusedImages.mockReset().mockResolvedValue([]);
   m.api = {
     create: vi.fn(async (p) => row({ id: 'p2', name: p.name, stock: p.stock, barcode: p.barcode ?? null })),
     update: vi.fn(),
@@ -100,6 +108,62 @@ describe('product actions are journalled by the database, not by the app', () =>
     m.api.update.mockRejectedValue(Object.assign(new Error('stale'), { code: 'product_stale' }));
     await expect(ctx.updateProduct('p1', { price: 1 })).rejects.toMatchObject({ code: 'product_stale' });
     expect(ctx.products[0].price).toBe(100000);
+  });
+});
+
+describe('product image cleanup', () => {
+  test('waits for delete confirmation and uses all image fields from the deleted row', async () => {
+    await setup();
+    let confirmDelete;
+    m.api.delete.mockImplementationOnce(() => new Promise(resolve => { confirmDelete = resolve; }));
+    m.getDeletedProductSnapshot.mockResolvedValueOnce(row({
+      image: 'cover.jpg',
+      images: ['gallery.jpg'],
+      variants: [{ image: 'variant.jpg' }, {}],
+      a_plus_content: JSON.stringify({
+        modules: [
+          { type: 'hero', image: 'hero.jpg' },
+          { type: 'image_text', image: 'image-text.jpg' },
+          { type: 'gallery', images: ['aplus-gallery.jpg'] },
+          { type: 'image_sequence', images: ['sequence-1.jpg', 'sequence-2.jpg'] },
+          { type: 'video', url: 'https://example.test/video' }
+        ]
+      })
+    }));
+
+    const deletion = ctx.deleteProduct('p1');
+    expect(m.getDeletedProductSnapshot).not.toHaveBeenCalled();
+    expect(m.cleanupUnusedImages).not.toHaveBeenCalled();
+    expect(ctx.products).toHaveLength(1);
+
+    await act(async () => { confirmDelete(); await deletion; });
+    expect(ctx.products).toHaveLength(0);
+    expect(m.getDeletedProductSnapshot).toHaveBeenCalledExactlyOnceWith('p1');
+    expect(m.cleanupUnusedImages).toHaveBeenCalledExactlyOnceWith([
+      'cover.jpg', 'gallery.jpg', 'variant.jpg', 'hero.jpg', 'image-text.jpg',
+      'aplus-gallery.jpg', 'sequence-1.jpg', 'sequence-2.jpg'
+    ]);
+  });
+
+  test('does not clean up if the delete was refused or its result was not confirmed', async () => {
+    await setup();
+    m.api.delete.mockRejectedValueOnce(new Error('deletion unconfirmed'));
+
+    await expect(ctx.deleteProduct('p1')).rejects.toThrow('deletion unconfirmed');
+
+    expect(ctx.products).toHaveLength(1);
+    expect(m.getDeletedProductSnapshot).not.toHaveBeenCalled();
+    expect(m.cleanupUnusedImages).not.toHaveBeenCalled();
+  });
+
+  test('a failed snapshot read cannot undo a committed product delete', async () => {
+    await setup();
+    m.getDeletedProductSnapshot.mockRejectedValueOnce(new Error('audit read failed'));
+
+    await act(async () => { await ctx.deleteProduct('p1'); });
+
+    expect(ctx.products).toHaveLength(0);
+    expect(m.cleanupUnusedImages).not.toHaveBeenCalled();
   });
 });
 
