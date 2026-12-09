@@ -35,8 +35,8 @@ describe.skipIf(!enabled)('users protection (local)', () => {
     const body = await res.json();
     return { cookie: res.headers.get('set-cookie').split(';')[0], user: body.user };
   };
-  const call = async (path, { method = 'GET', cookie, body } = {}) => {
-    const res = await fetch(`${env.app}${path}`, { method, headers: { 'Content-Type': 'application/json', 'x-forwarded-for': ip(), ...(cookie ? { cookie } : {}) }, body: body === undefined ? undefined : JSON.stringify(body) });
+  const call = async (path, { method = 'GET', cookie, body, headers = {} } = {}) => {
+    const res = await fetch(`${env.app}${path}`, { method, headers: { 'Content-Type': 'application/json', 'x-forwarded-for': ip(), ...(cookie ? { cookie } : {}), ...headers }, body: body === undefined ? undefined : JSON.stringify(body) });
     return { status: res.status, json: await res.json().catch(() => null) };
   };
   const bonus = async (id) => (await service.from('users').select('bonus_points').eq('id', id).single()).data.bonus_points;
@@ -73,7 +73,7 @@ describe.skipIf(!enabled)('users protection (local)', () => {
     await admin?.auth.signOut().catch(() => {});
     if (orders.length) await service.from('orders').delete().in('order_number', orders);
     if (productId) await service.from('products').delete().eq('id', productId);
-    await service.from('audit_logs').delete().eq('action', 'user.bonus_adjust').in('entity_id', [A, B].filter(Boolean).map(String));
+    await service.from('audit_logs').delete().in('action', ['user.bonus_adjust', 'user.update']).in('entity_id', [A, B].filter(Boolean).map(String));
     await service.from('users').delete().in('telegram_id', [tgA, tgB]);
     const { data } = await service.auth.admin.listUsers({ perPage: 1000 });
     for (const u of (data?.users || []).filter(u => u.email === outsiderEmail)) await service.auth.admin.deleteUser(u.id);
@@ -93,8 +93,10 @@ describe.skipIf(!enabled)('users protection (local)', () => {
   test('S2 self-registered outsider: sees no users, cannot change bonus, admin RPCs refuse', async () => {
     const r = await outsider.from('users').select('id', { count: 'exact', head: true });
     expect(r.count).toBe(0);
-    expect((await outsider.from('users').update({ bonus_points: 777777 }).eq('id', A)).error?.code, 'direct bonus update').toBe('42501');
-    expect((await outsider.from('users').update({ role: 'cashier' }).eq('id', A).select('id')).data).toEqual([]);   // policy: admins only
+    const updateBonus = await outsider.from('users').update({ bonus_points: 777777 }).eq('id', A);
+    expect(updateBonus.error, 'direct bonus update').toMatchObject({ code: '42501' });
+    expect((await outsider.from('users').update({ role: 'cashier' }).eq('id', A).select('id')).error?.code).toBe('42501');
+    expect((await outsider.rpc('admin_set_user_role', { p_user_id: A, p_role: 'cashier' })).data).toEqual({ result: 'forbidden' });
     expect((await outsider.rpc('admin_adjust_bonus', { p_user_id: A, p_delta: 5 })).data).toEqual({ result: 'forbidden' });
     expect((await outsider.rpc('get_cashier_orders', { p_cashier_id: A })).data).toEqual([]);
     for (const fn of ['get_user_self', 'get_user_orders', 'get_order_by_ref']) {
@@ -107,7 +109,16 @@ describe.skipIf(!enabled)('users protection (local)', () => {
   test('S3 admin: reads users, changes role; bonus only through admin_adjust_bonus (+audit, never below 0)', async () => {
     expect((await admin.from('users').select('id').eq('id', A)).data).toHaveLength(1);
     expect((await admin.from('users').update({ bonus_points: 5 }).eq('id', A)).error?.code).toBe('42501');   // no direct write
-    expect((await admin.from('users').update({ role: 'customer' }).eq('id', A).select('role')).data).toEqual([{ role: 'customer' }]);
+    expect((await admin.from('users').update({ role: 'cashier' }).eq('id', A).select('role')).error?.code).toBe('42501');
+    const role = await admin.rpc('admin_set_user_role', { p_user_id: A, p_role: 'cashier' });
+    expect(role.error).toBeNull();
+    expect(role.data).toEqual({ result: 'ok', old: 'customer', new: 'cashier' });
+    expect((await admin.from('users').select('role').eq('id', A).single()).data).toEqual({ role: 'cashier' });
+    const { data: roleLogs, error: roleLogError } = await service.from('audit_logs')
+      .select('new_data').eq('entity_id', A).eq('action', 'user.update');
+    expect(roleLogError).toBeNull();
+    expect(roleLogs).toHaveLength(1);
+    expect(JSON.parse(roleLogs[0].new_data)).toEqual({ role: 'cashier' });
     const up = (await admin.rpc('admin_adjust_bonus', { p_user_id: A, p_delta: 500, p_reason: 'test' })).data;
     expect(up).toEqual({ result: 'ok', old: 1000, new: 1500 });
     const down = (await admin.rpc('admin_adjust_bonus', { p_user_id: A, p_delta: -2000, p_reason: 'test debit' })).data;
@@ -122,10 +133,12 @@ describe.skipIf(!enabled)('users protection (local)', () => {
   });
 
   test('S4 /api/me: own row only by session; only cart / favorites / phone / referredBy are writable', async () => {
+    const { error: seedBonusError } = await service.from('users').update({ bonus_points: 1250 }).eq('id', A);
+    expect(seedBonusError).toBeNull();
     expect((await call('/api/me')).status).toBe(401);
     const me = await call('/api/me', { cookie: cookieA });
     expect(me.status).toBe(200);
-    expect(me.json.user).toMatchObject({ id: A, telegram_id: Number(tgA), bonus_points: 1500 });
+    expect(me.json.user).toMatchObject({ id: A, telegram_id: Number(tgA), bonus_points: 1250 });
     const cart = [{ id: productId, productId, name: 'x', quantity: 2, price: 100000 }];
     const p = await call('/api/me', { method: 'PATCH', cookie: cookieA, body: { cart, favorites: [productId], phone: '+998 90 123 45 67' } });
     expect(p.status).toBe(200);
@@ -134,7 +147,7 @@ describe.skipIf(!enabled)('users protection (local)', () => {
     for (const body of [{ bonus_points: 999999 }, { cart, bonus_points: 1 }, { role: 'admin' }, { phone: 'abc' }, { cart: 'x' }]) {
       expect((await call('/api/me', { method: 'PATCH', cookie: cookieA, body })).status, JSON.stringify(body)).toBe(400);
     }
-    expect(await bonus(A)).toBe(1500);
+    expect(await bonus(A)).toBe(1250);
     // B cannot touch A: identity comes from the cookie, never from the body
     await call('/api/me', { method: 'PATCH', cookie: cookieB, body: { cart: [] } });
     expect((await call('/api/me', { cookie: cookieA })).json.user.cart).toEqual(cart);
@@ -165,19 +178,24 @@ describe.skipIf(!enabled)('users protection (local)', () => {
     expect((await call('/api/me/orders')).status).toBe(401);
 
     const own = await call(`/api/orders/status?ref=${ref}`, { cookie: cookieA });
-    expect(own.json.owner).toBe(true);
+    expect(own.status).toBe(200);
+    expect(own.json.access).toBe('owner');
     expect(own.json.order.delivery_info).toMatchObject({ fullName: 'Sec Buyer' });
+    expect(own.json.order).not.toHaveProperty('status_token_hash');
     for (const cookie of [cookieB, undefined]) {
       const other = await call(`/api/orders/status?ref=${ref}`, { cookie });
       expect(other.status).toBe(200);
-      expect(other.json.owner).toBe(false);
-      expect(other.json.order).toMatchObject({ order_number: ref, status: 'pending', total: q.total });
-      const text = JSON.stringify(other.json);
-      expect(text).not.toContain('Sec Buyer');
-      expect(text).not.toContain('000 00 05');
-      expect(other.json.order.user_id).toBeUndefined();
-      expect(other.json.order.delivery_info).toBeUndefined();
+      expect(other.json).toEqual({ access: 'public', order: { order_number: ref, status: 'pending' } });
     }
+
+    const token = c.json.order.statusToken;
+    expect(token).toEqual(expect.any(String));
+    const viaToken = await call(`/api/orders/status?ref=${ref}`, { headers: { 'x-order-token': token } });
+    expect(viaToken.status).toBe(200);
+    expect(viaToken.json.access).toBe('token');
+    expect(viaToken.json.order).toMatchObject({ order_number: ref, status: 'pending', total: q.total });
+    expect(viaToken.json.order).not.toHaveProperty('user_id');
+    expect(viaToken.json.order).not.toHaveProperty('delivery_info');
     expect((await call('/api/orders/status?ref=ORD-0-000')).status).toBe(404);
     expect((await call('/api/orders/status?ref=%27%20or%201%3D1')).status).toBe(404);
   });
