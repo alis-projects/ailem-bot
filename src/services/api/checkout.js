@@ -15,12 +15,15 @@ export class CheckoutError extends Error {
   }
 }
 
-async function postCheckout(path, payload, signal) {
+async function postCheckout(path, payload, { signal, attemptKey } = {}) {
   let res;
   try {
     res = await fetch(path, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        ...(attemptKey && { 'Idempotency-Key': attemptKey })
+      },
       body: JSON.stringify(payload),
       ...(signal ? { signal } : {})
     });
@@ -32,25 +35,24 @@ async function postCheckout(path, payload, signal) {
   if (!res.ok) throw new CheckoutError(data.error || 'SERVER_ERROR', data.message, res.status, data.quote, data.details);
   return data;
 }
-const postOrders = (payload) => postCheckout('/api/orders', payload);
 
 export const checkoutAPI = {
   // READ-ONLY amounts for the checkout screen (app/api/cart/quote): per-line
   // status, goods subtotal, delivery, bonus, and `total` only for a priceable
   // order. request: { account, items, delivery?: { courier, pickupPointId? }, useBonusPoints }
   async cartQuote(request, { signal } = {}) {
-    const { quote } = await postCheckout('/api/cart/quote', request, signal);
+    const { quote } = await postCheckout('/api/cart/quote', request, { signal });
     return quote;
   },
   // request: { account, items: [{productId, color, size, quantity}], delivery, useBonusPoints }
   async quote(request, { signal } = {}) {
-    const { quote } = await postCheckout('/api/orders', { ...request, mode: 'quote' }, signal);
+    const { quote } = await postCheckout('/api/orders', { ...request, mode: 'quote' }, { signal });
     return quote;
   },
   // Stores the order only if expectedTotal equals the server total;
   // otherwise throws CheckoutError('TOTAL_MISMATCH') carrying the new quote.
-  async create(request, expectedTotal) {
-    const { order } = await postOrders({ ...request, mode: 'create', expectedTotal });
+  async create(request, expectedTotal, { attemptKey } = {}) {
+    const { order } = await postCheckout('/api/orders', { ...request, mode: 'create', expectedTotal }, { attemptKey });
     return order;
   }
 };

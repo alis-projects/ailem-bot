@@ -8,5 +8,5 @@ export default function PaymentRoute() {
   const onNavigate = useAppNavigate();
   const pageData = loadFromLocalStorage('pageData');
   const checkoutData = pageData?.checkoutData || loadFromLocalStorage('checkoutData');
-  return <PaymentPage checkoutData={checkoutData} onNavigate={onNavigate} />;
+  return <PaymentPage key={checkoutData?.attemptKey} checkoutData={checkoutData} onNavigate={onNavigate} />;
 }

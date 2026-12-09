@@ -1,4 +1,4 @@
-import { useState, useContext, useEffect } from 'react';
+import { useState, useContext, useEffect, useRef } from 'react';
 import { t } from "../../utils/translation-fallback";
 import { CreditCard, ArrowLeft, Loader } from 'lucide-react';
 import { formatPrice, saveToLocalStorage, loadFromLocalStorage, removeFromLocalStorage } from '../../utils/helpers';
@@ -15,6 +15,8 @@ import { deliveryFeeLabel, deliveryFeeNote } from '../../utils/deliveryCharge';
 // Errors the buyer fixes in the cart: sold out, or the product/variant is no
 // longer on sale (hidden or removed after it was added to the cart)
 const CART_FIX_CODES = new Set(['OUT_OF_STOCK', 'PRODUCT_UNAVAILABLE', 'VARIANT_UNAVAILABLE']);
+// Same as the unpaid bonus reservation in add-order-bonus-reservation.sql.
+const CHECKOUT_ATTEMPT_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
 // The server says only WHICH line is unavailable (details.index, same order
 // as the cart lines sent). The name comes from the buyer's own cart.
@@ -31,10 +33,42 @@ export function checkoutErrorMessage(e, cartItems) {
 // the full order quote (app/api/orders, mode quote) for the payment page
 const fetchOrderQuote = (request, opts) => checkoutAPI.quote(request, opts);
 
+// A request can commit even if its response never arrives. Keep its key and
+// confirmed total before sending it, without storing another copy of contacts.
+function unresolvedPayment(checkoutData) {
+  const saved = loadFromLocalStorage('pendingPayment');
+  if (!saved?.orderId && typeof saved?.attemptKey === 'string' && Number.isFinite(saved.expectedTotal)
+      && (!checkoutData?.attemptKey || checkoutData.attemptKey === saved.attemptKey)) {
+    return saved;
+  }
+  return null;
+}
+
+function forgetAttempt(attemptKey) {
+  const saved = loadFromLocalStorage('pendingPayment');
+  if (!saved?.orderId && saved?.attemptKey === attemptKey) removeFromLocalStorage('pendingPayment');
+}
+
+function attemptTimeLeft(attempt) {
+  const age = Date.now() - attempt.timestamp;
+  return age >= 0 ? CHECKOUT_ATTEMPT_MAX_AGE_MS - age : 0;
+}
+
 const PaymentPage = ({ checkoutData, onNavigate }) => {
   const { cartItems } = useCart();
   const { user } = useContext(UserContext);
   const toast = useToast();
+  const [retryAttempt, setRetryAttempt] = useState(() => unresolvedPayment(checkoutData));
+  const [expiredAttempt, setExpiredAttempt] = useState(null);
+  const attemptKeyRef = useRef(retryAttempt?.attemptKey ?? checkoutData?.attemptKey);
+  const paymentInFlight = useRef(false);
+  const retryExpired = retryAttempt && (expiredAttempt === retryAttempt || attemptTimeLeft(retryAttempt) <= 0);
+
+  useEffect(() => {
+    if (!retryAttempt || retryExpired) return;
+    const timer = setTimeout(() => setExpiredAttempt(retryAttempt), attemptTimeLeft(retryAttempt));
+    return () => clearTimeout(timer);
+  }, [retryAttempt, retryExpired]);
 
   // Amounts shown and charged come from the server (app/api/orders), priced
   // from live catalog data — never from checkoutData's client-side numbers.
@@ -43,7 +77,7 @@ const PaymentPage = ({ checkoutData, onNavigate }) => {
   // user (scope) and the checkout data. When any of them changes the old
   // amount is hidden at once and Payme stays locked until the answer to the
   // latest request arrives (useCartQuote ignores older answers).
-  const checkoutRequest = (checkoutData && user?.id && cartItems.length > 0)
+  const checkoutRequest = (checkoutData && !retryExpired && user?.id && cartItems.length > 0)
     ? buildCheckoutRequest(user, cartItems, checkoutData)
     : null;
   const live = useCartQuote(checkoutRequest, { scope: user?.id ?? null, fetchQuote: fetchOrderQuote });
@@ -58,14 +92,14 @@ const PaymentPage = ({ checkoutData, onNavigate }) => {
   const pending = !fromCreate && live.pending;
   const quoteError = quoteFailure ? checkoutErrorMessage(quoteFailure, cartItems) : null;
   const sessionRequired = quoteFailure?.code === 'SESSION_REQUIRED';
-  const outOfStock = CART_FIX_CODES.has(quoteFailure?.code);
+  const needsCheckout = CART_FIX_CODES.has(quoteFailure?.code) || quoteFailure?.code === 'CHECKOUT_ATTEMPT_CONFLICT';
 
   // The amount the buyer agreed to: the total they saw on the checkout page.
   // If the server total differs (prices, stock, bonus, tariff or the cart
   // changed), the new total is shown and payment waits until the buyer
   // confirms it.
   const [confirmedTotal, setConfirmedTotal] = useState(
-    Number.isFinite(checkoutData?.quotedTotal) ? checkoutData.quotedTotal : null
+    retryAttempt?.expectedTotal ?? (Number.isFinite(checkoutData?.quotedTotal) ? checkoutData.quotedTotal : null)
   );
   // no checkout amount to compare with (old navigation state): the buyer
   // agrees to the first amount shown here by pressing the pay button
@@ -77,7 +111,7 @@ const PaymentPage = ({ checkoutData, onNavigate }) => {
   useEffect(() => {
     const pendingPayment = loadFromLocalStorage('pendingPayment');
 
-    if (pendingPayment && cartItems.length === 0) {
+    if (pendingPayment?.orderId && cartItems.length === 0) {
       const { orderId, paymentMethod, timestamp } = pendingPayment;
 
       // Only redirect if payment was initiated recently (within 1 hour)
@@ -98,12 +132,22 @@ const PaymentPage = ({ checkoutData, onNavigate }) => {
   const canPay = !pending && Boolean(quote) && confirmedTotal !== null && !totalChanged;
 
   const handlePaymePayment = async () => {
-    if (!canPay || !checkoutRequest) return;
-    // exactly the request the shown, confirmed total was priced for
+    if (!checkoutRequest || paymentInFlight.current || pending || (!canPay && !retryAttempt)) return;
+    if (retryAttempt && attemptTimeLeft(retryAttempt) <= 0) {
+      setExpiredAttempt(retryAttempt);
+      return;
+    }
+
     const sentRun = live.run;
     const sentRequest = checkoutRequest;
+    const attemptKey = attemptKeyRef.current ?? crypto.randomUUID();
+    attemptKeyRef.current = attemptKey;
+    const attempt = retryAttempt ?? { attemptKey, expectedTotal: confirmedTotal, timestamp: Date.now() };
+
+    paymentInFlight.current = true;
+    setProcessingPayment(true);
+    saveToLocalStorage('pendingPayment', attempt);
     try {
-      setProcessingPayment(true);
 
       // The server prices and stores the order; it refuses (409) if the
       // amount shown here is no longer the amount it would charge.
@@ -111,16 +155,23 @@ const PaymentPage = ({ checkoutData, onNavigate }) => {
       try {
         // expectedTotal = the amount the buyer confirmed; the server re-prices
         // and refuses (TOTAL_MISMATCH) if it would charge anything else
-        order = await checkoutAPI.create(sentRequest, confirmedTotal);
+        order = await checkoutAPI.create(sentRequest, attempt.expectedTotal, { attemptKey });
       } catch (e) {
         if (e.code === 'TOTAL_MISMATCH' && e.quote) {
-          // nothing stored; the new total waits for the buyer's confirmation
+          // The server found no committed attempt and returned a new total.
+          forgetAttempt(attemptKey);
+          setRetryAttempt(null);
           setCreateResult({ run: sentRun, quote: e.quote, error: null });
           return;
         }
         // Session expired, sold out / unavailable meanwhile (the buyer edits
         // the cart) or the pickup tariff removed: no order was stored
-        if (e.code === 'SESSION_REQUIRED' || CART_FIX_CODES.has(e.code) || e.code === 'DELIVERY_RATE_UNAVAILABLE') {
+        if (
+          e.code === 'SESSION_REQUIRED' || CART_FIX_CODES.has(e.code) ||
+          e.code === 'DELIVERY_RATE_UNAVAILABLE' || e.code === 'CHECKOUT_ATTEMPT_CONFLICT'
+        ) {
+          if (e.code !== 'SESSION_REQUIRED') forgetAttempt(attemptKey);
+          setRetryAttempt(null);
           setCreateResult({ run: sentRun, quote: null, error: e });
           return;
         }
@@ -131,48 +182,69 @@ const PaymentPage = ({ checkoutData, onNavigate }) => {
       // the buyer's proof for the status page (also after Payme, in any browser)
       const statusToken = order.statusToken || null;
 
-      // Build return URL using pathname routing
       const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://www.ailem.uz';
-      // token only in the fragment (#t=…): never sent to a server or logged
-      const returnUrl = statusReturnUrl(appUrl, orderId, statusToken);
-
-      const paymentUrl = generatePaymeLink({
+      // Old servers can omit status during a rollback. Their create response
+      // represents a new pending order.
+      const payWithPayme = order.status === undefined || order.status === 'pending';
+      const paymentUrl = payWithPayme ? generatePaymeLink({
         orderId: paymeOrderId,
         amount: order.total,
         description: `Order #${orderId} - ${cartItems.length} items`,
         account: {
           order_id: paymeOrderId
         },
-        returnUrl: returnUrl
-      });
+        // The status token stays in the URL fragment, out of server logs.
+        returnUrl: statusReturnUrl(appUrl, orderId, statusToken)
+      }) : null;
 
       // Store pending payment info
       saveToLocalStorage('pendingPayment', {
+        ...attempt,
         orderId,
         paymentMethod: 'payme',
         statusToken,
         timestamp: Date.now()
       });
 
-      // Redirect to payment
-      window.location.href = paymentUrl;
+      if (payWithPayme) window.location.href = paymentUrl;
+      else onNavigate('paymentStatus', { orderId, paymentMethod: 'payme' });
     } catch (error) {
       console.error('Payment failed:', error);
+      setRetryAttempt(attempt);
       toast.error(t('payment.startFailed'));
     } finally {
+      paymentInFlight.current = false;
       setProcessingPayment(false);
     }
   };
 
 
-  if (!checkoutData) {
+  if (!checkoutData || retryExpired) {
     return (
       <div className="flex flex-col items-center justify-center h-screen">
-        <p className="text-xl text-gray-500 mb-4">{t('payment.noCheckoutData')}</p>
+        <p className="text-xl text-gray-500 mb-4">
+          {retryExpired ? "To'lovga urinish muddati tugadi. Buyurtmani qayta rasmiylashtiring." : t('payment.noCheckoutData')}
+        </p>
         <button
           onClick={() => onNavigate('cart')}
           className="text-accent font-semibold hover:underline"
         >
+          {t('payment.backToCart')}
+        </button>
+      </div>
+    );
+  }
+
+  if (retryAttempt) {
+    return (
+      <div className="p-4 max-w-lg mx-auto space-y-4">
+        <h2 className="text-2xl font-bold">{"To'lovni davom ettirish"}</h2>
+        <p>Avval tasdiqlangan summa <strong>{formatPrice(retryAttempt.expectedTotal)}</strong></p>
+        <button type="button" onClick={handlePaymePayment} disabled={processingPayment || pending || !checkoutRequest}
+          className="w-full bg-accent text-white py-3 rounded-lg font-semibold disabled:opacity-50">
+          {processingPayment ? t('payment.pleaseWait') : t('payment.tryAgain')}
+        </button>
+        <button type="button" onClick={() => onNavigate('cart')} className="w-full py-2 font-semibold">
           {t('payment.backToCart')}
         </button>
       </div>
@@ -203,7 +275,7 @@ const PaymentPage = ({ checkoutData, onNavigate }) => {
                 Telegram orqali kirish
               </button>
             )}
-            {outOfStock && (
+            {needsCheckout && (
               <button type="button" onClick={() => onNavigate('cart')} className="block mt-2 font-semibold underline">
                 Savatga qaytish
               </button>

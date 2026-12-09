@@ -3,6 +3,7 @@
 // stored on the server; client amounts are never used. In-memory tables stand
 // in for the service-role Supabase client.
 import { beforeEach, describe, expect, test, vi } from 'vitest';
+import { randomUUID } from 'node:crypto';
 
 const m = vi.hoisted(() => ({ db: {}, failInsert: null }));
 
@@ -11,9 +12,14 @@ vi.mock('../lib/supabase-server', () => ({
     // Stand-ins for the SQL functions in add-order-bonus-reservation.sql
     rpc(name, args) {
       if (name === 'expire_unpaid_orders') return Promise.resolve({ data: 0, error: null });
-      if (name !== 'create_customer_order') return Promise.resolve({ data: null, error: { message: `unknown rpc ${name}` } });
+      if (name !== 'create_customer_order' && name !== 'create_customer_order_once') return Promise.resolve({ data: null, error: { message: `unknown rpc ${name}` } });
       if (m.failInsert) return Promise.resolve({ data: null, error: m.failInsert });
       const o = structuredClone(args.p_order);
+      if (name === 'create_customer_order_once') {
+        const previous = m.db.orders.find(order => order.checkout_attempt_key_hash === o.checkout_attempt_key_hash);
+        if (previous) return Promise.resolve({ data: { result: previous.checkout_request_hash === o.checkout_request_hash
+          ? 'replay' : 'attempt_conflict' }, error: null });
+      }
       const points = o.bonus_points_used || 0;
       if (points > 0) {
         const u = m.db.users.find(x => x.id === o.user_id);
@@ -60,11 +66,12 @@ const P2 = '00000000-0000-4000-8000-000000000002';
 const P3 = '00000000-0000-4000-8000-000000000003';
 let ip = 0;
 
-const post = async (body, cookie = MY_SESSION()) => {
+const post = async (body, cookie = MY_SESSION(), attemptKey) => {
   const res = await POST(new Request('http://localhost/api/orders', {
     method: 'POST',
     // a different client per request keeps the rate limiter out of the way
-    headers: { 'Content-Type': 'application/json', 'x-forwarded-for': `10.0.0.${++ip}`, ...(cookie ? { cookie } : {}) },
+    headers: { 'Content-Type': 'application/json', 'x-forwarded-for': `10.0.0.${++ip}`, ...(cookie ? { cookie } : {}),
+      ...(attemptKey !== undefined ? { 'Idempotency-Key': attemptKey } : {}) },
     body: typeof body === 'string' ? body : JSON.stringify(body)
   }));
   return { status: res.status, json: await res.json() };
@@ -102,6 +109,59 @@ beforeEach(() => {
 });
 
 describe('POST /api/orders', () => {
+  test('replays a committed checkout attempt with its original total and status token after the balance changes', async () => {
+    const key = randomUUID();
+    const body = request({ mode: 'create', expectedTotal: 185000, useBonusPoints: true });
+    const first = await post(body, MY_SESSION(), key);
+    expect(first.status).toBe(201);
+    expect(first.json.order).toMatchObject({ status: 'pending', total: 185000, bonusPointsUsed: 15000, statusToken: expect.any(String) });
+    expect(m.db.users[0].bonus_points).toBe(0);
+    m.db.products[0].visible = false;
+    expect(await post(body, MY_SESSION(), key)).toEqual({ status: 200, json: first.json });
+    expect(m.db.orders).toHaveLength(1);
+    expect(m.db.orders[0].bonus_reserved).toBe(15000);
+  });
+
+  test.each(['approved', 'rejected'])('a replay returns the current %s status of the original order', async status => {
+    const key = randomUUID();
+    const body = request({ mode: 'create', expectedTotal: 200000 });
+    const first = await post(body, MY_SESSION(), key);
+    expect(first.status).toBe(201);
+    m.db.orders[0].status = status;
+    expect(await post(body, MY_SESSION(), key)).toEqual({
+      status: 200,
+      json: { order: { ...first.json.order, status } },
+    });
+    expect(m.db.orders).toHaveLength(1);
+  });
+
+  test('concurrent creates with the same key reserve once and return the same order', async () => {
+    const key = randomUUID();
+    const body = request({ mode: 'create', expectedTotal: 185000, useBonusPoints: true });
+    const [first, second] = await Promise.all([post(body, MY_SESSION(), key), post(body, MY_SESSION(), key)]);
+    expect([first.status, second.status].sort()).toEqual([200, 201]);
+    expect(second.json).toEqual(first.json);
+    expect(m.db.orders).toHaveLength(1);
+    expect(m.db.users[0].bonus_points).toBe(0);
+  });
+
+  test('a changed cart or a different signed-in customer cannot reuse the committed attempt', async () => {
+    const key = randomUUID();
+    const body = request({ mode: 'create', expectedTotal: 200000 });
+    expect((await post(body, MY_SESSION(), key)).status).toBe(201);
+    for (const result of [
+      await post({ ...body, items: [{ productId: P1, quantity: 1 }] }, MY_SESSION(), key),
+      await post(body, sessionFor(OTHER, '777'), key),
+    ]) {
+      expect(result.status).toBe(409);
+      expect(result.json.error).toBe('CHECKOUT_ATTEMPT_CONFLICT');
+      expect(result.json).not.toHaveProperty('order');
+    }
+    expect((await post(body, '', key)).status).toBe(401);
+    expect((await post(body, MY_SESSION(), 'invalid')).status).toBe(400);
+    expect(m.db.orders).toHaveLength(1);
+  });
+
   test('quote prices from the database and stores nothing', async () => {
     const r = await post({ ...request(), mode: 'quote' });
     expect(r.status).toBe(200);

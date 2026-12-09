@@ -26,7 +26,7 @@ const order = {
   refund: null,
 };
 const proof = newStatusToken();
-const storedOrder = { ...order, status_token_hash: proof.hash };
+const storedOrder = { ...order, status_token_hash: proof.hash, checkout_attempt_key_hash: 'attempt', checkout_request_hash: 'request' };
 const ownCookie = () => SESSION_COOKIE + '=' + signSession({ uid: customer.id, tid: customer.telegram_id }, sessionSecret);
 const request = (path, headers) => new Request('http://localhost' + path, { headers });
 

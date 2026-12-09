@@ -24,6 +24,7 @@ const json = (status, body) => Promise.resolve({ ok: status < 400, status, json:
 
 let fetchMock;
 beforeEach(() => {
+  localStorage.clear();
   m.cart = [{ id: P1, name: 'Choyshab', price: 1, quantity: 2, selectedColor: null, selectedSize: null }];
   m.payme.mockClear();
   fetchMock = vi.fn();
@@ -40,6 +41,103 @@ const renderPage = (u = user, onNavigate = vi.fn()) => render(
 const bodyOf = (call) => JSON.parse(call[1].body);
 
 describe('PaymentPage', () => {
+  test('retries a lost create response after reloading with the same key and confirmed amount', async () => {
+    const attemptKey = '00000000-0000-4000-8000-0000000000ff';
+    const data = { ...checkoutData, attemptKey, quotedTotal: 200000 };
+    const showPayment = () => render(<UserContext.Provider value={{ user }}><PaymentPage checkoutData={data} onNavigate={vi.fn()} /></UserContext.Provider>);
+    const order = { orderNumber: 'ORD-REPLAY', paymeOrderId: '1795000000000126', status: 'pending', statusToken: 'status-proof', ...quote(200000) };
+    fetchMock
+      .mockImplementationOnce(() => json(200, { quote: quote(200000) }))
+      .mockRejectedValueOnce(new Error('connection closed'))
+      .mockImplementationOnce(() => json(200, { quote: quote(215000) }))
+      .mockImplementationOnce(() => json(200, { order }));
+
+    const first = showPayment();
+    await screen.findAllByText(/200\s?000/);
+    fireEvent.click(screen.getByRole('button', { name: /payme/i }));
+    await screen.findByText("To'lovni davom ettirish");
+    expect(JSON.parse(localStorage.getItem('pendingPayment'))).toMatchObject({ attemptKey, expectedTotal: 200000 });
+    expect(m.payme).not.toHaveBeenCalled();
+    first.unmount();
+
+    showPayment();
+    const retry = screen.getByRole('button', { name: 'Qayta urinish' });
+    await waitFor(() => expect(retry).toBeEnabled());
+    expect(screen.queryByText(/215\s?000/)).not.toBeInTheDocument();
+    fireEvent.click(retry);
+    await waitFor(() => expect(m.payme).toHaveBeenCalledWith(expect.objectContaining({ orderId: order.paymeOrderId, amount: 200000 })));
+    for (const call of [fetchMock.mock.calls[1], fetchMock.mock.calls[3]]) {
+      expect(new Headers(call[1].headers).get('Idempotency-Key')).toBe(attemptKey);
+      expect(bodyOf(call)).toMatchObject({ mode: 'create', expectedTotal: 200000 });
+    }
+    expect(JSON.parse(localStorage.getItem('pendingPayment'))).toMatchObject({ attemptKey, orderId: order.orderNumber, statusToken: 'status-proof' });
+  });
+
+  test.each(['approved', 'rejected'])('a retry returning a %s order opens its status page instead of Payme', async status => {
+    const attemptKey = '00000000-0000-4000-8000-0000000000ff';
+    const onNavigate = vi.fn();
+    localStorage.setItem('pendingPayment', JSON.stringify({ attemptKey, expectedTotal: 200000, timestamp: Date.now() }));
+    fetchMock
+      .mockImplementationOnce(() => json(200, { quote: quote(200000) }))
+      .mockImplementationOnce(() => json(200, { order: {
+        orderNumber: 'ORD-CLOSED', paymeOrderId: '1795000000000126', status, statusToken: 'status-proof', ...quote(200000)
+      } }));
+    render(<UserContext.Provider value={{ user }}><PaymentPage checkoutData={{ ...checkoutData, attemptKey }} onNavigate={onNavigate} /></UserContext.Provider>);
+    const retry = screen.getByRole('button', { name: 'Qayta urinish' });
+    await waitFor(() => expect(retry).toBeEnabled());
+    await act(async () => { fireEvent.click(retry); });
+    expect(onNavigate).toHaveBeenCalledWith('paymentStatus', { orderId: 'ORD-CLOSED', paymentMethod: 'payme' });
+    expect(m.payme).not.toHaveBeenCalled();
+    expect(JSON.parse(localStorage.getItem('pendingPayment'))).toMatchObject({ orderId: 'ORD-CLOSED', statusToken: 'status-proof' });
+  });
+
+  test('an unresolved attempt exactly 24 hours old offers a fresh checkout from the cart', () => {
+    const attemptKey = '00000000-0000-4000-8000-0000000000ff';
+    const onNavigate = vi.fn();
+    localStorage.setItem('pendingPayment', JSON.stringify({ attemptKey, expectedTotal: 200000, timestamp: Date.now() - 24 * 60 * 60 * 1000 }));
+    render(<UserContext.Provider value={{ user }}><PaymentPage checkoutData={{ ...checkoutData, attemptKey }} onNavigate={onNavigate} /></UserContext.Provider>);
+    expect(screen.getByText(/muddati tugadi/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Qayta urinish|Payme/i })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Savatga qaytish' }));
+    expect(onNavigate).toHaveBeenCalledWith('cart');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  test('an unresolved attempt expires on an open payment page at the 24-hour boundary', async () => {
+    vi.useFakeTimers();
+    try {
+      const attemptKey = '00000000-0000-4000-8000-0000000000ff';
+      localStorage.setItem('pendingPayment', JSON.stringify({ attemptKey, expectedTotal: 200000, timestamp: Date.now() - 24 * 60 * 60 * 1000 + 1000 }));
+      fetchMock.mockImplementationOnce(() => json(200, { quote: quote(200000) }));
+      render(<UserContext.Provider value={{ user }}><PaymentPage checkoutData={{ ...checkoutData, attemptKey }} onNavigate={vi.fn()} /></UserContext.Provider>);
+      expect(screen.getByRole('button', { name: 'Qayta urinish' })).toBeInTheDocument();
+      await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+      expect(screen.getByText(/muddati tugadi/)).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Qayta urinish' })).not.toBeInTheDocument();
+      expect(fetchMock.mock.calls.map(call => bodyOf(call).mode)).toEqual(['quote']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test('two immediate Payme clicks send a single create request', async () => {
+    let finishCreate;
+    fetchMock
+      .mockImplementationOnce(() => json(200, { quote: quote(200000) }))
+      .mockImplementationOnce(() => new Promise(resolve => { finishCreate = resolve; }));
+    renderPage();
+    await screen.findAllByText(/200\s?000/);
+    const pay = screen.getByRole('button', { name: /payme/i });
+    await act(async () => {
+      pay.click();
+      pay.click();
+    });
+    expect(fetchMock.mock.calls.map(call => bodyOf(call).mode)).toEqual(['quote', 'create']);
+    expect(pay).toBeDisabled();
+    await act(async () => finishCreate(await json(201, { order: { orderNumber: 'ORD-ONE', paymeOrderId: '1795000000000127', ...quote(200000) } })));
+    expect(m.payme).toHaveBeenCalledTimes(1);
+  });
+
   test('shows the server total and sends only ids, quantities and the delivery choice', async () => {
     fetchMock.mockImplementationOnce(() => json(200, { quote: quote(200000) }));
     renderPage();

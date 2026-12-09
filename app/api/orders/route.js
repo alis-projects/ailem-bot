@@ -11,6 +11,8 @@
 //   POST { mode: 'create', account, ...request, expectedTotal }
 //        -> 201 { order }   when expectedTotal equals the server total
 //        -> 409 { error: 'TOTAL_MISMATCH', quote }  otherwise (nothing stored)
+//        Idempotency-Key (UUIDv4) allows a retry to recover the same order
+//        with 200, or gets CHECKOUT_ATTEMPT_CONFLICT if its inputs changed.
 //   quote/create -> 409 { error: 'OUT_OF_STOCK', message, details: { items } }
 //        when a quantity exceeds live stock (nothing stored)
 //   GET  -> { ok, serviceRole, sessionSecret }  configuration health (no values)
@@ -24,6 +26,7 @@
 import { NextResponse } from 'next/server';
 import { randomInt, randomUUID } from 'crypto';
 import { newStatusToken } from '../../../src/lib/orderStatusToken';
+import { attemptedOrderStatusToken, checkoutAttempt, CHECKOUT_ATTEMPT_KEY_RE } from '../../../src/lib/orderAttempt';
 import { getAdminDb } from '../../../src/lib/http/auth';
 import { jsonError } from '../../../src/lib/http/response';
 import { rateLimit } from '../../../src/lib/rate-limit';
@@ -38,15 +41,17 @@ const STATUS_BY_CODE = { SESSION_REQUIRED: 401, OUT_OF_STOCK: 409, DELIVERY_RATE
 const bad = (code, message, status = 400, { details, ...extra } = {}) =>
   jsonError(code, status, { details, body: { message, ...extra } });
 
-async function loadAndPrice(request, supabase, body) {
-  const account = body?.account;
+async function loadBuyer(request, supabase, account) {
   if (account !== 'user' && account !== 'guest') throw new PricingError('BAD_REQUEST', "Noto'g'ri so'rov");
-  // Identity from the verified session only; ids in the body are ignored
+  // Identity from the verified session only; ids in the body are ignored.
   const user = account === 'user' ? await getSessionUser(request, supabase) : null;
   if (account === 'user' && !user) {
     throw new PricingError('SESSION_REQUIRED', 'Sessiya muddati tugagan. Iltimos, Telegram orqali qayta kiring');
   }
+  return user;
+}
 
+async function loadAndPrice(supabase, body, user) {
   const lines = parseLines(body?.items);
   const delivery = await resolveDelivery(supabase, body?.delivery);
   const data = await loadPricingData(supabase, lines, delivery.info.type === 'pickup' ? delivery.pricing.courier : null);
@@ -61,9 +66,7 @@ async function loadAndPrice(request, supabase, body) {
     useBonusPoints: user ? body?.useBonusPoints === true : false,
     delivery: delivery.pricing
   });
-  // Guest orders get a server-generated id: no account link from the request
-  const userId = user ? user.id : `guest-${randomUUID()}`;
-  return { userId, user, delivery, quote, account };
+  return { delivery, quote };
 }
 
 const publicQuote = (q) => ({
@@ -71,29 +74,43 @@ const publicQuote = (q) => ({
   bonusPointsUsed: q.bonusPointsUsed, bonusDiscount: q.bonusDiscount, total: q.total
 });
 
-export async function POST(request) {
-  const { success } = rateLimit(request, { maxRequests: 30, windowMs: 60_000 });
-  if (!success) return bad('RATE_LIMITED', "Juda ko'p so'rov. Birozdan keyin urinib ko'ring", 429);
+const attemptConflict = () =>
+  bad('CHECKOUT_ATTEMPT_CONFLICT', "Bu urinishdagi buyurtma o'zgargan. Savatga qaytib, qayta rasmiylashtiring", 409);
 
-  let body;
-  try {
-    body = await request.json();
-  } catch {
-    return bad('BAD_REQUEST', "Noto'g'ri so'rov");
-  }
-  const mode = body?.mode;
-  if (mode !== 'quote' && mode !== 'create') return bad('BAD_REQUEST', "Noto'g'ri so'rov");
+async function replayOrder(supabase, attempt, secret) {
+  if (!attempt) return null;
+  const { data, error } = await supabase.from('orders')
+    .select('id, order_number, payme_order_id, status, status_token_hash, checkout_request_hash, items, subtotal, delivery_fee, shipping_payment_type, bonus_points_used, bonus_discount, total')
+    .eq('checkout_attempt_key_hash', attempt.keyHash).maybeSingle();
+  if (error) throw error;
+  if (!data) return null;
+  if (data.checkout_request_hash !== attempt.requestHash) return attemptConflict();
 
-  let supabase;
-  try {
-    supabase = getAdminDb();
-  } catch (e) {
-    console.error('orders: server client unavailable', e);
-    return bad('SERVER_NOT_CONFIGURED', 'Server sozlanmagan', 500);
-  }
+  const proof = attemptedOrderStatusToken(secret, attempt, data.id);
+  return NextResponse.json({ order: {
+    orderNumber: data.order_number,
+    paymeOrderId: data.payme_order_id,
+    status: data.status,
+    statusToken: proof.hash === data.status_token_hash ? proof.token : null,
+    items: data.items,
+    subtotal: data.subtotal,
+    deliveryFee: data.delivery_fee,
+    shippingPaymentType: data.shipping_payment_type,
+    bonusPointsUsed: data.bonus_points_used,
+    bonusDiscount: data.bonus_discount,
+    total: data.total
+  } });
+}
 
-  // Release bonus reservations of unpaid orders past their time (best effort),
-  // so the balance priced below is current.
+async function quoteOrCreate(request, supabase, body, attemptKey, secret) {
+  const attempt = attemptKey
+    ? checkoutAttempt(attemptKey, (await loadBuyer(request, supabase, body.account))?.id, body)
+    : null;
+  // Retry the committed result before re-pricing or releasing reserves.
+  const existing = await replayOrder(supabase, attempt, secret);
+  if (existing) return existing;
+
+  // Release expired unpaid reserves before pricing a new order (best effort).
   try {
     await supabase.rpc('expire_unpaid_orders');
   } catch (e) {
@@ -101,32 +118,35 @@ export async function POST(request) {
   }
 
   let priced;
+  const user = await loadBuyer(request, supabase, body.account);
   try {
-    priced = await loadAndPrice(request, supabase, body);
+    priced = await loadAndPrice(supabase, body, user);
   } catch (e) {
-    if (e instanceof PricingError) return bad(e.code, e.message, STATUS_BY_CODE[e.code] || 400, e.details ? { details: e.details } : {});
-    console.error('orders: pricing failed', e);
-    return bad('SERVER_ERROR', "Buyurtmani hisoblab bo'lmadi", 500);
+    const replay = await replayOrder(supabase, attempt, secret);
+    if (replay) return replay;
+    throw e;
   }
-  const { userId, user, delivery, quote } = priced;
 
-  if (mode === 'quote') return NextResponse.json({ quote: { ...publicQuote(quote), account: priced.account } });
+  const { delivery, quote } = priced;
+  if (body.mode === 'quote') return NextResponse.json({ quote: { ...publicQuote(quote), account: body.account } });
 
-  // The buyer must have seen exactly the amount that will be charged
-  const expected = Number(body?.expectedTotal);
+  // A concurrent successful creation can have changed the bonus balance
+  // between the first lookup and pricing. Return its original total instead.
+  const expected = Number(body.expectedTotal);
   if (!Number.isFinite(expected) || Math.round(expected * 100) !== Math.round(quote.total * 100)) {
-    return bad('TOTAL_MISMATCH', "Buyurtma summasi o'zgardi. Yangi summani tekshiring", 409, { quote: publicQuote(quote) });
+    return await replayOrder(supabase, attempt, secret) ??
+      bad('TOTAL_MISMATCH', "Buyurtma summasi o'zgardi. Yangi summani tekshiring", 409, { quote: publicQuote(quote) });
   }
 
+  const id = randomUUID();
   const now = Date.now();
   const orderNumber = `ORD-${now}-${randomInt(1000)}`;
   const paymeOrderId = `${now}${String(randomInt(1000)).padStart(3, '0')}`;
-  // the buyer's proof for the payment status page (only the hash is stored)
-  const statusToken = newStatusToken();
+  const statusToken = attempt ? attemptedOrderStatusToken(secret, attempt, id) : newStatusToken();
   const row = {
-    id: randomUUID(),
+    id,
     order_number: orderNumber,
-    user_id: userId,
+    user_id: user ? user.id : `guest-${randomUUID()}`,
     user_telegram_id: user?.telegram_id ? String(user.telegram_id) : null,
     user_name: user?.name || delivery.info.fullName,
     user_phone: user?.phone || delivery.info.phone,
@@ -143,29 +163,69 @@ export async function POST(request) {
     payment_method: 'payme',
     status: 'pending',
     date: new Date(now).toISOString().split('T')[0],
-    status_token_hash: statusToken.hash
+    status_token_hash: statusToken.hash,
+    ...(attempt && {
+      checkout_attempt_key_hash: attempt.keyHash,
+      checkout_request_hash: attempt.requestHash
+    })
   };
-  // One DB transaction: reserve the bonus points (only if the balance still
-  // covers them; concurrent orders on one balance serialize on the user row)
-  // and insert the order. See supabase-migrations/add-order-bonus-reservation.sql.
-  const { data: created, error } = await supabase.rpc('create_customer_order', { p_order: row });
-  if (error || !created || (created.result !== 'created' && created.result !== 'insufficient_bonus')) {
-    console.error('orders: insert failed', error || created);
+
+  // For keyed requests the RPC locks the attempt before it calls the same
+  // transactional order insert and bonus reservation as the legacy path.
+  const rpc = attempt ? 'create_customer_order_once' : 'create_customer_order';
+  const { data: created, error } = await supabase.rpc(rpc, { p_order: row });
+  if (!error && created?.result === 'attempt_conflict') return attemptConflict();
+  if (!error && created?.result === 'replay') {
+    const replay = await replayOrder(supabase, attempt, secret);
+    if (replay) return replay;
+  }
+  if (error || !created || !['created', 'insufficient_bonus'].includes(created.result)) {
+    console.error('orders: insert failed', error || created?.result);
     return bad('SERVER_ERROR', "Buyurtmani saqlab bo'lmadi", 500);
   }
   if (created.result === 'insufficient_bonus') {
-    // The balance was used by another order meanwhile: show the new amount
-    let fresh;
-    try {
-      fresh = await loadAndPrice(request, supabase, body);
-    } catch (e) {
-      if (e instanceof PricingError) return bad(e.code, e.message, STATUS_BY_CODE[e.code] || 400, e.details ? { details: e.details } : {});
-      console.error('orders: re-pricing failed', e);
-      return bad('SERVER_ERROR', "Buyurtmani hisoblab bo'lmadi", 500);
-    }
-    return bad('TOTAL_MISMATCH', "Bonus balansi o'zgardi. Yangi summani tekshiring", 409, { quote: publicQuote(fresh.quote) });
+    const fresh = await loadAndPrice(supabase, body, await loadBuyer(request, supabase, body.account));
+    return await replayOrder(supabase, attempt, secret) ??
+      bad('TOTAL_MISMATCH', "Bonus balansi o'zgardi. Yangi summani tekshiring", 409, { quote: publicQuote(fresh.quote) });
   }
-  return NextResponse.json({ order: { orderNumber, paymeOrderId, statusToken: statusToken.token, ...publicQuote(quote) } }, { status: 201 });
+  return NextResponse.json({ order: { orderNumber, paymeOrderId, status: row.status, statusToken: statusToken.token, ...publicQuote(quote) } }, { status: 201 });
+}
+
+export async function POST(request) {
+  const { success } = rateLimit(request, { maxRequests: 30, windowMs: 60_000 });
+  if (!success) return bad('RATE_LIMITED', "Juda ko'p so'rov. Birozdan keyin urinib ko'ring", 429);
+
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return bad('BAD_REQUEST', "Noto'g'ri so'rov");
+  }
+  const mode = body?.mode;
+  if (mode !== 'quote' && mode !== 'create') return bad('BAD_REQUEST', "Noto'g'ri so'rov");
+
+  const attemptKey = mode === 'create' ? request.headers.get('Idempotency-Key') : null;
+  if (attemptKey !== null && !CHECKOUT_ATTEMPT_KEY_RE.test(attemptKey)) {
+    return bad('BAD_REQUEST', "Noto'g'ri so'rov");
+  }
+
+  let supabase;
+  const secret = attemptKey ? getSessionSecret() : null;
+  try {
+    if (attemptKey && !secret) throw new Error('Customer session secret is missing');
+    supabase = getAdminDb();
+  } catch (e) {
+    console.error('orders: server client unavailable', e);
+    return bad('SERVER_NOT_CONFIGURED', 'Server sozlanmagan', 500);
+  }
+
+  try {
+    return await quoteOrCreate(request, supabase, body, attemptKey, secret);
+  } catch (e) {
+    if (e instanceof PricingError) return bad(e.code, e.message, STATUS_BY_CODE[e.code] || 400, { details: e.details || undefined });
+    console.error('orders: checkout failed', e);
+    return bad('SERVER_ERROR', "Buyurtmani hisoblab bo'lmadi", 500);
+  }
 }
 
 // Configuration health for the release runbook: reports only whether the
