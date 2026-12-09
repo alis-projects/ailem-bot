@@ -383,7 +383,6 @@ async function performTransaction(params, requestId) {
   // Committed. Notifications are separate from fulfillment: a failure here
   // never repeats or undoes the database effects.
   const order = data.order;
-  const startTime = Date.now();
   const courierName = getCourierName(order);
 
   await Promise.all([
@@ -413,11 +412,6 @@ async function performTransaction(params, requestId) {
       }
     })().catch((e) => console.error('Admin notification failed:', e)),
   ]).catch((e) => console.error('Background tasks failed:', e));
-
-  const elapsed = Date.now() - startTime;
-  if (elapsed < 2000) {
-    await new Promise((resolve) => setTimeout(resolve, 2000 - elapsed));
-  }
 
   return NextResponse.json({
     jsonrpc: '2.0',

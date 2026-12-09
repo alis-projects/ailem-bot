@@ -5,6 +5,9 @@
 export function productRpcShim(from) {
   const journal = [];
   const rpc = async (fn, args = {}) => {
+    if (fn === 'get_catalog_product') {
+      return from('products').select().eq('id', args.p_id).single();
+    }
     if (fn === 'admin_save_product') {
       if (!args.p_id) {
         const res = await from('products').insert([args.p_data]).select().single();

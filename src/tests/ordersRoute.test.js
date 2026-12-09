@@ -12,6 +12,10 @@ vi.mock('../lib/supabase-server', () => ({
     // Stand-ins for the SQL functions in add-order-bonus-reservation.sql
     rpc(name, args) {
       if (name === 'expire_unpaid_orders') return Promise.resolve({ data: 0, error: null });
+      if (name === 'cart_bonus_balance') {
+        const user = m.db.users.find(row => row.id === args.p_user_id);
+        return Promise.resolve({ data: user?.bonus_points ?? null, error: null });
+      }
       if (name !== 'create_customer_order' && name !== 'create_customer_order_once') return Promise.resolve({ data: null, error: { message: `unknown rpc ${name}` } });
       if (m.failInsert) return Promise.resolve({ data: null, error: m.failInsert });
       const o = structuredClone(args.p_order);

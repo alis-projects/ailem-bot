@@ -31,7 +31,7 @@ import { getAdminDb } from '../../../src/lib/http/auth';
 import { jsonError } from '../../../src/lib/http/response';
 import { rateLimit } from '../../../src/lib/rate-limit';
 import { priceOrder, PricingError } from '../../../src/lib/orderPricing';
-import { loadPricingData, parseLines, resolveDelivery } from '../../../src/lib/orderRequest';
+import { loadPricingData, parseLines, readBonusBalance, resolveDelivery } from '../../../src/lib/orderRequest';
 import { getSessionSecret, getSessionUser } from '../../../src/lib/customerSession';
 
 export const dynamic = 'force-dynamic';
@@ -56,14 +56,18 @@ async function loadAndPrice(supabase, body, user) {
   const delivery = await resolveDelivery(supabase, body?.delivery);
   const data = await loadPricingData(supabase, lines, delivery.info.type === 'pickup' ? delivery.pricing.courier : null);
 
+  const useBonusPoints = Boolean(user) && body.useBonusPoints === true;
+  const bonusBalance = useBonusPoints && body.mode === 'quote'
+    ? await readBonusBalance(supabase, user)
+    : user?.bonus_points || 0;
   const quote = priceOrder({
     lines,
     products: data.products,
     shippingRates: data.shippingRates,
     bonusConfig: data.bonusConfig,
     // Guests never get a bonus discount; a user only spends their own balance
-    bonusBalance: user ? user.bonus_points || 0 : 0,
-    useBonusPoints: user ? body?.useBonusPoints === true : false,
+    bonusBalance,
+    useBonusPoints,
     delivery: delivery.pricing
   });
   return { delivery, quote };
@@ -110,11 +114,15 @@ async function quoteOrCreate(request, supabase, body, attemptKey, secret) {
   const existing = await replayOrder(supabase, attempt, secret);
   if (existing) return existing;
 
-  // Release expired unpaid reserves before pricing a new order (best effort).
-  try {
-    await supabase.rpc('expire_unpaid_orders');
-  } catch (e) {
-    console.error('orders: expire_unpaid_orders failed', e);
+  // Only a real order needs the funds released. Quotes use a read-only
+  // snapshot of the balance and any reservations that would expire.
+  if (body.mode === 'create') {
+    try {
+      const { error } = await supabase.rpc('expire_unpaid_orders');
+      if (error) throw error;
+    } catch (e) {
+      console.error('orders: expire_unpaid_orders failed', e);
+    }
   }
 
   let priced;

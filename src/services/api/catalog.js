@@ -274,18 +274,9 @@ async function productRpc(fn, args) {
 export const productsAPI = {
   // Get all products (accepts optional pre-fetched reviews to avoid duplicate fetch)
   async getAll(preloadedReviews, { lightweight = true } = {}) {
-    // Lightweight: exclude heavy columns not needed for browsing/cart
-    // Full: needed for admin panel editing (description, a_plus_content, images)
-    const columns = lightweight
-      ? 'id, name, price, original_price, image, stock, weight, category_name, material, colors, sizes, tags, badge, visible, variants, volume_pricing, rating, review_count, barcode, created_at'
-      : '*';
-
-    const { data: products, error } = await supabase
-      .from('products')
-      .select(columns)
-      .order('created_at', { ascending: false });
-
+    const { data, error } = await supabase.rpc('get_essential_data', { lightweight });
     if (error) throw error;
+    const products = data?.products || [];
 
     // Use pre-fetched reviews if provided, otherwise fetch them
     let reviews = preloadedReviews;
@@ -327,13 +318,15 @@ export const productsAPI = {
 
   // Get single product
   async getById(id) {
-    const { data, error } = await supabase
-      .from('products')
-      .select('*')
-      .eq('id', id)
-      .single();
+    let { data, error } = await supabase.rpc('get_catalog_product', { p_id: id });
+    // The app can deploy first. The old read remains available until the
+    // catalog migration installs the RPC and revokes direct column reads.
+    if (error?.code === 'PGRST202') {
+      ({ data, error } = await supabase.from('products').select('*').eq('id', id).single());
+    }
 
     if (error) throw error;
+    if (!data) throw new Error('Mahsulot topilmadi');
 
     // Fetch reviews for this product
     const { data: reviews, error: reviewsError } = await supabase

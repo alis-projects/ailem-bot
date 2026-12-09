@@ -1,34 +1,37 @@
-import { createContext, useState, useEffect, useCallback } from 'react';
+import { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { pickupPointsAPI } from '../services/api';
+import { AdminSessionContext } from './AdminSessionContext';
 
 export const PickupPointsContext = createContext();
 
 export const PickupPointsProvider = ({ children }) => {
+  const adminId = useContext(AdminSessionContext)?.adminId;
   const [pickupPoints, setPickupPoints] = useState([]);
   const [loading, setLoading] = useState(true);
 
   // Writes: admin RPCs (add-delivery-admin-rpcs.sql) — validated and written
   // to «Audit tarixi» in the same transaction. State updates are functional.
 
-  // Load pickup points from Supabase on mount
   useEffect(() => {
-    const loadPickupPoints = async () => {
-      try {
-        console.log('📍 Loading pickup points from Supabase...');
-        const data = await pickupPointsAPI.getAllIncludingInactive();
-        console.log('✅ Loaded pickup points:', data);
-        setPickupPoints(data);
-      } catch (err) {
-        console.error('❌ Failed to load pickup points:', err);
-        // Show error but don't crash - allow empty state
-        setPickupPoints([]);
-      } finally {
-        setLoading(false);
-      }
-    };
+    let cancelled = false;
 
+    async function loadPickupPoints() {
+      setLoading(true);
+      try {
+        const data = adminId ? await pickupPointsAPI.getAllIncludingInactive() : await pickupPointsAPI.getAll();
+        if (!cancelled) setPickupPoints(data);
+      } catch (err) {
+        console.error('Failed to load pickup points:', err);
+        if (!cancelled) setPickupPoints([]);
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    }
+
+    if (!adminId) setPickupPoints(previous => previous.filter(point => point.active));
     loadPickupPoints();
-  }, []);
+    return () => { cancelled = true; };
+  }, [adminId]);
 
   // → the saved point (with hasRate)
   const addPickupPoint = async (pickupPoint) => {
@@ -64,7 +67,7 @@ export const PickupPointsProvider = ({ children }) => {
 
   // Get unique courier services
   const getCourierServices = useCallback(() => {
-    return [...new Set(pickupPoints.map(point => point.courierService))].sort();
+    return [...new Set(pickupPoints.filter(point => point.active).map(point => point.courierService))].sort();
   }, [pickupPoints]);
 
   // Get states by courier service (all in Uzbek now)

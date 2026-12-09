@@ -187,7 +187,7 @@ describe('POST /api/cart/quote', () => {
     test(`bonus rate ${pointValue}: fresh and stale balances match /api/orders`, async () => {
       m.db.app_settings[0].bonus_config = { purchaseBonus: 1, pointValue };
       m.db.users[0].bonus_points = 20;
-      // fresh: a recent unpaid order keeps its points held; stale: an old one is released by /api/orders
+      // Fresh reserves stay held. The old reserve becomes available when an order is created.
       m.db.orders.push(
         { id: 'fresh', user_id: USER, status: 'pending', bonus_reservation: 'held', bonus_reserved: 7, created_at: hoursAgo(2) },
         { id: 'stale', user_id: USER, status: 'pending', bonus_reservation: 'held', bonus_reserved: 30, created_at: hoursAgo(30) },
@@ -201,11 +201,19 @@ describe('POST /api/cart/quote', () => {
       expect(c.json.quote.bonus).toMatchObject({ balance: 50, pointValue });
 
       const o = await call(orders, '/api/orders', { ...body, mode: 'quote' });
-      expect(m.db.users[0].bonus_points).toBe(50);
+      expect(m.db.users[0].bonus_points).toBe(20);
+      expect(m.db.orders.find(o => o.id === 'stale').bonus_reservation).toBe('held');
+      expect(m.calls).not.toContain('rpc:expire_unpaid_orders');
       expect(c.json.quote.total).toBe(o.json.quote.total);
       expect(c.json.quote.bonus.discount).toBe(o.json.quote.bonusDiscount);
       // 100000 goods: at most 20000 UZS of bonus
       expect(o.json.quote.bonusDiscount).toBe(Math.min(50, Math.floor(20000 / pointValue)) * pointValue);
+
+      const created = await call(orders, '/api/orders', { ...body, mode: 'create', expectedTotal: o.json.quote.total });
+      expect(created.status).toBe(201);
+      expect(created.json.order.total).toBe(o.json.quote.total);
+      expect(m.calls.filter(call => call === 'rpc:expire_unpaid_orders')).toHaveLength(1);
+      expect(m.db.orders.find(o => o.id === 'stale').bonus_reservation).toBe('released');
     });
   }
 
@@ -218,7 +226,7 @@ describe('POST /api/cart/quote', () => {
         m.db.users[0].bonus_points = 20;
         m.db.orders.push({ id: 'stale', user_id: USER, status: 'pending', bonus_reservation: 'held', bonus_reserved: 30, created_at: hoursAgo(30) });
         let released = false;
-        // a concurrent /api/orders runs expire_unpaid_orders() at this moment
+        // A concurrent creation runs expire_unpaid_orders() at this moment.
         m.hooks[when] = () => { if (!released) { released = true; m.expire(); } };
         const body = cart({ items: [{ productId: P1, quantity: 1 }], useBonusPoints: true });
         const c = await call(cartQuote, '/api/cart/quote', body);
