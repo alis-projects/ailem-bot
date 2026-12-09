@@ -1,20 +1,24 @@
-import { createContext, useContext, useState, useEffect, useMemo } from 'react';
-import { supabase } from '../lib/supabase';
+import { createContext, useCallback, useContext, useState, useEffect, useMemo, useRef } from 'react';
 import { ordersAPI, usersAPI } from '../services/api';
 import { logAuditAction, AUDIT_ACTIONS } from '../services/auditLog';
 import { CatalogContext, CatalogProvider } from './CatalogContext';
+import { AdminSessionContext, AdminSessionProvider } from './AdminSessionContext';
 
 export const AdminContext = createContext();
 
 export const AdminProvider = ({ children }) => (
   <CatalogProvider>
-    <AdminDataBridge>{children}</AdminDataBridge>
+    <AdminSessionProvider>
+      <AdminDataBridge>{children}</AdminDataBridge>
+    </AdminSessionProvider>
   </CatalogProvider>
 );
 
 function AdminDataBridge({ children }) {
   const catalog = useContext(CatalogContext);
   const { loadCatalog, refreshCatalog } = catalog;
+  const { adminId, ready } = useContext(AdminSessionContext);
+  const dataSession = useRef(null);
   const [orders, setOrders] = useState([]);
   const [users, setUsers] = useState([]);
   const [adminLoading, setAdminLoading] = useState(true);
@@ -22,7 +26,9 @@ function AdminDataBridge({ children }) {
   const [adminLoadError, setAdminLoadError] = useState(null);
 
   // Phase 2: Deferred data (orders, users) — loads silently in background
-  const loadDeferredData = async () => {
+  const loadDeferredData = useCallback(async () => {
+    const scope = dataSession.current;
+    if (!scope) return;
     try {
       setAdminLoading(true);
 
@@ -34,65 +40,28 @@ function AdminDataBridge({ children }) {
         usersAPI.getAll().catch(e => { console.error('Users error:', e); failed.push('users'); return null; }),
       ]);
 
+      if (dataSession.current !== scope) return;
       if (ordersData) setOrders(ordersData);
       if (usersData) setUsers(usersData);
       setAdminLoadError(failed.length ? failed : null);
     } catch (err) {
       console.error('❌ Failed to load deferred data:', err);
     } finally {
-      setAdminLoading(false);
+      if (dataSession.current === scope) setAdminLoading(false);
     }
-  };
+  }, []);
 
-  // Only a Supabase Auth session can load orders and users. Customer login
-  // uses a separate session. RLS enforces admin access on the server.
+  // The bridge stays global until the AdminDataContext split. Load only for a
+  // verified admin, and discard responses from an ended or replaced session.
   useEffect(() => {
-    let cancelled = false;
-    // Whose session the loaded catalog belongs to (null = public catalog)
-    let catalogSessionUser = null;
-    // Load PII data now if an admin session already exists (e.g. cached login),
-    // otherwise mark admin data as "not loading" so nothing waits on it.
-    supabase.auth.getSession()
-      .then(({ data: { session } }) => {
-        if (cancelled) return;
-        if (session) {
-          catalogSessionUser = session.user?.id || null;
-          loadDeferredData();
-        } else {
-          setAdminLoading(false);
-        }
-      })
-      .catch(() => { if (!cancelled) setAdminLoading(false); });
-
-    // React to admin auth changes: load PII data on sign-in, drop it on sign-out.
-    // The catalog depends on the session too: hidden products are returned
-    // only to admins (restrict-hidden-products.sql), so it is reloaded when the
-    // signed-in user changes — not on every token refresh/SIGNED_IN repeat.
-    const { data: authListener } = supabase.auth.onAuthStateChange((event, session) => {
-      if (cancelled) return;
-      if (session && event === 'SIGNED_IN') {
-        const userId = session.user?.id || null;
-        if (userId !== catalogSessionUser) {
-          catalogSessionUser = userId;
-          loadCatalog({ lightweight: true });
-        }
-        loadDeferredData();
-      } else if (event === 'SIGNED_OUT') {
-        setOrders([]);
-        setUsers([]);
-        setAdminLoading(false);
-        if (catalogSessionUser !== null) {
-          catalogSessionUser = null;
-          loadCatalog({ lightweight: true }); // drop hidden products from this browser
-        }
-      }
-    });
-
-    return () => {
-      cancelled = true;
-      authListener?.subscription?.unsubscribe?.();
-    };
-  }, [loadCatalog]);
+    dataSession.current = adminId ? { adminId } : null;
+    setOrders([]);
+    setUsers([]);
+    setAdminLoadError(null);
+    if (adminId) loadDeferredData();
+    else setAdminLoading(!ready);
+    return () => { dataSession.current = null; };
+  }, [adminId, ready, loadDeferredData]);
 
   // Full refresh for admin panel refresh button (loads all columns for editing)
   const loadAllData = async () => {
@@ -371,7 +340,7 @@ function AdminDataBridge({ children }) {
       reloadAdminData: loadDeferredData,
       loadAllData,
     };
-  }, [catalog, orders, users, adminLoading, adminLoadError]);
+  }, [catalog, orders, users, adminLoading, adminLoadError, loadDeferredData]);
 
   return <AdminContext.Provider value={contextValue}>{children}</AdminContext.Provider>;
 }
