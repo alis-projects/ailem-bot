@@ -112,16 +112,13 @@ export async function POST(request) {
     }, { status: 429 });
   }
 
-  const isTestMode = process.env.NEXT_PUBLIC_PAYME_TEST_MODE !== 'false';
-  const candidateKeys = [process.env.PAYME_KEY, process.env.PAYME_TEST_KEY].filter(Boolean);
-
-  if (process.env.PAYME_ADDITIONAL_KEYS) {
-    candidateKeys.push(
-      ...process.env.PAYME_ADDITIONAL_KEYS.split(',')
-        .map((key) => key.trim())
-        .filter(Boolean)
-    );
-  }
+  // Next resolves this public flag at build time, like the Payme checkout URL.
+  // Only an explicit test build may accept the test credential.
+  const isTestMode = process.env.NEXT_PUBLIC_PAYME_TEST_MODE === 'true';
+  const testKey = process.env.PAYME_TEST_KEY;
+  const additionalKeys = (process.env.PAYME_ADDITIONAL_KEYS || '').split(',').map((key) => key.trim());
+  const candidateKeys = [process.env.PAYME_KEY, ...additionalKeys, testKey]
+    .filter((key) => key && (isTestMode || key !== testKey));
 
   const merchantId = process.env.NEXT_PUBLIC_PAYME_MERCHANT_ID;
   const validAuthHeaders = [];

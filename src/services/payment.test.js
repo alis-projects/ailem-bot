@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { generatePaymeLink, formatPaymeAmount } from './payme';
 import { generateClickLink, formatClickAmount, CLICK_ERROR_CODES } from './click';
 
@@ -10,9 +10,11 @@ vi.mock('../utils/helpers', () => ({
 describe('Payme Payment Service', () => {
   beforeEach(() => {
     // Set up environment
-    process.env.NEXT_PUBLIC_PAYME_MERCHANT_ID = 'test-merchant-123';
-    process.env.NEXT_PUBLIC_PAYME_TEST_MODE = 'true';
+    vi.stubEnv('NEXT_PUBLIC_PAYME_MERCHANT_ID', 'test-merchant-123');
+    vi.stubEnv('NEXT_PUBLIC_PAYME_TEST_MODE', 'true');
   });
+
+  afterEach(() => vi.unstubAllEnvs());
 
   describe('generatePaymeLink', () => {
     it('should generate valid payment link with required parameters', () => {
@@ -107,16 +109,14 @@ describe('Payme Payment Service', () => {
       }).toThrow('Payme Merchant ID not configured');
     });
 
-    it('should use production URL when test mode is false', () => {
-      process.env.NEXT_PUBLIC_PAYME_TEST_MODE = 'false';
-      
+    it.each(['false', '', undefined, 'TRUE'])('uses the live URL when test mode is not explicitly enabled (%s)', (mode) => {
+      vi.stubEnv('NEXT_PUBLIC_PAYME_TEST_MODE', mode);
       const link = generatePaymeLink({
         orderId: 'ORD-123',
         amount: 50000
       });
 
-      expect(link).toContain('https://checkout.paycom.uz');
-      expect(link).not.toContain('.test.');
+      expect(new URL(link).origin).toBe('https://checkout.paycom.uz');
     });
 
     it('should round amount to nearest tiyin', () => {
