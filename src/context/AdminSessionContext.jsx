@@ -9,7 +9,7 @@ export const AdminSessionContext = createContext();
 
 export function AdminSessionProvider({ children }) {
   const { loadCatalog } = useContext(CatalogContext);
-  const [session, setSession] = useState({ userId: undefined, ready: false, admin: null });
+  const [session, setSession] = useState({ userId: undefined, phase: 'checking', admin: null });
   const [signingIn, setSigningIn] = useState(false);
   const [error, setError] = useState('');
   const currentUserId = useRef(undefined);
@@ -22,7 +22,7 @@ export function AdminSessionProvider({ children }) {
     const updateUser = (userId) => {
       if (userId === currentUserId.current) return;
       currentUserId.current = userId;
-      setSession({ userId, ready: userId === null, admin: null });
+      setSession({ userId, phase: userId === null ? 'ready' : 'checking', admin: null });
     };
     const fallback = setTimeout(() => updateUser(null), CHECK_TIMEOUT_MS);
     const { data } = supabase.auth.onAuthStateChange((event, nextSession) => {
@@ -37,12 +37,19 @@ export function AdminSessionProvider({ children }) {
     };
   }, []);
 
-  const { userId, ready, admin } = session;
+  const { userId, phase, admin } = session;
+  const ready = phase === 'ready';
+  const verificationFailed = phase === 'unavailable';
+
   useEffect(() => {
-    if (!userId) return;
+    if (!userId || phase !== 'checking') return;
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), CHECK_TIMEOUT_MS);
-    let cancelled = false;
+    const stillChecking = () => !controller.signal.aborted && currentUserId.current === userId;
+    const unavailable = () => setSession({ userId, phase: 'unavailable', admin: null });
+    const timeout = setTimeout(() => {
+      if (stillChecking()) unavailable();
+      controller.abort();
+    }, CHECK_TIMEOUT_MS);
 
     async function verifyAdmin() {
       let row;
@@ -58,15 +65,21 @@ export function AdminSessionProvider({ children }) {
         clearTimeout(timeout);
       }
 
-      if (cancelled || currentUserId.current !== userId) return;
-      if (row && !failure) {
+      if (!stillChecking()) return;
+      if (failure || row === undefined) {
+        // A failed lookup says nothing about membership. The panel stays
+        // blocked and the saved session can be checked again.
+        unavailable();
+        return;
+      }
+      if (row) {
         setError('');
-        setSession({ userId, ready: true, admin: row });
+        setSession({ userId, phase: 'ready', admin: row });
         return;
       }
 
-      setError(failure ? SIGN_IN_ERROR : 'Bu hisob administrator emas');
-      setSession({ userId, ready: true, admin: null });
+      setError('Bu hisob administrator emas');
+      setSession({ userId, phase: 'ready', admin: null });
       try {
         await supabase.auth.signOut();
       } catch (err) {
@@ -76,11 +89,14 @@ export function AdminSessionProvider({ children }) {
 
     verifyAdmin();
     return () => {
-      cancelled = true;
       clearTimeout(timeout);
       controller.abort();
     };
-  }, [userId]);
+  }, [userId, phase]);
+
+  const retryVerification = useCallback(() => {
+    setSession(current => current.phase === 'unavailable' ? { ...current, phase: 'checking' } : current);
+  }, []);
 
   const adminId = admin ? userId : null;
   useEffect(() => {
@@ -117,7 +133,7 @@ export function AdminSessionProvider({ children }) {
     }
   }, []);
 
-  const value = useMemo(() => ({ admin, adminId, ready, signingIn, error, signIn, signOut }),
-    [admin, adminId, ready, signingIn, error, signIn, signOut]);
+  const value = useMemo(() => ({ admin, adminId, ready, verificationFailed, retryVerification, signingIn, error, signIn, signOut }),
+    [admin, adminId, ready, verificationFailed, retryVerification, signingIn, error, signIn, signOut]);
   return <AdminSessionContext.Provider value={value}>{children}</AdminSessionContext.Provider>;
 }

@@ -2,7 +2,7 @@
 // AdminProvider reloads it when an admin signs in or out — once per user
 // change, not on every repeated SIGNED_IN / token refresh.
 import React, { useContext } from 'react';
-import { act, render, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 
 const m = vi.hoisted(() => ({
@@ -37,10 +37,13 @@ vi.mock('../services/api', async (importOriginal) => ({
   extractStoragePath: vi.fn(),
   isDefinitiveError: (await importOriginal()).isDefinitiveError
 }));
+vi.mock('../components/pages/DesktopAdminPanel', () => ({ default: () => <h1>Verified admin panel</h1> }));
 
+import AdminAuth from '../components/AdminAuth';
 import { AdminContext, AdminProvider } from '../context/AdminContext';
 import { AdminSessionContext } from '../context/AdminSessionContext';
 import { CatalogContext, CatalogProvider } from '../context/CatalogContext';
+import { ToastProvider } from '../context/ToastContext';
 import { ordersAPI, usersAPI } from '../services/api';
 
 let latest;
@@ -142,6 +145,48 @@ describe('AdminProvider catalog and the admin session', () => {
     expect(adminSession.error).toBe('Bu hisob administrator emas');
     expect(ordersAPI.getAll).not.toHaveBeenCalled();
     expect(usersAPI.getAll).not.toHaveBeenCalled();
+  });
+
+  test('a network failure keeps the saved session and the retry button verifies it again', async () => {
+    m.session = { user: { id: 'admin-2' } };
+    m.getAll.mockReset().mockResolvedValue({ products: [], categories: [], reviews: [] });
+    m.membership.mockResolvedValueOnce({ data: null, error: new Error('network unreachable') });
+    render(<ToastProvider><AdminProvider><AdminAuth /></AdminProvider></ToastProvider>);
+
+    const retry = await screen.findByRole('button', { name: 'Qayta urinish' });
+    expect(screen.getByRole('alert')).toHaveTextContent("Administrator huquqlarini tekshirib bo'lmadi.");
+    expect(screen.queryByLabelText('Parol')).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Verified admin panel' })).not.toBeInTheDocument();
+    expect(ordersAPI.getAll).not.toHaveBeenCalled();
+    expect(usersAPI.getAll).not.toHaveBeenCalled();
+
+    fireEvent.click(retry);
+    expect(await screen.findByRole('heading', { name: 'Verified admin panel' })).toBeInTheDocument();
+    expect(m.membership.mock.calls).toEqual([['admin-2'], ['admin-2']]);
+    expect(m.signOut).not.toHaveBeenCalled();
+    expect(m.signIn).not.toHaveBeenCalled();
+  });
+
+  test('a stalled check times out even when the request does not settle, and its late answer is ignored', async () => {
+    vi.useFakeTimers();
+    try {
+      m.session = { user: { id: 'admin-2' } };
+      m.getAll.mockReset().mockResolvedValue({ products: [], categories: [], reviews: [] });
+      let resolveStalled;
+      m.membership.mockReturnValueOnce(new Promise(resolve => { resolveStalled = resolve; }));
+      await act(async () => { render(<AdminProvider><Probe /></AdminProvider>); });
+      expect(adminSession.verificationFailed).toBe(false);
+      await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+      expect(adminSession.verificationFailed).toBe(true);
+
+      await act(async () => { adminSession.retryVerification(); });
+      expect(adminSession.admin).toEqual({ user_id: 'admin-2' });
+      await act(async () => { resolveStalled({ data: null, error: null }); });
+      expect(adminSession.admin).toEqual({ user_id: 'admin-2' });
+      expect(m.signOut).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   test('a pending order or user response is discarded after the administrator signs out', async () => {
