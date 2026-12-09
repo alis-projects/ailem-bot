@@ -32,7 +32,7 @@ async function productIsPublic(id) {
   }
 }
 
-export async function middleware(request) {
+export async function proxy(request) {
   const { nextUrl } = request;
   const host = (request.headers.get('host') || '').toLowerCase();
 

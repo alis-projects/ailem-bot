@@ -1,6 +1,6 @@
 # Admin Panel
 
-Desktop-only interface. URL: `https://www.ailem.uz?admin=true` (redirected to `/admin` by `middleware.js`).
+Desktop-only interface. URL: `https://www.ailem.uz?admin=true` (redirected to `/admin` by `proxy.js`).
 All admin UI strings in Uzbek (Cyrillic).
 
 ## Authentication

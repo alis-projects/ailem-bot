@@ -1,4 +1,4 @@
-// Hidden products for customers: middleware 404, server product lookup,
+// Hidden products for customers: proxy 404, server product lookup,
 // cart helpers and the cart page (unit level; end to end in
 // productVisibility.localdb.test.js).
 import React from 'react';
@@ -22,7 +22,7 @@ import CartPage from '../components/pages/CartPage';
 import { fakeCartQuoteFetch } from './helpers/fakeCartQuote';
 import { getUnavailableCartItems, getVisibleCartItems } from '../utils/helpers';
 import { getProductById } from '../lib/data';
-import { middleware } from '../../middleware';
+import { proxy } from '../../proxy';
 
 const A = '00000000-0000-4000-8000-00000000000a';
 const H = '00000000-0000-4000-8000-00000000000b';
@@ -106,7 +106,7 @@ describe('server product lookup (SSR page and metadata)', () => {
   });
 });
 
-describe('middleware: product pages', () => {
+describe('proxy: product pages', () => {
   const realFetch = global.fetch;
   beforeEach(() => {
     process.env.NEXT_PUBLIC_SUPABASE_URL = 'https://db.example';
@@ -122,7 +122,7 @@ describe('middleware: product pages', () => {
 
   test('hidden or missing product (RLS returns no row with the anon key) -> rewrite to a 404 path', async () => {
     global.fetch = vi.fn(() => Promise.resolve({ ok: true, json: () => Promise.resolve([]) }));
-    const res = await middleware(req(`/product/${H}`));
+    const res = await proxy(req(`/product/${H}`));
     expect(rewritten(res)).toContain('/_product-not-found');
     const [url, init] = global.fetch.mock.calls[0];
     expect(url).toBe(`https://db.example/rest/v1/products?id=eq.${H}&select=id`);
@@ -131,22 +131,22 @@ describe('middleware: product pages', () => {
 
   test('visible product -> page renders; malformed id -> 404 without a database call', async () => {
     global.fetch = vi.fn(() => Promise.resolve({ ok: true, json: () => Promise.resolve([{ id: A }]) }));
-    expect(rewritten(await middleware(req(`/product/${A}`)))).toBeNull();
+    expect(rewritten(await proxy(req(`/product/${A}`)))).toBeNull();
     global.fetch = vi.fn();
-    expect(rewritten(await middleware(req('/product/abc')))).toContain('/_product-not-found');
+    expect(rewritten(await proxy(req('/product/abc')))).toContain('/_product-not-found');
     expect(global.fetch).not.toHaveBeenCalled();
   });
 
   test('database unreachable or error -> no rewrite (the page still refuses hidden products itself)', async () => {
     global.fetch = vi.fn(() => Promise.reject(new Error('network')));
-    expect(rewritten(await middleware(req(`/product/${A}`)))).toBeNull();
+    expect(rewritten(await proxy(req(`/product/${A}`)))).toBeNull();
     global.fetch = vi.fn(() => Promise.resolve({ ok: false, json: () => Promise.resolve({}) }));
-    expect(rewritten(await middleware(req(`/product/${A}`)))).toBeNull();
+    expect(rewritten(await proxy(req(`/product/${A}`)))).toBeNull();
   });
 
   test('other pages are not checked', async () => {
     global.fetch = vi.fn();
-    await middleware(req('/shop'));
+    await proxy(req('/shop'));
     expect(global.fetch).not.toHaveBeenCalled();
   });
 });
