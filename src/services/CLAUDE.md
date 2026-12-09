@@ -2,18 +2,23 @@
 
 ## api.js — Main API Module
 
-Catalog operations live in `api/catalog.js` and delivery operations live in `api/delivery.js`.
-`api.js` re-exports those APIs for existing callers.
-
-All API modules auto-transform DB snake_case ↔ app camelCase.
-10-second timeout on all calls. `src/services/api.js` is the entry point for every caller; parts of it live in `src/services/api/` and are re-exported from `api.js` (import from `api.js`, not from the folder):
+`src/services/api.js` re-exports the APIs from `src/services/api/` for existing callers. Continue importing from `api.js`. The API modules map database snake_case fields to application camelCase where needed.
 
 | File | Contains |
 |------|----------|
 | `api/catalog.js` | `essentialDataAPI`, `categoriesAPI`, `productsAPI`, `isDefinitiveError`, `productSaveError` |
 | `api/delivery.js` | `pickupPointsAPI`, `shippingRatesAPI`, `DeliveryWriteError` |
-| `api/shared.js` | `fetchAllRows` (paged reads), `PUBLIC_REVIEW_COLUMNS` |
-| `api.js` | everything else (orders, reviews, users, settings, storage, …) |
+| `api/checkout.js` | `checkoutAPI`, `CheckoutError` and checkout request builders |
+| `api/orders.js` | `ordersAPI` |
+| `api/reviews.js` | `reviewsAPI` |
+| `api/users.js` | `usersAPI` |
+| `api/settings.js` | `settingsAPI` |
+| `api/storage.js` | `storageAPI` and storage path helpers |
+| `api/walkInCustomers.js` | `walkInCustomersAPI` |
+| `api/stockNotifications.js` | `stockNotificationsAPI`, `subscriptionMatches` |
+| `api/uzumClicks.js` | `uzumClicksAPI` |
+| `api/migration.js` | `migrationAPI` |
+| `api/shared.js` | `fetchAllRows`, `PUBLIC_REVIEW_COLUMNS` |
 
 ## Order and cart amounts (server)
 
