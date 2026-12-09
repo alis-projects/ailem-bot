@@ -8,7 +8,7 @@ import ProductCard from '../product/ProductCard';
 import { UserContext } from '../../context/UserContext';
 import { CartContext } from '../../context/CartContext';
 import { findCartVariant } from '../../utils/variants';
-import { AdminContext } from '../../context/AdminContext';
+import { CatalogContext } from '../../context/CatalogContext';
 import { checkoutItems } from '../../services/api';
 import { useCartQuote, CALCULATING_LABEL } from '../../hooks/useCartQuote';
 
@@ -18,7 +18,7 @@ const lineBlocks = (line) => Boolean(line) && line.status !== 'ok';
 
 const CartPage = ({ onNavigate }) => {
   const { cartItems, updateQuantity, removeFromCart } = useCart();
-  const { products } = useContext(AdminContext);
+  const { products } = useContext(CatalogContext);
   const { toggleFavorite, isFavorite } = useContext(UserContext);
   const { addToCart } = useContext(CartContext);
   const { featuredProducts } = useProducts();

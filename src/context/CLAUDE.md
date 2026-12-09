@@ -1,6 +1,6 @@
 # React Contexts
 
-7 contexts providing global state. All wrapped in `src/components/Providers.jsx`, mounted in `app/layout.jsx`.
+Global providers are composed in `src/components/Providers.jsx`, mounted in `app/layout.jsx`.
 
 ## Provider Order (Providers.jsx)
 
@@ -9,7 +9,7 @@ ErrorBoundary
   ToastProvider
     ConfirmProvider
       UserProvider
-        AdminProvider
+        AdminProvider (composes CatalogProvider, then the AdminContext bridge)
           PickupPointsProvider
             ShippingRatesProvider
               CartProvider
@@ -17,21 +17,20 @@ ErrorBoundary
                 <GlobalEffects />
 ```
 
+## CatalogContext
+
+Products, categories, reviews and catalog loading state. The storefront reads it directly. The catalog loads through `get_essential_data` in one DB call and merges the customer's own reviews asynchronously. `lightweight=true` omits `description`, `images` and `a_plus_content`. The product page fetches them on demand via `productsAPI.getById()`.
+
+`refreshCatalog()` refreshes products and categories without setting `loading`, so reconciling an admin write keeps the current form mounted. The explicit full reload still uses `loadCatalog({ lightweight: false })`.
+
 ## AdminContext
 
-Central data store. **Two-phase loading**:
-- **Phase 1** (essential): products + categories + reviews → `loading = false` → customers can browse
-- **Phase 2** (deferred): orders + users → loads silently ~1s later → `adminLoading = false`
-- Uses single RPC `get_essential_data(lightweight=true)` for Phase 1 (1 DB call, 3 tables)
-- `lightweight=true` omits `description`, `images`, `a_plus_content` — fetched on-demand via `productsAPI.getById()`
-- Context value wrapped in `useMemo` to prevent unnecessary re-renders
+For existing admin consumers, the bridge provides the same catalog fields and actions from `CatalogContext` alongside orders, users and their loading state. Orders and users load only when there is a Supabase Auth session. The catalog refresh on admin sign-in/sign-out still runs through this bridge.
 
 Key methods:
-- `addOrder(order)` — create order (used by CheckoutPage)
 - `updateOrderStatus(id, status)` — «Jo'natildi»/«Yetkazildi» only (approved → shipped → delivered), checked by the database via `admin_set_order_status` with the status the list shows; throws `.code` (`not_allowed` / `status_changed`) when refused; notifies the customer once. Payment, rejection and refunds use their own operations (`approveOrder`, `rejectOrder`, Payme, `confirmReturn`)
 - `updateUserBonusPoints(userId, delta)` — delta is positive (add) or negative (deduct)
 - `refreshUsers()` — reload users from DB
-- Category reordering: persisted to localStorage
 
 ## UserContext
 

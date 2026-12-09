@@ -68,15 +68,15 @@ describe('buildMyReviews', () => {
 const m = vi.hoisted(() => ({ navigate: vi.fn() }));
 vi.mock('../hooks/useOrders', () => ({ useOrders: () => ({ getUserOrders: () => orders }) }));
 import { UserContext } from '../context/UserContext';
-import { AdminContext } from '../context/AdminContext';
+import { CatalogContext } from '../context/CatalogContext';
 import MyReviewsPage from '../components/pages/MyReviewsPage';
 
 function renderPage(rv = reviews) {
   render(
     <UserContext.Provider value={{ user: { id: U } }}>
-      <AdminContext.Provider value={{ reviews: rv, products }}>
+      <CatalogContext.Provider value={{ reviews: rv, products }}>
         <MyReviewsPage onNavigate={m.navigate} />
-      </AdminContext.Provider>
+      </CatalogContext.Provider>
     </UserContext.Provider>
   );
 }

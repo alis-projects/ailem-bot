@@ -1,8 +1,8 @@
 import { useContext, useMemo } from 'react';
-import { AdminContext } from '../../context/AdminContext';
+import { CatalogContext } from '../../context/CatalogContext';
 
 const CategoryNavBar = ({ onNavigate, currentCategory }) => {
-  const { categories } = useContext(AdminContext);
+  const { categories } = useContext(CatalogContext);
 
   const visibleCategories = useMemo(() =>
     categories?.filter(c => c.visible !== false) || [],

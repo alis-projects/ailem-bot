@@ -2,7 +2,7 @@
 
 import { useContext, Suspense } from 'react';
 import { usePathname } from 'next/navigation';
-import { AdminContext } from '../../context/AdminContext';
+import { CatalogContext } from '../../context/CatalogContext';
 import Header from './Header';
 import Footer from './Footer';
 import BottomNav from './BottomNav';
@@ -19,7 +19,7 @@ function PageLoader() {
 }
 
 export default function ClientShopLayout({ children }) {
-  const { loading: adminLoading, error: adminError } = useContext(AdminContext);
+  const { loading, error } = useContext(CatalogContext);
   const pathname = usePathname();
   const onNavigate = useAppNavigate();
 
@@ -39,7 +39,7 @@ export default function ClientShopLayout({ children }) {
     isAdminPage || isLoginPage || isPaymentPage || isPaymentStatusPage || isCheckoutPage;
 
   // Show loading screen while data is being fetched
-  if (adminLoading) {
+  if (loading) {
     return (
       <div className="min-h-screen bg-gradient-to-br from-primary to-accent flex items-center justify-center">
         <div className="text-center">
@@ -56,7 +56,7 @@ export default function ClientShopLayout({ children }) {
   }
 
   // Show error screen if data loading failed
-  if (adminError) {
+  if (error) {
     return (
       <div className="min-h-screen bg-gray-50 flex items-center justify-center p-4">
         <div className="text-center max-w-md">
@@ -64,7 +64,7 @@ export default function ClientShopLayout({ children }) {
           <h2 className="text-gray-800 text-xl font-semibold mb-2">
             Ma&apos;lumotlarni yuklashda xatolik
           </h2>
-          <p className="text-gray-600 text-sm mb-4">{adminError}</p>
+          <p className="text-gray-600 text-sm mb-4">{error}</p>
           <button
             onClick={() => window.location.reload()}
             className="bg-primary text-white px-6 py-2 rounded-lg font-semibold hover:bg-gray-800 transition-colors"

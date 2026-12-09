@@ -12,18 +12,18 @@ vi.mock('../components/layout/Footer', () => ({ default: () => <div data-testid=
 vi.mock('../components/layout/BottomNav', () => ({ default: () => <div data-testid="bottom-nav" /> }));
 vi.mock('../components/common/TelegramChatButton', () => ({ default: () => <div data-testid="chat" /> }));
 
-import { AdminContext } from '../context/AdminContext';
+import { CatalogContext } from '../context/CatalogContext';
 import { UserContext } from '../context/UserContext';
 import ClientShopLayout from '../components/layout/ClientShopLayout';
 
 function renderAs(role, path = '/') {
   nav.path = path;
   return render(
-    <AdminContext.Provider value={{ loading: false, error: null }}>
+    <CatalogContext.Provider value={{ loading: false, error: null }}>
       <UserContext.Provider value={{ user: { id: 'u1', telegramId: 1, role } }}>
         <ClientShopLayout><div data-testid="page">page</div></ClientShopLayout>
       </UserContext.Provider>
-    </AdminContext.Provider>
+    </CatalogContext.Provider>
   );
 }
 

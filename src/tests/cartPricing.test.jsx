@@ -17,7 +17,7 @@ import ProductDetails from '../components/product/ProductDetails';
 import CartPage from '../components/pages/CartPage';
 import { UserContext } from '../context/UserContext';
 import { CartContext } from '../context/CartContext';
-import { AdminContext } from '../context/AdminContext';
+import { CatalogContext } from '../context/CatalogContext';
 
 // ---------------------------------------------------------------- catalog
 // Plain product, retail price changed from 120 000 (when it was put in the
@@ -56,11 +56,11 @@ describe('cart with products that share an old bulk threshold', () => {
     m.cart = cart();
     serverCatalog = MIXED;
     render(
-      <AdminContext.Provider value={{ products: MIXED }}>
+      <CatalogContext.Provider value={{ products: MIXED }}>
         <UserContext.Provider value={{ user: null, toggleFavorite: vi.fn(), isFavorite: () => false }}>
           <CartContext.Provider value={{ addToCart: vi.fn() }}><CartPage onNavigate={vi.fn()} /></CartContext.Provider>
         </UserContext.Provider>
-      </AdminContext.Provider>
+      </CatalogContext.Provider>
     );
     await waitFor(() => expect(screen.getAllByTestId('cart-subtotal')[0]).toHaveTextContent(formatPrice(310000)));
     expect(screen.getAllByTestId('line-total').map(node => node.textContent))
@@ -71,11 +71,11 @@ describe('cart with products that share an old bulk threshold', () => {
 
 describe('pages', () => {
   const ctx = (children) => (
-    <AdminContext.Provider value={{ products: PRODUCTS }}>
+    <CatalogContext.Provider value={{ products: PRODUCTS }}>
       <UserContext.Provider value={{ user: null, toggleFavorite: vi.fn(), isFavorite: () => false }}>
         <CartContext.Provider value={{ addToCart: vi.fn() }}>{children}</CartContext.Provider>
       </UserContext.Provider>
-    </AdminContext.Provider>
+    </CatalogContext.Provider>
   );
 
   test('cart page: an old line shows the current price, the subtotal equals the server', async () => {

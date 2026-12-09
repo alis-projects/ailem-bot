@@ -15,7 +15,7 @@ vi.mock('../lib/supabase-server', () => ({
   })
 }));
 
-import { AdminContext } from '../context/AdminContext';
+import { CatalogContext } from '../context/CatalogContext';
 import { UserContext } from '../context/UserContext';
 import { CartContext } from '../context/CartContext';
 import CartPage from '../components/pages/CartPage';
@@ -44,13 +44,13 @@ describe('cart helpers', () => {
 
 describe('CartPage', () => {
   const renderCart = (onNavigate = vi.fn()) => render(
-    <AdminContext.Provider value={{ products: m.products }}>
+    <CatalogContext.Provider value={{ products: m.products }}>
       <UserContext.Provider value={{ toggleFavorite: vi.fn(), isFavorite: () => false }}>
         <CartContext.Provider value={{ addToCart: vi.fn() }}>
           <CartPage onNavigate={onNavigate} />
         </CartContext.Provider>
       </UserContext.Provider>
-    </AdminContext.Provider>
+    </CatalogContext.Provider>
   );
   // the server catalog = the customer catalog (hidden products are not priced)
   beforeEach(() => { m.remove.mockClear(); global.fetch = fakeCartQuoteFetch(() => m.products); });

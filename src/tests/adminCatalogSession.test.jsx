@@ -24,9 +24,38 @@ vi.mock('../services/api', async (importOriginal) => ({
 }));
 
 import { AdminContext, AdminProvider } from '../context/AdminContext';
+import { CatalogContext, CatalogProvider } from '../context/CatalogContext';
+import { ordersAPI, usersAPI } from '../services/api';
 
 let latest;
 function Probe() { latest = useContext(AdminContext); return null; }
+
+test('the catalog works independently and refreshes without loading customer data or resetting its loading state', async () => {
+  let catalog;
+  function CatalogProbe() { catalog = useContext(CatalogContext); return null; }
+
+  ordersAPI.getAll.mockClear();
+  usersAPI.getAll.mockClear();
+  m.getAll.mockReset().mockResolvedValueOnce({ products: [{ id: 'p' }], categories: [], reviews: [{ id: 'r' }] });
+  render(<CatalogProvider><CatalogProbe /></CatalogProvider>);
+  await waitFor(() => expect(catalog.loading).toBe(false));
+  expect(catalog.products).toEqual([{ id: 'p' }]);
+  expect(m.getAll).toHaveBeenCalledWith({ lightweight: true });
+
+  let resolveRefresh;
+  m.getAll.mockReturnValueOnce(new Promise(resolve => { resolveRefresh = resolve; }));
+  const refreshed = catalog.refreshCatalog();
+  expect(catalog.loading).toBe(false);
+  await act(async () => {
+    resolveRefresh({ products: [{ id: 'p', stock: 5 }], categories: [], reviews: [] });
+    await refreshed;
+  });
+  expect(m.getAll).toHaveBeenCalledWith({ lightweight: false });
+  expect(catalog.products).toEqual([{ id: 'p', stock: 5 }]);
+  expect(catalog.reviews).toEqual([{ id: 'r' }]);
+  expect(ordersAPI.getAll).not.toHaveBeenCalled();
+  expect(usersAPI.getAll).not.toHaveBeenCalled();
+});
 
 describe('AdminProvider catalog and the admin session', () => {
   test('sign-in reloads the catalog (hidden products appear), sign-out reloads it again (they disappear)', async () => {
