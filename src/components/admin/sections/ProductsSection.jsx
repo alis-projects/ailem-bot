@@ -1,7 +1,5 @@
 import { useState, useContext, useMemo, useEffect, useRef } from 'react';
 import dynamic from 'next/dynamic';
-const ReactQuill = dynamic(() => import('react-quill'), { ssr: false });
-import 'react-quill/dist/quill.snow.css';
 import { marked } from 'marked';
 import {
   Edit, Trash2, Copy, Plus, ChevronRight, Upload, AlertTriangle, X, Download, Search, ImagePlus, Eye, EyeOff, Send
@@ -18,6 +16,8 @@ import { notifyProductBackInStock } from '../../../services/stockNotifications';
 import APlusEditor from '../shared/APlusEditor';
 import { newDuplicateSkus, duplicateSkuMessage, normalizeSku } from '../../../utils/variantSku';
 import { emptyProductForm, productToForm, productImages, stockError, formSnapshot } from '../../../utils/productForm';
+
+const RichTextEditor = dynamic(() => import('../shared/RichTextEditor'), { ssr: false });
 
 // Configure marked for proper line breaks
 marked.setOptions({
@@ -833,27 +833,12 @@ const ProductsSection = () => {
               </div>
 
               <div className="md:col-span-2">
-                <label className="a-muted" style={{ display: 'block', fontSize: 12.5, fontWeight: 500, marginBottom: 8 }}>Tavsif</label>
-                <ReactQuill
-                  theme="snow"
+                <div className="a-muted" style={{ fontSize: 12.5, fontWeight: 500, marginBottom: 8 }}>Tavsif</div>
+                <RichTextEditor
+                  label="Tavsif"
                   value={formData.description || ''}
-                  onChange={(value, _delta, source) => {
-                    // Quill also reports its own normalisation of the loaded
-                    // HTML ('api'/'silent'); only the admin's edits change the form
-                    if (source && source !== 'user') return;
-                    setFormData(prev => (prev.description === value ? prev : { ...prev, description: value }));
-                  }}
-                  modules={{
-                    toolbar: [
-                      ['bold', 'italic', 'underline'],
-                      [{ 'list': 'ordered'}, { 'list': 'bullet' }],
-                      ['clean']
-                    ]
-                  }}
-                  formats={['bold', 'italic', 'underline', 'list', 'bullet']}
+                  onChange={(value) => setFormData(prev => (prev.description === value ? prev : { ...prev, description: value }))}
                   placeholder="Mahsulot haqida batafsil ma'lumot..."
-                  className="rounded-lg"
-                  style={{ background: 'var(--surface)' }}
                 />
               </div>
 

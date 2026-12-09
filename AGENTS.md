@@ -23,7 +23,7 @@
 - **State**: React Context API (7 contexts — no Redux)
 - **Backend**: Supabase PostgreSQL + Storage
 - **Payments**: Payme (active), Click.uz (disabled in UI)
-- **Other**: React Quill (rich text editor), Vitest (tests)
+- **Other**: Quill 2 (product description editor), Vitest (tests)
 
 ## Quick Commands
 
