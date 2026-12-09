@@ -61,6 +61,7 @@ describe('«Ommabop» and recommendations follow the same numbers', () => {
 // «Ommabop» sort in useProducts
 import { act } from '@testing-library/react';
 import { AdminContext } from '../context/AdminContext';
+import { CatalogContext } from '../context/CatalogContext';
 import { useProducts } from '../hooks/useProducts';
 
 test('«Ommabop»: more approved reviews first, then higher average', async () => {
@@ -68,7 +69,7 @@ test('«Ommabop»: more approved reviews first, then higher average', async () =
   let hook = null;
   const Probe = () => { hook = useProducts(); return null; };
   const value = { products: [withReviewStats(A), withReviewStats(Z), C, withReviewStats(B)], orders: [], categories: [], loading: false };
-  render(<AdminContext.Provider value={value}><Probe /></AdminContext.Provider>);
+  render(<AdminContext.Provider value={{ orders: value.orders }}><CatalogContext.Provider value={value}><Probe /></CatalogContext.Provider></AdminContext.Provider>);
   await act(async () => { hook.setSortBy('popular'); });
   expect(hook.products.map(p => p.id)).toEqual(['b', 'c', 'z', 'a']);
 });

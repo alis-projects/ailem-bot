@@ -2,7 +2,7 @@ import { useContext, useEffect, useState, useCallback } from 'react';
 import { t } from "../../utils/translation-fallback";
 import { Truck, Shield } from 'lucide-react';
 import { UserContext } from '../../context/UserContext';
-import { AdminContext } from '../../context/AdminContext';
+import { CatalogContext } from '../../context/CatalogContext';
 import { CartContext } from '../../context/CartContext';
 import ProductCard from '../product/ProductCard';
 import SkeletonCard from '../common/SkeletonCard';
@@ -13,7 +13,7 @@ import { loadFromLocalStorage, saveToLocalStorage, parseSaleEnd } from '../../ut
 import { useProducts } from '../../hooks/useProducts';
 
 const HomePage = ({ onNavigate, ssrProducts, ssrCategories, ssrBanners, ssrSaleTimer }) => {
-  const { categories, loading } = useContext(AdminContext);
+  const { categories, loading } = useContext(CatalogContext);
   const { toggleFavorite, isFavorite } = useContext(UserContext);
   const { addToCart } = useContext(CartContext);
   const { featuredProducts } = useProducts();

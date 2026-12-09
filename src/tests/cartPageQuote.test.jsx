@@ -12,7 +12,7 @@ vi.mock('../hooks/useProducts', () => ({ useProducts: () => ({ featuredProducts:
 vi.mock('../lib/supabase', () => ({ supabase: {} }));
 
 import CartPage from '../components/pages/CartPage';
-import { AdminContext } from '../context/AdminContext';
+import { CatalogContext } from '../context/CatalogContext';
 import { UserContext } from '../context/UserContext';
 import { CartContext } from '../context/CartContext';
 import { formatPrice } from '../utils/helpers';
@@ -28,11 +28,11 @@ const answerFor = (init) => cartQuoteAnswer(JSON.parse(init.body), SERVER_CATALO
 const deferred = () => { let resolve; const promise = new Promise(r => { resolve = r; }); return { promise, resolve }; };
 
 const page = () => (
-  <AdminContext.Provider value={{ products: CLIENT_CATALOG }}>
+  <CatalogContext.Provider value={{ products: CLIENT_CATALOG }}>
     <UserContext.Provider value={{ user: null, toggleFavorite: vi.fn(), isFavorite: () => false }}>
       <CartContext.Provider value={{ addToCart: vi.fn() }}><CartPage onNavigate={vi.fn()} /></CartContext.Provider>
     </UserContext.Provider>
-  </AdminContext.Provider>
+  </CatalogContext.Provider>
 );
 const subtotal = () => screen.getAllByTestId('cart-subtotal')[0];
 const checkoutButtons = () => screen.getAllByRole('button').filter(b => /Hisoblanmoqda|rasmiylashtirish|checkout|buyurtma/i.test(b.textContent));
@@ -132,11 +132,11 @@ describe('CartPage: server amounts', () => {
   });
 
   const pageWith = (catalog) => (
-    <AdminContext.Provider value={{ products: catalog }}>
+    <CatalogContext.Provider value={{ products: catalog }}>
       <UserContext.Provider value={{ user: null, toggleFavorite: vi.fn(), isFavorite: () => false }}>
         <CartContext.Provider value={{ addToCart: vi.fn() }}><CartPage onNavigate={vi.fn()} /></CartContext.Provider>
       </UserContext.Provider>
-    </AdminContext.Provider>
+    </CatalogContext.Provider>
   );
   const OTHER = { id: '00000000-0000-4000-8000-0000000000c9', name: 'Boshqa', price: 1000, stock: 5, visible: true, variants: [] };
 

@@ -6,12 +6,12 @@ import ProductCard from '../product/ProductCard';
 import SkeletonCard from '../common/SkeletonCard';
 import CustomDropdown from '../common/CustomDropdown';
 import { useProducts } from '../../hooks/useProducts';
-import { AdminContext } from '../../context/AdminContext';
+import { CatalogContext } from '../../context/CatalogContext';
 import { UserContext } from '../../context/UserContext';
 import { CartContext } from '../../context/CartContext';
 
 const ShopPage = ({ onNavigate, initialCategory, initialSearch }) => {
-  const { categories, loading } = useContext(AdminContext);
+  const { categories, loading } = useContext(CatalogContext);
   const { toggleFavorite, isFavorite, favorites } = useContext(UserContext);
   const { addToCart } = useContext(CartContext);
 
@@ -151,7 +151,7 @@ const ShopPage = ({ onNavigate, initialCategory, initialSearch }) => {
       const suggestions = new Set();
 
       // Extract matching tags, product names, and categories
-      // Note: products are already localized by AdminContext based on current language
+      // Note: products are already localized by CatalogContext based on current language
       allProducts.filter(product => product.visible !== false).forEach(product => {
         // Match product name (already localized by API)
         if (product.name && product.name.toLowerCase().includes(query)) {

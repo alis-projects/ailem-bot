@@ -1,5 +1,6 @@
 import { useContext, useState, useMemo, useEffect } from 'react';
 import { AdminContext } from '../context/AdminContext';
+import { CatalogContext } from '../context/CatalogContext';
 import { loadFromLocalStorage, saveToLocalStorage } from '../utils/helpers';
 import { isProductAvailable } from '../utils/variants';
 import { t } from '../utils/translation-fallback';
@@ -10,7 +11,8 @@ let featuredProductsCache = null;
 let featuredHadOrders = false;
 
 export const useProducts = () => {
-  const { products, orders, categories, loading, error } = useContext(AdminContext);
+  const { products, categories, loading, error } = useContext(CatalogContext);
+  const { orders } = useContext(AdminContext); // featured-product sales ranking until the admin data split
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState(() => {
     return loadFromLocalStorage('selectedCategory', t('shop.all'));

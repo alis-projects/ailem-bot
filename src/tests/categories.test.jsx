@@ -5,6 +5,7 @@ import React, { useContext } from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { AdminContext, AdminProvider } from '../context/AdminContext';
+import { CatalogContext } from '../context/CatalogContext';
 import Panel from '../components/pages/DesktopAdminPanel';
 import { useProducts } from '../hooks/useProducts';
 import CategoryNavBar from '../components/layout/CategoryNavBar';
@@ -615,7 +616,7 @@ describe('preserved behaviour', () => {
 
   test('customer navigation excludes hidden categories and passes selected name', () => {
     const onNavigate = vi.fn();
-    render(<AdminContext.Provider value={{ categories: cats }}><CategoryNavBar onNavigate={onNavigate} /></AdminContext.Provider>);
+    render(<CatalogContext.Provider value={{ categories: cats }}><CategoryNavBar onNavigate={onNavigate} /></CatalogContext.Provider>);
     expect(screen.queryByText('Audit B')).not.toBeInTheDocument();
     fireEvent.click(screen.getByText('Audit A'));
     expect(onNavigate).toHaveBeenCalledWith('shop', { category: 'Audit A' });

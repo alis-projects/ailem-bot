@@ -3,7 +3,7 @@ import { t } from "../../utils/translation-fallback";
 import { ChevronLeft, Star, Package, Clock, CheckCircle } from 'lucide-react';
 import { UserContext } from '../../context/UserContext';
 import { useOrders } from '../../hooks/useOrders';
-import { AdminContext } from '../../context/AdminContext';
+import { CatalogContext } from '../../context/CatalogContext';
 import { formatDate } from '../../utils/helpers';
 import { buildMyReviews, RECEIVED_STATUSES } from '../../utils/myReviews';
 
@@ -14,7 +14,7 @@ import { buildMyReviews, RECEIVED_STATUSES } from '../../utils/myReviews';
 const MyReviewsPage = ({ onNavigate }) => {
   const { user } = useContext(UserContext);
   const { getUserOrders } = useOrders();
-  const { reviews, products } = useContext(AdminContext);
+  const { reviews, products } = useContext(CatalogContext);
   const userOrders = getUserOrders();
   const receivedOrders = userOrders.filter(order => RECEIVED_STATUSES.includes(order.status));
 

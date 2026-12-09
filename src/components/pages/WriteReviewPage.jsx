@@ -2,13 +2,13 @@ import { useState, useContext } from 'react';
 import { t } from "../../utils/translation-fallback";
 import { Star, Camera, X } from 'lucide-react';
 import { UserContext } from '../../context/UserContext';
-import { AdminContext } from '../../context/AdminContext';
+import { CatalogContext } from '../../context/CatalogContext';
 import { useBackButton } from '../../hooks/useBackButton';
 import { useToast } from '../../context/ToastContext';
 
 const WriteReviewPage = ({ onNavigate, pageData }) => {
   const { user } = useContext(UserContext);
-  const { addReview } = useContext(AdminContext);
+  const { addReview } = useContext(CatalogContext);
   const toast = useToast();
 
   // Use native Telegram BackButton

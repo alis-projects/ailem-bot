@@ -1,12 +1,12 @@
 import { useContext, useMemo } from 'react';
 import { t } from "../../utils/translation-fallback";
-import { AdminContext } from '../../context/AdminContext';
+import { CatalogContext } from '../../context/CatalogContext';
 import { UserContext } from '../../context/UserContext';
 import ProductCard from './ProductCard';
 import { getSameCategoryProducts } from '../../utils/recommendations';
 
 const RelatedProducts = ({ currentProduct, onNavigate }) => {
-  const { products } = useContext(AdminContext);
+  const { products } = useContext(CatalogContext);
   const { toggleFavorite, isFavorite } = useContext(UserContext);
 
   // Get related products from the same category

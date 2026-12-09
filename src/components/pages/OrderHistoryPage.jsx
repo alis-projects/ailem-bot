@@ -4,12 +4,12 @@ import { Package, ChevronLeft } from 'lucide-react';
 import { useOrders } from '../../hooks/useOrders';
 import { formatPrice, formatDate, getStatusColor } from '../../utils/helpers';
 import { UserContext } from '../../context/UserContext';
-import { AdminContext } from '../../context/AdminContext';
+import { CatalogContext } from '../../context/CatalogContext';
 import { itemProductId, RECEIVED_STATUSES } from '../../utils/myReviews';
 
 const OrderHistoryPage = ({ onNavigate }) => {
   const { user } = useContext(UserContext);
-  const { reviews } = useContext(AdminContext);
+  const { reviews } = useContext(CatalogContext);
   const { getUserOrders } = useOrders();
   const userOrders = getUserOrders();
 
