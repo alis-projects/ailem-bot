@@ -69,28 +69,12 @@ vi.mock('../context/ToastContext', () => ({ useToast: () => m.toast }));
 vi.mock('../context/ConfirmContext', () => ({ useConfirm: () => m.confirm }));
 vi.mock('../services/stockNotifications', () => ({ notifyProductBackInStock: vi.fn() }));
 vi.mock('../utils/csvExport', () => ({ exportProducts: vi.fn() }));
-// Rich-text editor stand-in: a plain textarea bound to value/onChange
-// Rich-text editor stand-in that behaves like react-quill v2: a new `value`
-// is applied while the component still holds the PREVIOUS props, and Quill
-// reports its normalisation (empty → '<p><br></p>') through that previous
-// onChange with source 'api'. Typing reports source 'user'.
-vi.mock('next/dynamic', async () => {
-  const { useLayoutEffect, useRef } = await import('react');
-  return {
-    default: () => function QuillStub({ value, onChange }) {
-      const prev = useRef({ onChange });
-      const content = useRef(value); // what the editor holds
-      useLayoutEffect(() => {
-        if (value !== content.current) {
-          content.current = value ? value : '<p><br></p>';
-          if (content.current !== value) prev.current.onChange(content.current, null, 'api');
-        }
-        prev.current = { onChange };
-      });
-      return <textarea aria-label="Tavsif" value={value} onChange={(e) => { content.current = e.target.value; onChange(e.target.value, null, 'user'); }} />;
-    }
-  };
-});
+// The real Quill load and change behavior is covered in richTextEditor.test.
+vi.mock('next/dynamic', () => ({
+  default: () => function RichTextEditorStub({ value, onChange, label }) {
+    return <textarea aria-label={label} value={value} onChange={event => onChange(event.target.value)} />;
+  }
+}));
 vi.mock('../components/admin/shared/APlusEditor', () => ({
   default: ({ value }) => <div data-testid="aplus">{JSON.stringify(value)}</div>
 }));

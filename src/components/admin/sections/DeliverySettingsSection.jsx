@@ -1,7 +1,4 @@
 import React, { useState, useContext, useEffect, useMemo, useRef } from 'react';
-import dynamic from 'next/dynamic';
-const ReactQuill = dynamic(() => import('react-quill'), { ssr: false });
-import 'react-quill/dist/quill.snow.css';
 import { marked } from 'marked';
 
 // Configure marked for proper line breaks
