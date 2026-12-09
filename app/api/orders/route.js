@@ -24,7 +24,8 @@
 import { NextResponse } from 'next/server';
 import { randomInt, randomUUID } from 'crypto';
 import { newStatusToken } from '../../../src/lib/orderStatusToken';
-import { createServerSupabaseClient } from '../../../src/lib/supabase-server';
+import { getAdminDb } from '../../../src/lib/http/auth';
+import { jsonError } from '../../../src/lib/http/response';
 import { rateLimit } from '../../../src/lib/rate-limit';
 import { priceOrder, PricingError } from '../../../src/lib/orderPricing';
 import { loadPricingData, parseLines, resolveDelivery } from '../../../src/lib/orderRequest';
@@ -34,7 +35,8 @@ export const dynamic = 'force-dynamic';
 
 const STATUS_BY_CODE = { SESSION_REQUIRED: 401, OUT_OF_STOCK: 409, DELIVERY_RATE_UNAVAILABLE: 409 };
 
-const bad = (code, message, status = 400, extra = {}) => NextResponse.json({ error: code, message, ...extra }, { status });
+const bad = (code, message, status = 400, { details, ...extra } = {}) =>
+  jsonError(code, status, { details, body: { message, ...extra } });
 
 async function loadAndPrice(request, supabase, body) {
   const account = body?.account;
@@ -84,7 +86,7 @@ export async function POST(request) {
 
   let supabase;
   try {
-    supabase = createServerSupabaseClient();
+    supabase = getAdminDb();
   } catch (e) {
     console.error('orders: server client unavailable', e);
     return bad('SERVER_NOT_CONFIGURED', 'Server sozlanmagan', 500);
@@ -171,7 +173,7 @@ export async function POST(request) {
 export async function GET() {
   let serviceRole = false;
   try {
-    createServerSupabaseClient();
+    getAdminDb();
     serviceRole = true;
   } catch {
     serviceRole = false;

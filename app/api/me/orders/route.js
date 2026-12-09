@@ -1,24 +1,27 @@
 // The signed-in customer's own orders (server-verified session cookie).
 //   GET /api/me/orders -> 200 { orders } | 401
 import { NextResponse } from 'next/server';
-import { createServerSupabaseClient } from '../../../../src/lib/supabase-server';
+import { withCustomer } from '../../../../src/lib/http/auth';
+import { jsonError } from '../../../../src/lib/http/response';
 import { rateLimit } from '../../../../src/lib/rate-limit';
-import { getSessionUser } from '../../../../src/lib/customerSession';
+import { ownerOrder } from '../../../../src/lib/selfService';
 
 export const dynamic = 'force-dynamic';
 
+const loadOrders = withCustomer(async (_request, { supabase, customer }) => {
+  const { data, error } = await supabase.from('orders').select('*')
+    .eq('user_id', String(customer.id)).order('created_at', { ascending: false });
+  if (error) throw error;
+  return NextResponse.json({ orders: (data || []).map(ownerOrder) });
+});
+
 export async function GET(request) {
   const { success } = rateLimit(request, { maxRequests: 60, windowMs: 60_000 });
-  if (!success) return NextResponse.json({ error: 'RATE_LIMITED' }, { status: 429 });
+  if (!success) return jsonError('RATE_LIMITED', 429);
   try {
-    const supabase = createServerSupabaseClient();
-    const user = await getSessionUser(request, supabase);
-    if (!user) return NextResponse.json({ error: 'SESSION_REQUIRED' }, { status: 401 });
-    const { data, error } = await supabase.from('orders').select('*').eq('user_id', String(user.id)).order('created_at', { ascending: false });
-    if (error) throw error;
-    return NextResponse.json({ orders: data || [] });
+    return await loadOrders(request);
   } catch (e) {
     console.error('me/orders: GET failed', e);
-    return NextResponse.json({ error: 'SERVER_ERROR' }, { status: 500 });
+    return jsonError('SERVER_ERROR', 500);
   }
 }

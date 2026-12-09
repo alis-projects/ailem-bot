@@ -7,6 +7,7 @@
 // cannot read or forge it; server routes (e.g. /api/orders) take the buyer's
 // identity from it instead of from ids in the request body.
 import crypto from 'crypto';
+import { readCookie } from './http/request';
 
 export const SESSION_COOKIE = 'ailem_session';
 export const SESSION_TTL_SECONDS = 30 * 24 * 60 * 60;
@@ -58,12 +59,7 @@ export function sessionCookieOptions(request, maxAge = SESSION_TTL_SECONDS) {
 }
 
 export function readSessionToken(request) {
-  const header = request.headers.get('cookie') || '';
-  for (const part of header.split(';')) {
-    const i = part.indexOf('=');
-    if (i > 0 && part.slice(0, i).trim() === SESSION_COOKIE) return decodeURIComponent(part.slice(i + 1).trim());
-  }
-  return null;
+  return readCookie(request, SESSION_COOKIE);
 }
 
 // Resolve the signed-in customer: valid token AND the users row still has the

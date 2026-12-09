@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
-import { createServerSupabaseClient } from '../../../../../src/lib/supabase-server';
-import { checkAdmin } from '../../../../../src/lib/adminAuth';
+import { withAdmin } from '../../../../../src/lib/http/auth';
+import { jsonError } from '../../../../../src/lib/http/response';
 import { cleanupReviewPhotos } from '../../../../../src/lib/reviewPhotoCleanup';
 
 // POST /api/admin/review-photos/cleanup — admins only (Authorization: Bearer
@@ -13,10 +13,7 @@ export const dynamic = 'force-dynamic';
 
 const NO_STORE = { 'Cache-Control': 'no-store' };
 
-export async function POST(request) {
-  const supabase = createServerSupabaseClient({ noStore: true });
-  const admin = await checkAdmin(request, supabase);
-  if (admin.status) return NextResponse.json({ error: admin.status === 403 ? 'forbidden' : 'unauthorized' }, { status: admin.status, headers: NO_STORE });
+export const POST = withAdmin(async (request, { supabase }) => {
   let body = {};
   try { body = await request.json(); } catch { /* empty body = dry run */ }
   try {
@@ -24,6 +21,8 @@ export async function POST(request) {
     return NextResponse.json({ report }, { status: report.errors.length ? 207 : 200, headers: NO_STORE });
   } catch (err) {
     console.error('review-photos cleanup:', err?.message);
-    return NextResponse.json({ error: 'failed' }, { status: 500, headers: NO_STORE });
+    return jsonError('failed', 500, { headers: NO_STORE });
   }
-}
+}, {
+  onDenied: (status) => jsonError(status === 403 ? 'forbidden' : 'unauthorized', status, { headers: NO_STORE }),
+});

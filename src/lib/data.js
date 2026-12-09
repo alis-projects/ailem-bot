@@ -1,3 +1,4 @@
+import { UUID_RE } from './http/request';
 import * as React from 'react';
 import { createServerSupabaseClient } from './supabase-server';
 import { withReviewStats } from '../utils/reviewStats';
@@ -68,7 +69,6 @@ export async function getEssentialData({ lightweight = true } = {}) {
   };
 }
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // A product a CUSTOMER may see: null when it does not exist or is hidden
 // (visible === false). The server client uses the service role, which

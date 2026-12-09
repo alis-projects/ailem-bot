@@ -6,26 +6,19 @@
 // sees it in Telegram and in the panel — does not let anyone open the dialog.
 // The client never chooses the dialog: routes ignore any session_id it sends.
 import crypto from 'crypto';
+import { readCookie } from './http/request';
 
 export const SUPPORT_COOKIE = 'ailem_support';
 export const SUPPORT_TTL_SECONDS = 180 * 24 * 60 * 60;
 const TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;          // 32 random bytes, base64url
-export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function newSupportToken() {
   return crypto.randomBytes(32).toString('base64url');
 }
 
 export function readSupportToken(request) {
-  const header = request.headers.get('cookie') || '';
-  for (const part of header.split(';')) {
-    const i = part.indexOf('=');
-    if (i > 0 && part.slice(0, i).trim() === SUPPORT_COOKIE) {
-      const v = decodeURIComponent(part.slice(i + 1).trim());
-      return TOKEN_RE.test(v) ? v : null;
-    }
-  }
-  return null;
+  const token = readCookie(request, SUPPORT_COOKIE);
+  return token && TOKEN_RE.test(token) ? token : null;
 }
 
 // UUID-shaped (v4 bits) id of the dialog that belongs to `token`

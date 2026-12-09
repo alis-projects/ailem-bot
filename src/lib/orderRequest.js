@@ -1,3 +1,4 @@
+import { UUID_RE } from './http/request';
 // Server-side request handling shared by POST /api/orders (quote/create) and
 // POST /api/cart/quote, so both price a cart by the same rules
 // (src/lib/orderPricing.js) from the same live data. Everything here only
@@ -6,7 +7,6 @@ import { PricingError, SELF_PICKUP_COURIER, MAX_LINES } from './orderPricing';
 
 export const SELF_PICKUP_ADDRESS = 'Yunusobod-19, 44 dom, Toshkent';
 export const TASHKENT_DISTRICTS = ['Bektemir', 'Chilonzor', 'Mirobod', "Mirzo Ulug'bek", 'Sergeli', 'Shayxontohur', 'Uchtepa', 'Yashnobod', 'Yakkasaroy', 'Yunusobod', 'Olmazor'];
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export const str = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 

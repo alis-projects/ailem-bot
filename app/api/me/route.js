@@ -7,20 +7,15 @@
 // secure-users.sql). The identity comes from the session cookie, never from
 // the request. Bonus balance, role, totals and referrals are NOT writable here.
 import { NextResponse } from 'next/server';
-import { createServerSupabaseClient } from '../../../src/lib/supabase-server';
+import { withCustomer } from '../../../src/lib/http/auth';
 import { rateLimit } from '../../../src/lib/rate-limit';
-import { getSessionUser } from '../../../src/lib/customerSession';
+import { jsonError } from '../../../src/lib/http/response';
 import { SELF_COLUMNS, validatePatch } from '../../../src/lib/selfService';
 
 export const dynamic = 'force-dynamic';
 
-const bad = (code, message, status = 400) => NextResponse.json({ error: code, message }, { status });
-
-async function sessionAndClient(request) {
-  const supabase = createServerSupabaseClient();
-  const user = await getSessionUser(request, supabase);
-  return { supabase, user };
-}
+const bad = (code, message, status = 400) => jsonError(code, status, { body: { message } });
+const sessionRequired = () => bad('SESSION_REQUIRED', 'Tizimga kiring', 401);
 
 async function loadSelf(supabase, id) {
   const { data, error } = await supabase.from('users').select(SELF_COLUMNS).eq('id', id).maybeSingle();
@@ -28,20 +23,36 @@ async function loadSelf(supabase, id) {
   return data;
 }
 
+const readProfile = withCustomer(async (_request, { supabase, customer }) => {
+  const self = await loadSelf(supabase, customer.id);
+  if (!self) return sessionRequired();
+  return NextResponse.json({ user: self });
+}, { onMissing: sessionRequired });
+
 export async function GET(request) {
   const { success } = rateLimit(request, { maxRequests: 60, windowMs: 60_000 });
   if (!success) return bad('RATE_LIMITED', "Juda ko'p so'rov", 429);
   try {
-    const { supabase, user } = await sessionAndClient(request);
-    if (!user) return bad('SESSION_REQUIRED', 'Tizimga kiring', 401);
-    const self = await loadSelf(supabase, user.id);
-    if (!self) return bad('SESSION_REQUIRED', 'Tizimga kiring', 401);
-    return NextResponse.json({ user: self });
+    return await readProfile(request);
   } catch (e) {
     console.error('me: GET failed', e);
     return bad('SERVER_ERROR', 'Xatolik yuz berdi', 500);
   }
 }
+
+const updateProfile = withCustomer(async (_request, { supabase, customer, patch }) => {
+  if (patch.referred_by !== undefined) {
+    // Set once, to an existing code that is not the customer's own
+    const self = await loadSelf(supabase, customer.id);
+    const { data: ref } = await supabase.from('users').select('id').eq('referral_code', patch.referred_by).maybeSingle();
+    if (self?.referred_by || !ref || ref.id === customer.id) delete patch.referred_by;
+  }
+  if (Object.keys(patch).length) {
+    const { error: upErr } = await supabase.from('users').update(patch).eq('id', customer.id);
+    if (upErr) throw upErr;
+  }
+  return NextResponse.json({ user: await loadSelf(supabase, customer.id) });
+}, { onMissing: sessionRequired });
 
 export async function PATCH(request) {
   const { success } = rateLimit(request, { maxRequests: 60, windowMs: 60_000 });
@@ -55,19 +66,7 @@ export async function PATCH(request) {
   const { patch, error } = validatePatch(body);
   if (error) return bad(error, "Noto'g'ri so'rov");
   try {
-    const { supabase, user } = await sessionAndClient(request);
-    if (!user) return bad('SESSION_REQUIRED', 'Tizimga kiring', 401);
-    if (patch.referred_by !== undefined) {
-      // Set once, to an existing code that is not the customer's own
-      const self = await loadSelf(supabase, user.id);
-      const { data: ref } = await supabase.from('users').select('id').eq('referral_code', patch.referred_by).maybeSingle();
-      if (self?.referred_by || !ref || ref.id === user.id) delete patch.referred_by;
-    }
-    if (Object.keys(patch).length) {
-      const { error: upErr } = await supabase.from('users').update(patch).eq('id', user.id);
-      if (upErr) throw upErr;
-    }
-    return NextResponse.json({ user: await loadSelf(supabase, user.id) });
+    return await updateProfile(request, { patch });
   } catch (e) {
     console.error('me: PATCH failed', e);
     return bad('SERVER_ERROR', 'Xatolik yuz berdi', 500);

@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server';
+import { UUID_RE } from '../../../../src/lib/http/request';
 import { createServerSupabaseClient } from '../../../../src/lib/supabase-server';
 import { checkAdmin } from '../../../../src/lib/adminAuth';
-import { readSupportToken, sessionIdFromToken, UUID_RE } from '../../../../src/lib/supportSession';
+import { readSupportToken, sessionIdFromToken } from '../../../../src/lib/supportSession';
 
 // GET /api/support/messages
 //   visitor:  no query — the messages of the visitor's own dialog (support cookie)
