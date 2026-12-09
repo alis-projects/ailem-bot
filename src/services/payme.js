@@ -6,7 +6,7 @@ import { loadFromLocalStorage } from '../utils/helpers';
 const getPaymeConfig = () => {
   return {
     merchantId: process.env.NEXT_PUBLIC_PAYME_MERCHANT_ID || loadFromLocalStorage('paymeMerchantId'),
-    testMode: process.env.NEXT_PUBLIC_PAYME_TEST_MODE !== 'false', // Default to test mode
+    testMode: process.env.NEXT_PUBLIC_PAYME_TEST_MODE === 'true',
     returnUrl: process.env.NEXT_PUBLIC_APP_URL || window.location.origin,
   };
 };
