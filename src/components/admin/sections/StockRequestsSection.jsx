@@ -1,82 +1,78 @@
-import React, { useState, useEffect } from 'react';
+import React, { useContext, useEffect, useEffectEvent, useMemo, useState } from 'react';
 import { AlertCircle, RotateCw } from 'lucide-react';
 import { supabase } from '../../../lib/supabase';
+import { CatalogContext } from '../../../context/CatalogContext';
 import { useToast } from '../../../context/ToastContext';
 import { formatPrice } from '../../../utils/helpers';
 
 const StockRequestsSection = () => {
-  const [stockRequests, setStockRequests] = useState([]);
+  const { products, loading: catalogLoading, error: catalogError } = useContext(CatalogContext);
+  const [requests, setRequests] = useState([]);
   const [loading, setLoading] = useState(true);
   const [expandedProduct, setExpandedProduct] = useState(null);
   const toast = useToast();
+  const showLoadError = useEffectEvent(() => toast.error("Zaxira so'rovlarini yuklashda xatolik"));
 
   useEffect(() => {
-    fetchStockRequests();
+    let cancelled = false;
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 10000);
+
+    async function loadRequests() {
+      try {
+        // The admin catalog already has product metadata. Keep this query
+        // independent of the browser's column privileges on products.
+        const { data, error } = await supabase
+          .from('stock_notifications')
+          .select('id, product_id, variant_color, variant_size, created_at, users:user_id (name, phone, telegram_id)')
+          .eq('notified', false)
+          .order('created_at', { ascending: false })
+          .abortSignal(controller.signal);
+
+        if (error) throw error;
+        if (!cancelled) setRequests(data || []);
+      } catch (error) {
+        if (cancelled) return;
+        console.error('Error fetching stock requests:', error);
+        if (!error.message?.includes('does not exist')) {
+          showLoadError();
+        }
+      } finally {
+        clearTimeout(timeout);
+        if (!cancelled) setLoading(false);
+      }
+    }
+
+    loadRequests();
+    return () => {
+      cancelled = true;
+      clearTimeout(timeout);
+      controller.abort();
+    };
   }, []);
 
-  const fetchStockRequests = async () => {
-    try {
-      setLoading(true);
-
-      // Add timeout to prevent infinite loading
-      const timeoutPromise = new Promise((_, reject) =>
-        setTimeout(() => reject(new Error('Request timeout')), 10000)
-      );
-
-      const fetchPromise = supabase
-        .from('stock_notifications')
-        .select(`
-          *,
-          users:user_id (
-            id,
-            name,
-            phone,
-            telegram_id
-          ),
-          products:product_id (
-            id,
-            name,
-            image,
-            price
-          )
-        `)
-        .eq('notified', false)
-        .order('created_at', { ascending: false });
-
-      const { data, error } = await Promise.race([fetchPromise, timeoutPromise]);
-
-      if (error) throw error;
-
-      const grouped = {};
-      (data || []).forEach(request => {
-        const productId = request.product_id;
-        if (!grouped[productId]) {
-          grouped[productId] = {
-            product: request.products,
-            requests: []
-          };
-        }
-        grouped[productId].requests.push(request);
-      });
-
-      setStockRequests(Object.values(grouped));
-    } catch (error) {
-      console.error('Error fetching stock requests:', error);
-      if (!error.message?.includes('does not exist')) {
-        toast.error('Zaxira so\'rovlarini yuklashda xatolik');
-      }
-      setStockRequests([]);
-    } finally {
-      setLoading(false);
+  const stockRequests = useMemo(() => {
+    const productsById = new Map(products.map(product => [product.id, product]));
+    const grouped = new Map();
+    for (const request of requests) {
+      const product = productsById.get(request.product_id);
+      if (!product) continue;
+      if (!grouped.has(product.id)) grouped.set(product.id, { product, requests: [] });
+      grouped.get(product.id).requests.push(request);
     }
-  };
+    return [...grouped.values()];
+  }, [products, requests]);
 
-  if (loading) {
+  if (loading || (catalogLoading && requests.length > 0 && products.length === 0)) {
     return (
       <div className="flex items-center justify-center py-12">
         <RotateCw className="w-8 h-8 animate-spin" style={{ color: 'var(--accent)' }} />
       </div>
     );
+  }
+
+  if (catalogError && requests.length > 0 && stockRequests.length === 0) {
+    return <p role="alert" className="a-card p-8 text-center">Zaxira so'rovlarining mahsulotlarini yuklab bo'lmadi.</p>;
   }
 
   if (stockRequests.length === 0) {
@@ -119,7 +115,7 @@ const StockRequestsSection = () => {
               </tr>
             </thead>
             <tbody>
-              {stockRequests.filter(item => item?.product?.id).map((item) => (
+              {stockRequests.map((item) => (
                 <React.Fragment key={item.product.id}>
                   <tr>
                     <td>
