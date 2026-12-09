@@ -15,6 +15,8 @@ import { deliveryFeeLabel, deliveryFeeNote } from '../../utils/deliveryCharge';
 // Errors the buyer fixes in the cart: sold out, or the product/variant is no
 // longer on sale (hidden or removed after it was added to the cart)
 const CART_FIX_CODES = new Set(['OUT_OF_STOCK', 'PRODUCT_UNAVAILABLE', 'VARIANT_UNAVAILABLE']);
+// Same as the unpaid bonus reservation in add-order-bonus-reservation.sql.
+const CHECKOUT_ATTEMPT_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
 // The server says only WHICH line is unavailable (details.index, same order
 // as the cart lines sent). The name comes from the buyer's own cart.
@@ -47,13 +49,26 @@ function forgetAttempt(attemptKey) {
   if (!saved?.orderId && saved?.attemptKey === attemptKey) removeFromLocalStorage('pendingPayment');
 }
 
+function attemptTimeLeft(attempt) {
+  const age = Date.now() - attempt.timestamp;
+  return age >= 0 ? CHECKOUT_ATTEMPT_MAX_AGE_MS - age : 0;
+}
+
 const PaymentPage = ({ checkoutData, onNavigate }) => {
   const { cartItems } = useCart();
   const { user } = useContext(UserContext);
   const toast = useToast();
   const [retryAttempt, setRetryAttempt] = useState(() => unresolvedPayment(checkoutData));
+  const [expiredAttempt, setExpiredAttempt] = useState(null);
   const attemptKeyRef = useRef(retryAttempt?.attemptKey ?? checkoutData?.attemptKey);
   const paymentInFlight = useRef(false);
+  const retryExpired = retryAttempt && (expiredAttempt === retryAttempt || attemptTimeLeft(retryAttempt) <= 0);
+
+  useEffect(() => {
+    if (!retryAttempt || retryExpired) return;
+    const timer = setTimeout(() => setExpiredAttempt(retryAttempt), attemptTimeLeft(retryAttempt));
+    return () => clearTimeout(timer);
+  }, [retryAttempt, retryExpired]);
 
   // Amounts shown and charged come from the server (app/api/orders), priced
   // from live catalog data — never from checkoutData's client-side numbers.
@@ -62,7 +77,7 @@ const PaymentPage = ({ checkoutData, onNavigate }) => {
   // user (scope) and the checkout data. When any of them changes the old
   // amount is hidden at once and Payme stays locked until the answer to the
   // latest request arrives (useCartQuote ignores older answers).
-  const checkoutRequest = (checkoutData && user?.id && cartItems.length > 0)
+  const checkoutRequest = (checkoutData && !retryExpired && user?.id && cartItems.length > 0)
     ? buildCheckoutRequest(user, cartItems, checkoutData)
     : null;
   const live = useCartQuote(checkoutRequest, { scope: user?.id ?? null, fetchQuote: fetchOrderQuote });
@@ -118,6 +133,10 @@ const PaymentPage = ({ checkoutData, onNavigate }) => {
 
   const handlePaymePayment = async () => {
     if (!checkoutRequest || paymentInFlight.current || pending || (!canPay && !retryAttempt)) return;
+    if (retryAttempt && attemptTimeLeft(retryAttempt) <= 0) {
+      setExpiredAttempt(retryAttempt);
+      return;
+    }
 
     const sentRun = live.run;
     const sentRequest = checkoutRequest;
@@ -163,20 +182,20 @@ const PaymentPage = ({ checkoutData, onNavigate }) => {
       // the buyer's proof for the status page (also after Payme, in any browser)
       const statusToken = order.statusToken || null;
 
-      // Build return URL using pathname routing
       const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://www.ailem.uz';
-      // token only in the fragment (#t=…): never sent to a server or logged
-      const returnUrl = statusReturnUrl(appUrl, orderId, statusToken);
-
-      const paymentUrl = generatePaymeLink({
+      // Old servers can omit status during a rollback. Their create response
+      // represents a new pending order.
+      const payWithPayme = order.status === undefined || order.status === 'pending';
+      const paymentUrl = payWithPayme ? generatePaymeLink({
         orderId: paymeOrderId,
         amount: order.total,
         description: `Order #${orderId} - ${cartItems.length} items`,
         account: {
           order_id: paymeOrderId
         },
-        returnUrl: returnUrl
-      });
+        // The status token stays in the URL fragment, out of server logs.
+        returnUrl: statusReturnUrl(appUrl, orderId, statusToken)
+      }) : null;
 
       // Store pending payment info
       saveToLocalStorage('pendingPayment', {
@@ -187,8 +206,8 @@ const PaymentPage = ({ checkoutData, onNavigate }) => {
         timestamp: Date.now()
       });
 
-      // Redirect to payment
-      window.location.href = paymentUrl;
+      if (payWithPayme) window.location.href = paymentUrl;
+      else onNavigate('paymentStatus', { orderId, paymentMethod: 'payme' });
     } catch (error) {
       console.error('Payment failed:', error);
       setRetryAttempt(attempt);
@@ -200,10 +219,12 @@ const PaymentPage = ({ checkoutData, onNavigate }) => {
   };
 
 
-  if (!checkoutData) {
+  if (!checkoutData || retryExpired) {
     return (
       <div className="flex flex-col items-center justify-center h-screen">
-        <p className="text-xl text-gray-500 mb-4">{t('payment.noCheckoutData')}</p>
+        <p className="text-xl text-gray-500 mb-4">
+          {retryExpired ? "To'lovga urinish muddati tugadi. Buyurtmani qayta rasmiylashtiring." : t('payment.noCheckoutData')}
+        </p>
         <button
           onClick={() => onNavigate('cart')}
           className="text-accent font-semibold hover:underline"

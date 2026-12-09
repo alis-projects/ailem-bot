@@ -114,12 +114,25 @@ describe('POST /api/orders', () => {
     const body = request({ mode: 'create', expectedTotal: 185000, useBonusPoints: true });
     const first = await post(body, MY_SESSION(), key);
     expect(first.status).toBe(201);
-    expect(first.json.order).toMatchObject({ total: 185000, bonusPointsUsed: 15000, statusToken: expect.any(String) });
+    expect(first.json.order).toMatchObject({ status: 'pending', total: 185000, bonusPointsUsed: 15000, statusToken: expect.any(String) });
     expect(m.db.users[0].bonus_points).toBe(0);
     m.db.products[0].visible = false;
     expect(await post(body, MY_SESSION(), key)).toEqual({ status: 200, json: first.json });
     expect(m.db.orders).toHaveLength(1);
     expect(m.db.orders[0].bonus_reserved).toBe(15000);
+  });
+
+  test.each(['approved', 'rejected'])('a replay returns the current %s status of the original order', async status => {
+    const key = randomUUID();
+    const body = request({ mode: 'create', expectedTotal: 200000 });
+    const first = await post(body, MY_SESSION(), key);
+    expect(first.status).toBe(201);
+    m.db.orders[0].status = status;
+    expect(await post(body, MY_SESSION(), key)).toEqual({
+      status: 200,
+      json: { order: { ...first.json.order, status } },
+    });
+    expect(m.db.orders).toHaveLength(1);
   });
 
   test('concurrent creates with the same key reserve once and return the same order', async () => {

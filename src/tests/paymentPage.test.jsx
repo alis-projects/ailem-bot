@@ -45,7 +45,7 @@ describe('PaymentPage', () => {
     const attemptKey = '00000000-0000-4000-8000-0000000000ff';
     const data = { ...checkoutData, attemptKey, quotedTotal: 200000 };
     const showPayment = () => render(<UserContext.Provider value={{ user }}><PaymentPage checkoutData={data} onNavigate={vi.fn()} /></UserContext.Provider>);
-    const order = { orderNumber: 'ORD-REPLAY', paymeOrderId: '1795000000000126', statusToken: 'status-proof', ...quote(200000) };
+    const order = { orderNumber: 'ORD-REPLAY', paymeOrderId: '1795000000000126', status: 'pending', statusToken: 'status-proof', ...quote(200000) };
     fetchMock
       .mockImplementationOnce(() => json(200, { quote: quote(200000) }))
       .mockRejectedValueOnce(new Error('connection closed'))
@@ -71,6 +71,53 @@ describe('PaymentPage', () => {
       expect(bodyOf(call)).toMatchObject({ mode: 'create', expectedTotal: 200000 });
     }
     expect(JSON.parse(localStorage.getItem('pendingPayment'))).toMatchObject({ attemptKey, orderId: order.orderNumber, statusToken: 'status-proof' });
+  });
+
+  test.each(['approved', 'rejected'])('a retry returning a %s order opens its status page instead of Payme', async status => {
+    const attemptKey = '00000000-0000-4000-8000-0000000000ff';
+    const onNavigate = vi.fn();
+    localStorage.setItem('pendingPayment', JSON.stringify({ attemptKey, expectedTotal: 200000, timestamp: Date.now() }));
+    fetchMock
+      .mockImplementationOnce(() => json(200, { quote: quote(200000) }))
+      .mockImplementationOnce(() => json(200, { order: {
+        orderNumber: 'ORD-CLOSED', paymeOrderId: '1795000000000126', status, statusToken: 'status-proof', ...quote(200000)
+      } }));
+    render(<UserContext.Provider value={{ user }}><PaymentPage checkoutData={{ ...checkoutData, attemptKey }} onNavigate={onNavigate} /></UserContext.Provider>);
+    const retry = screen.getByRole('button', { name: 'Qayta urinish' });
+    await waitFor(() => expect(retry).toBeEnabled());
+    await act(async () => { fireEvent.click(retry); });
+    expect(onNavigate).toHaveBeenCalledWith('paymentStatus', { orderId: 'ORD-CLOSED', paymentMethod: 'payme' });
+    expect(m.payme).not.toHaveBeenCalled();
+    expect(JSON.parse(localStorage.getItem('pendingPayment'))).toMatchObject({ orderId: 'ORD-CLOSED', statusToken: 'status-proof' });
+  });
+
+  test('an unresolved attempt exactly 24 hours old offers a fresh checkout from the cart', () => {
+    const attemptKey = '00000000-0000-4000-8000-0000000000ff';
+    const onNavigate = vi.fn();
+    localStorage.setItem('pendingPayment', JSON.stringify({ attemptKey, expectedTotal: 200000, timestamp: Date.now() - 24 * 60 * 60 * 1000 }));
+    render(<UserContext.Provider value={{ user }}><PaymentPage checkoutData={{ ...checkoutData, attemptKey }} onNavigate={onNavigate} /></UserContext.Provider>);
+    expect(screen.getByText(/muddati tugadi/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Qayta urinish|Payme/i })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Savatga qaytish' }));
+    expect(onNavigate).toHaveBeenCalledWith('cart');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  test('an unresolved attempt expires on an open payment page at the 24-hour boundary', async () => {
+    vi.useFakeTimers();
+    try {
+      const attemptKey = '00000000-0000-4000-8000-0000000000ff';
+      localStorage.setItem('pendingPayment', JSON.stringify({ attemptKey, expectedTotal: 200000, timestamp: Date.now() - 24 * 60 * 60 * 1000 + 1000 }));
+      fetchMock.mockImplementationOnce(() => json(200, { quote: quote(200000) }));
+      render(<UserContext.Provider value={{ user }}><PaymentPage checkoutData={{ ...checkoutData, attemptKey }} onNavigate={vi.fn()} /></UserContext.Provider>);
+      expect(screen.getByRole('button', { name: 'Qayta urinish' })).toBeInTheDocument();
+      await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+      expect(screen.getByText(/muddati tugadi/)).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Qayta urinish' })).not.toBeInTheDocument();
+      expect(fetchMock.mock.calls.map(call => bodyOf(call).mode)).toEqual(['quote']);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   test('two immediate Payme clicks send a single create request', async () => {

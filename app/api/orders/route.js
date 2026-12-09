@@ -80,7 +80,7 @@ const attemptConflict = () =>
 async function replayOrder(supabase, attempt, secret) {
   if (!attempt) return null;
   const { data, error } = await supabase.from('orders')
-    .select('id, order_number, payme_order_id, status_token_hash, checkout_request_hash, items, subtotal, delivery_fee, shipping_payment_type, bonus_points_used, bonus_discount, total')
+    .select('id, order_number, payme_order_id, status, status_token_hash, checkout_request_hash, items, subtotal, delivery_fee, shipping_payment_type, bonus_points_used, bonus_discount, total')
     .eq('checkout_attempt_key_hash', attempt.keyHash).maybeSingle();
   if (error) throw error;
   if (!data) return null;
@@ -90,6 +90,7 @@ async function replayOrder(supabase, attempt, secret) {
   return NextResponse.json({ order: {
     orderNumber: data.order_number,
     paymeOrderId: data.payme_order_id,
+    status: data.status,
     statusToken: proof.hash === data.status_token_hash ? proof.token : null,
     items: data.items,
     subtotal: data.subtotal,
@@ -187,7 +188,7 @@ async function quoteOrCreate(request, supabase, body, attemptKey, secret) {
     return await replayOrder(supabase, attempt, secret) ??
       bad('TOTAL_MISMATCH', "Bonus balansi o'zgardi. Yangi summani tekshiring", 409, { quote: publicQuote(fresh.quote) });
   }
-  return NextResponse.json({ order: { orderNumber, paymeOrderId, statusToken: statusToken.token, ...publicQuote(quote) } }, { status: 201 });
+  return NextResponse.json({ order: { orderNumber, paymeOrderId, status: row.status, statusToken: statusToken.token, ...publicQuote(quote) } }, { status: 201 });
 }
 
 export async function POST(request) {
