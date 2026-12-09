@@ -90,8 +90,8 @@ describe('/api/auth/telegram-login issues the session', () => {
     expect(verifySession(token, SECRET)).toEqual({ uid: '00000000-0000-4000-8000-0000000000a1', tid: '555' });
   });
 
-  test('a bad Telegram hash gets no session', async () => {
-    const res = await call(login, { ...widget({ id: 555 }), hash: 'f'.repeat(64) });
+  test.each(['f'.repeat(64), 'short', ['invalid']])('a bad Telegram hash gets no session', async (hash) => {
+    const res = await call(login, { ...widget({ id: 555 }), hash });
     expect(res.status).toBe(401);
     expect(res.headers.get('set-cookie')).toBeNull();
   });
