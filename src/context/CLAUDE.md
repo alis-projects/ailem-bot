@@ -9,7 +9,7 @@ ErrorBoundary
   ToastProvider
     ConfirmProvider
       UserProvider
-        AdminProvider (composes CatalogProvider, then the AdminContext bridge)
+        AdminProvider (composes CatalogProvider, AdminSessionProvider, then the AdminContext bridge)
           PickupPointsProvider
             ShippingRatesProvider
               CartProvider
@@ -25,12 +25,18 @@ Products, categories, reviews and catalog loading state. The storefront reads it
 
 ## AdminContext
 
-For existing admin consumers, the bridge provides the same catalog fields and actions from `CatalogContext` alongside orders, users and their loading state. Orders and users load only when there is a Supabase Auth session. The catalog refresh on admin sign-in/sign-out still runs through this bridge.
+For existing admin consumers, the bridge provides the same catalog fields and actions from `CatalogContext` alongside orders, users and their loading state. Orders and users load only for verified admins.
 
 Key methods:
 - `updateOrderStatus(id, status)` — «Jo'natildi»/«Yetkazildi» only (approved → shipped → delivered), checked by the database via `admin_set_order_status` with the status the list shows; throws `.code` (`not_allowed` / `status_changed`) when refused; notifies the customer once. Payment, rejection and refunds use their own operations (`approveOrder`, `rejectOrder`, Payme, `confirmReturn`)
 - `updateUserBonusPoints(userId, delta)` — delta is positive (add) or negative (deduct)
 - `refreshUsers()` — reload users from DB
+
+## AdminSessionContext
+
+Owns the Supabase admin login and logout, saved-session restoration and verification against `admin_users`. The admin login screen and the compatibility bridge read it. The provider refreshes the catalog when the verified identity changes after initialization. Customer login still uses `UserContext` and the separate Telegram session.
+
+A successful lookup with no matching `admin_users` row ends the unauthorized session. An unavailable or timed-out lookup keeps the saved session and blocks the admin panel until the membership check succeeds. The admin can retry from the error screen.
 
 ## UserContext
 
