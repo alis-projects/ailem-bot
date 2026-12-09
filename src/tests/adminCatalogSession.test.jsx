@@ -40,11 +40,16 @@ vi.mock('../services/api', async (importOriginal) => ({
 vi.mock('../components/pages/DesktopAdminPanel', () => ({ default: () => <h1>Verified admin panel</h1> }));
 
 import AdminAuth from '../components/AdminAuth';
-import { AdminContext, AdminProvider } from '../context/AdminContext';
-import { AdminSessionContext } from '../context/AdminSessionContext';
+import AdminLayout from '../../app/admin/layout';
+import { AdminContext } from '../context/AdminContext';
+import { AdminSessionContext, AdminSessionProvider } from '../context/AdminSessionContext';
 import { CatalogContext, CatalogProvider } from '../context/CatalogContext';
 import { ToastProvider } from '../context/ToastContext';
 import { ordersAPI, usersAPI } from '../services/api';
+
+function AdminHarness({ children }) {
+  return <CatalogProvider><AdminSessionProvider><AdminLayout>{children}</AdminLayout></AdminSessionProvider></CatalogProvider>;
+}
 
 let latest;
 let adminSession;
@@ -52,6 +57,12 @@ function Probe() {
   latest = useContext(AdminContext);
   adminSession = useContext(AdminSessionContext);
   return null;
+}
+
+function deferred() {
+  let resolve;
+  const promise = new Promise(done => { resolve = done; });
+  return { promise, resolve };
 }
 
 beforeEach(() => {
@@ -94,12 +105,39 @@ test('the catalog works independently and refreshes without loading customer dat
   expect(usersAPI.getAll).not.toHaveBeenCalled();
 });
 
-describe('AdminProvider catalog and the admin session', () => {
+test('a slow lightweight response cannot replace a newer full catalog', async () => {
+  const initial = deferred();
+  const full = { products: [{ id: 'p', description: 'Full description' }], categories: [], reviews: [{ id: 'new' }] };
+  m.getAll.mockReset().mockReturnValueOnce(initial.promise).mockResolvedValueOnce(full);
+  let catalog;
+  function CatalogProbe() { catalog = useContext(CatalogContext); return null; }
+  render(<CatalogProvider><CatalogProbe /></CatalogProvider>);
+  expect(m.getAll).toHaveBeenCalledWith({ lightweight: true });
+
+  await act(async () => { await catalog.loadCatalog({ lightweight: false }); });
+  expect(catalog.products).toEqual(full.products);
+  await act(async () => { initial.resolve({ products: [{ id: 'p' }], categories: [], reviews: [{ id: 'old' }] }); });
+  expect(catalog.products).toEqual(full.products);
+  expect(catalog.reviews).toEqual(full.reviews);
+  expect(catalog.loading).toBe(false);
+});
+
+test('the global catalog and auth providers do not fetch private lists even for a saved admin', async () => {
+  m.session = { user: { id: 'admin-2' } };
+  m.getAll.mockReset().mockResolvedValue({ products: [], categories: [], reviews: [] });
+  render(<CatalogProvider><AdminSessionProvider><Probe /></AdminSessionProvider></CatalogProvider>);
+  await waitFor(() => expect(adminSession.admin).toEqual({ user_id: 'admin-2' }));
+  expect(latest).toBeUndefined();
+  expect(ordersAPI.getAll).not.toHaveBeenCalled();
+  expect(usersAPI.getAll).not.toHaveBeenCalled();
+});
+
+describe('Admin layout catalog and the admin session', () => {
   test('sign-in reloads the catalog (hidden products appear), sign-out reloads it again (they disappear)', async () => {
     const publicCatalog = { products: [{ id: 'a', visible: true }], categories: [], reviews: [] };
     const adminCatalog = { products: [{ id: 'a', visible: true }, { id: 'h', visible: false }], categories: [], reviews: [] };
     m.getAll.mockReset().mockResolvedValue(publicCatalog);
-    render(<AdminProvider><Probe /></AdminProvider>);
+    render(<AdminHarness><Probe /></AdminHarness>);
     await waitFor(() => expect(adminSession.ready).toBe(true));
     expect(latest.products.map(p => p.id)).toEqual(['a']);
     expect(m.getAll).toHaveBeenCalledTimes(1);
@@ -127,7 +165,7 @@ describe('AdminProvider catalog and the admin session', () => {
   test('an already signed-in admin (restored session) is not reloaded again by the first SIGNED_IN', async () => {
     m.session = { user: { id: 'admin-2' } };
     m.getAll.mockReset().mockResolvedValue({ products: [], categories: [], reviews: [] });
-    render(<AdminProvider><Probe /></AdminProvider>);
+    render(<AdminHarness><Probe /></AdminHarness>);
     await waitFor(() => expect(adminSession.admin).toEqual({ user_id: 'admin-2' }));
     await act(async () => { m.listener('SIGNED_IN', { user: { id: 'admin-2' } }); });
     expect(m.getAll).toHaveBeenCalledTimes(1);
@@ -137,7 +175,7 @@ describe('AdminProvider catalog and the admin session', () => {
   test('a Supabase session without admin membership cannot load orders or users', async () => {
     m.membership.mockResolvedValue({ data: null, error: null });
     m.getAll.mockReset().mockResolvedValue({ products: [], categories: [], reviews: [] });
-    render(<AdminProvider><Probe /></AdminProvider>);
+    render(<AdminHarness><Probe /></AdminHarness>);
     await waitFor(() => expect(adminSession.ready).toBe(true));
     await act(async () => { await adminSession.signIn('buyer@example.test', 'synthetic-password'); });
     await waitFor(() => expect(m.signOut).toHaveBeenCalledOnce());
@@ -151,7 +189,7 @@ describe('AdminProvider catalog and the admin session', () => {
     m.session = { user: { id: 'admin-2' } };
     m.getAll.mockReset().mockResolvedValue({ products: [], categories: [], reviews: [] });
     m.membership.mockResolvedValueOnce({ data: null, error: new Error('network unreachable') });
-    render(<ToastProvider><AdminProvider><AdminAuth /></AdminProvider></ToastProvider>);
+    render(<ToastProvider><AdminHarness><AdminAuth /></AdminHarness></ToastProvider>);
 
     const retry = await screen.findByRole('button', { name: 'Qayta urinish' });
     expect(screen.getByRole('alert')).toHaveTextContent("Administrator huquqlarini tekshirib bo'lmadi.");
@@ -167,6 +205,21 @@ describe('AdminProvider catalog and the admin session', () => {
     expect(m.signIn).not.toHaveBeenCalled();
   });
 
+  test('the verification error screen lets an admin sign out and reloads the public catalog', async () => {
+    m.session = { user: { id: 'admin-2' } };
+    m.getAll.mockReset()
+      .mockResolvedValueOnce({ products: [{ id: 'hidden', visible: false }], categories: [], reviews: [] })
+      .mockResolvedValueOnce({ products: [], categories: [], reviews: [] });
+    m.membership.mockResolvedValueOnce({ data: null, error: new Error('network unreachable') });
+    render(<ToastProvider><AdminHarness><Probe /><AdminAuth /></AdminHarness></ToastProvider>);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Chiqish' }));
+    expect(await screen.findByRole('heading', { name: 'Admin panelga kirish' })).toBeInTheDocument();
+    await waitFor(() => expect(latest.products).toEqual([]));
+    expect(m.getAll).toHaveBeenCalledTimes(2);
+    expect(m.signOut).toHaveBeenCalledOnce();
+  });
+
   test('a stalled check times out even when the request does not settle, and its late answer is ignored', async () => {
     vi.useFakeTimers();
     try {
@@ -174,7 +227,7 @@ describe('AdminProvider catalog and the admin session', () => {
       m.getAll.mockReset().mockResolvedValue({ products: [], categories: [], reviews: [] });
       let resolveStalled;
       m.membership.mockReturnValueOnce(new Promise(resolve => { resolveStalled = resolve; }));
-      await act(async () => { render(<AdminProvider><Probe /></AdminProvider>); });
+      await act(async () => { render(<AdminHarness><Probe /></AdminHarness>); });
       expect(adminSession.verificationFailed).toBe(false);
       await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
       expect(adminSession.verificationFailed).toBe(true);
@@ -196,7 +249,7 @@ describe('AdminProvider catalog and the admin session', () => {
     let resolveUsers;
     ordersAPI.getAll.mockReturnValue(new Promise(resolve => { resolveOrders = resolve; }));
     usersAPI.getAll.mockReturnValue(new Promise(resolve => { resolveUsers = resolve; }));
-    render(<AdminProvider><Probe /></AdminProvider>);
+    render(<AdminHarness><Probe /></AdminHarness>);
     await waitFor(() => expect(ordersAPI.getAll).toHaveBeenCalledOnce());
     await act(async () => { m.listener('SIGNED_OUT', null); });
     await act(async () => {
@@ -205,5 +258,35 @@ describe('AdminProvider catalog and the admin session', () => {
     });
     expect(latest.orders).toEqual([]);
     expect(latest.users).toEqual([]);
+  });
+
+  test('a slower admin data load cannot clear or replace the results of a newer load', async () => {
+    m.session = { user: { id: 'admin-2' } };
+    m.getAll.mockReset().mockResolvedValue({ products: [], categories: [], reviews: [] });
+    const olderOrders = deferred();
+    const newerOrders = deferred();
+    const olderUsers = deferred();
+    const newerUsers = deferred();
+    ordersAPI.getAll.mockReturnValueOnce(olderOrders.promise).mockReturnValueOnce(newerOrders.promise);
+    usersAPI.getAll.mockReturnValueOnce(olderUsers.promise).mockReturnValueOnce(newerUsers.promise);
+    render(<AdminHarness><Probe /></AdminHarness>);
+    await waitFor(() => expect(ordersAPI.getAll).toHaveBeenCalledOnce());
+    act(() => { latest.reloadAdminData(); });
+
+    await act(async () => {
+      olderOrders.resolve([{ id: 'old-order' }]);
+      olderUsers.resolve([{ id: 'old-user' }]);
+    });
+    expect(latest.adminLoading).toBe(true);
+    expect(latest.orders).toEqual([]);
+    expect(latest.users).toEqual([]);
+
+    await act(async () => {
+      newerOrders.resolve([{ id: 'new-order' }]);
+      newerUsers.resolve([{ id: 'new-user' }]);
+    });
+    expect(latest.orders).toEqual([{ id: 'new-order' }]);
+    expect(latest.users).toEqual([{ id: 'new-user' }]);
+    expect(latest.adminLoading).toBe(false);
   });
 });

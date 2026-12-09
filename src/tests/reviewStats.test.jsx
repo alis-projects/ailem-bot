@@ -2,16 +2,14 @@
 // product card, «Ommabop» and recommendations use the same numbers and follow moderation.
 import React from 'react';
 import { render } from '@testing-library/react';
-import { describe, expect, test, vi } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { approvedReviewStats, withReviewStats, applyModeration, formatRating } from '../utils/reviewStats';
 import { getBestSellerProducts, getSameCategoryProducts } from '../utils/recommendations';
 
-vi.mock('../utils/variants', async (orig) => ({ ...(await orig()), isProductAvailable: () => true }));
-
 const rv = (id, rating, approved = true) => ({ id, rating, approved, comment: 'x', userName: 'U' });
-const A = { id: 'a', name: 'A', category: 'C', price: 1, rating: 0, reviewCount: 0, reviews: [] };
-const B = { id: 'b', name: 'B', category: 'C', price: 1, rating: 0, reviewCount: 0, reviews: [rv('b1', 4), rv('b2', 5)] };
-const Z = { id: 'z', name: 'Z', category: 'C', price: 1, rating: 0, reviewCount: 0, reviews: [rv('z1', 3)] };
+const A = { id: 'a', name: 'A', category: 'C', price: 1, stock: 1, rating: 0, reviewCount: 0, reviews: [] };
+const B = { id: 'b', name: 'B', category: 'C', price: 1, stock: 1, rating: 0, reviewCount: 0, reviews: [rv('b1', 4), rv('b2', 5)] };
+const Z = { id: 'z', name: 'Z', category: 'C', price: 1, stock: 1, rating: 0, reviewCount: 0, reviews: [rv('z1', 3)] };
 
 describe('approvedReviewStats', () => {
   test('only approved reviews with a valid rating count', () => {
@@ -60,7 +58,6 @@ describe('«Ommabop» and recommendations follow the same numbers', () => {
 
 // «Ommabop» sort in useProducts
 import { act } from '@testing-library/react';
-import { AdminContext } from '../context/AdminContext';
 import { CatalogContext } from '../context/CatalogContext';
 import { useProducts } from '../hooks/useProducts';
 
@@ -68,10 +65,26 @@ test('«Ommabop»: more approved reviews first, then higher average', async () =
   const C = withReviewStats({ ...A, id: 'c', reviews: [rv('c1', 5)] }); // 1 review, 5.0
   let hook = null;
   const Probe = () => { hook = useProducts(); return null; };
-  const value = { products: [withReviewStats(A), withReviewStats(Z), C, withReviewStats(B)], orders: [], categories: [], loading: false };
-  render(<AdminContext.Provider value={{ orders: value.orders }}><CatalogContext.Provider value={value}><Probe /></CatalogContext.Provider></AdminContext.Provider>);
+  const value = { products: [withReviewStats(A), withReviewStats(Z), C, withReviewStats(B)], categories: [], loading: false };
+  render(<CatalogContext.Provider value={value}><Probe /></CatalogContext.Provider>);
   await act(async () => { hook.setSortBy('popular'); });
   expect(hook.products.map(p => p.id)).toEqual(['b', 'c', 'z', 'a']);
+});
+
+test('featured products come from the current public catalog, with badges first', () => {
+  const products = [
+    { id: 'newest', stock: 1 },
+    { id: 'hidden', stock: 1, visible: false, badge: 'BEST SELLER' },
+    { id: 'sold-out', stock: 0, badge: 'BEST SELLER' },
+    { id: 'featured', stock: 1, badge: 'BEST SELLER' },
+  ];
+  let featured;
+  function Probe() { featured = useProducts().featuredProducts; return null; }
+  const catalog = rows => <CatalogContext.Provider value={{ products: rows, categories: [], loading: false }}><Probe /></CatalogContext.Provider>;
+  const view = render(catalog(products));
+  expect(featured.map(product => product.id)).toEqual(['featured']);
+  view.rerender(catalog(products.slice(0, -1)));
+  expect(featured.map(product => product.id)).toEqual(['newest']);
 });
 
 test('product card shows the approved-review numbers, not the stored ones', async () => {

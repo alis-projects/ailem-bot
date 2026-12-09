@@ -13,6 +13,7 @@ export function AdminSessionProvider({ children }) {
   const [signingIn, setSigningIn] = useState(false);
   const [error, setError] = useState('');
   const currentUserId = useRef(undefined);
+  const restoredSession = useRef(false);
   const catalogAdminId = useRef(undefined);
 
   useEffect(() => {
@@ -28,6 +29,7 @@ export function AdminSessionProvider({ children }) {
     const { data } = supabase.auth.onAuthStateChange((event, nextSession) => {
       if (event !== 'INITIAL_SESSION' && event !== 'SIGNED_IN' && event !== 'SIGNED_OUT') return;
       clearTimeout(fallback);
+      if (event === 'INITIAL_SESSION' && nextSession?.user?.id) restoredSession.current = true;
       updateUser(event === 'SIGNED_OUT' ? null : (nextSession?.user?.id ?? null));
     });
 
@@ -105,7 +107,13 @@ export function AdminSessionProvider({ children }) {
     catalogAdminId.current = adminId;
     // The initial catalog already uses the restored Supabase session. Reload
     // only when the verified admin changes, including signing out to public.
-    if (previousId !== undefined && previousId !== adminId) loadCatalog();
+    if (previousId === undefined) {
+      // The initial catalog may have used the saved session even if the
+      // membership check never completed and the admin chose to sign out.
+      if (restoredSession.current && adminId === null) loadCatalog();
+    } else if (previousId !== adminId) {
+      loadCatalog();
+    }
   }, [adminId, ready, loadCatalog]);
 
   const signIn = useCallback(async (email, password) => {

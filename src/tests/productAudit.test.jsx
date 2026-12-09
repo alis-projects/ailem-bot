@@ -41,7 +41,10 @@ vi.mock('../utils/storageCleanup', () => ({
   cleanupUnusedImages: m.cleanupUnusedImages
 }));
 
-import { AdminContext, AdminProvider } from '../context/AdminContext';
+import { AdminContext } from '../context/AdminContext';
+import { AdminSessionProvider } from '../context/AdminSessionContext';
+import AdminLayout from '../../app/admin/layout';
+import { CatalogProvider } from '../context/CatalogContext';
 import { AUDIT_ACTIONS } from '../services/auditLog';
 import { productChanges, productSnapshot } from '../utils/productAudit';
 
@@ -63,7 +66,7 @@ const light = (r) => { const { description, images, a_plus_content, aPlusContent
 let ctx;
 function Probe() { ctx = useContext(AdminContext); return null; }
 async function setup() {
-  render(<AdminProvider><Probe /></AdminProvider>);
+  render(<CatalogProvider><AdminSessionProvider><AdminLayout><Probe /></AdminLayout></AdminSessionProvider></CatalogProvider>);
   await waitFor(() => expect(ctx.products.length).toBe(m.products.length));
 }
 const entries = () => m.log.mock.calls.map(c => c[0]);

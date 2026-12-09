@@ -5,12 +5,13 @@
 //
 // The real productsAPI (getById / update) runs against an in-memory products
 // table behind a fake Supabase client, so the assertions check the stored row.
-import React from 'react';
+import React, { useState } from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { AdminContext } from '../context/AdminContext';
 import { productsAPI } from '../services/api';
 import ProductsSection from '../components/admin/sections/ProductsSection';
+import DesktopAdminPanel from '../components/pages/DesktopAdminPanel';
 
 const m = vi.hoisted(() => ({
   db: { products: new Map(), reviews: [] },
@@ -119,6 +120,41 @@ beforeEach(() => {
 });
 
 describe('Admin product edit keeps fields that were not changed', () => {
+  test('panel refresh keeps the product editor and the unsaved value mounted', async () => {
+    let finishRefresh;
+    function Panel() {
+      const [loading, setLoading] = useState(false);
+      const [products, setProducts] = useState(() => [...m.db.products.values()].map(lightweight));
+      const loadAllData = async () => {
+        setLoading(true);
+        await new Promise(resolve => { finishRefresh = resolve; });
+        setProducts([...m.db.products.values()].map(row => ({ ...lightweight(row), description: row.description })));
+        setLoading(false);
+      };
+      const value = { products, categories: [{ id: 'c1', name: 'Choyshablar' }], users: [], orders: [], reviews: [], loading, loadAllData };
+      return <AdminContext.Provider value={value}><DesktopAdminPanel /></AdminContext.Provider>;
+    }
+    render(<Panel />);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /^Mahsulotlar/ })); });
+    fireEvent.click(editButtonFor('Choyshab'));
+    await screen.findByText('(2 ta rasm)');
+    const draft = stockInput();
+    fireEvent.change(draft, { target: { value: '8' } });
+
+    const refresh = screen.getByRole('button', { name: "Ma'lumotlarni yangilash" });
+    fireEvent.click(refresh);
+    expect(refresh).toBeDisabled();
+    expect(screen.getByRole('status')).toHaveTextContent('yuklanmoqda');
+    expect(stockInput()).toBe(draft);
+    expect(draft).toHaveValue(8);
+
+    await act(async () => { finishRefresh(); });
+    expect(refresh).toBeEnabled();
+    expect(stockInput()).toBe(draft);
+    expect(draft).toHaveValue(8);
+    expect(m.db.products.get('p1').stock).toBe(5);
+  });
+
   test('changing only stock keeps description, both images and A+ content in the database', async () => {
     const ctx = renderSection();
     fireEvent.click(editButtonFor('Choyshab'));

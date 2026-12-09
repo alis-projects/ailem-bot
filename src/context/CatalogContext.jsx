@@ -1,4 +1,4 @@
-import { createContext, useState, useEffect, useMemo, useCallback } from 'react';
+import { createContext, useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { essentialDataAPI, categoriesAPI, productsAPI, reviewsAPI, isDefinitiveError } from '../services/api';
 import { removeFromLocalStorage } from '../utils/helpers';
 import { sortCategories, countProductsInCategory } from '../utils/categories';
@@ -37,6 +37,9 @@ export const CatalogProvider = ({ children }) => {
   const [reviews, setReviews] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const catalogVersion = useRef(0);
+  const reviewsVersion = useRef(0);
+  const foregroundLoad = useRef(false);
 
   // Review management
   // Customer review: through the server (author from the session, purchase
@@ -52,43 +55,48 @@ export const CatalogProvider = ({ children }) => {
     });
   }, []);
 
-  // Phase 1: Essential data (products, categories, reviews) — single RPC call
-  // lightweight=true (default) for customer browsing, false for admin panel
-  const loadCatalog = useCallback(async ({ lightweight = true } = {}) => {
-    try {
-      setLoading(true);
+  // The catalog and its quiet reconciliation share an update sequence. A
+  // quiet refresh can supersede an initial load, in which case it also
+  // supplies the reviews and finishes the loading state.
+  const loadCatalog = useCallback(async ({ lightweight = true, quiet = false } = {}) => {
+    const version = ++catalogVersion.current;
+    const replaceReviews = !quiet || foregroundLoad.current;
+    foregroundLoad.current = replaceReviews;
+    if (replaceReviews) {
+      reviewsVersion.current = version;
       setError(null);
+      setLoading(true);
+    }
 
-      console.log('🔄 Loading essential data from Supabase (single RPC)...');
+    try {
+      const { products, categories, reviews } = await essentialDataAPI.getAll({ lightweight });
+      const catalog = { products: products || [], categories: sortCategories(categories || []) };
+      if (version !== catalogVersion.current) return catalog;
 
-      const { products: productsData, categories: categoriesData, reviews: reviewsData } =
-        await essentialDataAPI.getAll({ lightweight });
-
-      console.log('✅ Essential data loaded:', {
-        products: productsData?.length || 0,
-        categories: categoriesData?.length || 0,
-        reviews: reviewsData?.length || 0
-      });
-
-      setProducts(productsData || []);
-      setReviews(reviewsData || []);
-      // the signed-in customer's own reviews (incl. pending) — background
-      // (never allowed to break the catalog load, even a synchronous error)
-      Promise.resolve()
-        .then(() => reviewsAPI.getMine())
-        .then(own => mergeOwnReviews(own))
-        .catch(() => {});
-
-      // Shared display order comes from the database (categories.sort_order).
-      // The old per-browser 'categoryOrder' preference is no longer used.
-      setCategories(sortCategories(categoriesData || []));
+      setProducts(catalog.products);
+      setCategories(catalog.categories);
       removeFromLocalStorage('categoryOrder');
+
+      if (replaceReviews) {
+        setReviews(reviews || []);
+        // Ignore an old background review response after an auth reload.
+        Promise.resolve()
+          .then(() => reviewsAPI.getMine())
+          .then(own => { if (reviewsVersion.current === version) mergeOwnReviews(own); })
+          .catch(() => {});
+      }
+      return catalog;
     } catch (err) {
-      console.error('❌ Failed to load essential data:', err);
-      setError(err.message);
+      if (version === catalogVersion.current && replaceReviews) {
+        console.error('Failed to load catalog:', err);
+        setError(err.message);
+      }
+      if (quiet) throw err;
     } finally {
-      setLoading(false);
-      console.log('✅ Essential loading complete — UI unblocked');
+      if (version === catalogVersion.current && replaceReviews) {
+        foregroundLoad.current = false;
+        setLoading(false);
+      }
     }
   }, [mergeOwnReviews]);
 
@@ -220,17 +228,8 @@ export const CatalogProvider = ({ children }) => {
   // products; deletion is refused while products remain. Storage cleanup only
   // runs after the database change has succeeded.
 
-  // Reload products + categories from the server without toggling `loading`
-  // (which would unmount the admin panel). Used after outcomes the client
-  // cannot know (network failure mid-write) or that prove it is stale.
-  const refreshCatalog = async () => {
-    const { products: productsData, categories: categoriesData } =
-      await essentialDataAPI.getAll({ lightweight: false });
-    const catalog = { products: productsData || [], categories: sortCategories(categoriesData || []) };
-    setProducts(catalog.products);
-    setCategories(catalog.categories);
-    return catalog;
-  };
+  // Reconcile uncertain or stale writes without interrupting an open form.
+  const refreshCatalog = useCallback(() => loadCatalog({ lightweight: false, quiet: true }), [loadCatalog]);
 
   // Refresh when the outcome is unknown or our copy is stale; returns an
   // accurate error for the caller either way.
@@ -461,7 +460,7 @@ export const CatalogProvider = ({ children }) => {
     addReview,
     approveReview,
     deleteReview,
-  }), [products, categories, reviews, loading, error, loadCatalog]);
+  }), [products, categories, reviews, loading, error, loadCatalog, refreshCatalog]);
 
   return <CatalogContext.Provider value={contextValue}>{children}</CatalogContext.Provider>;
 };
