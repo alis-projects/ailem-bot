@@ -155,10 +155,10 @@ function OrderPaymentStatus({ orderId, paymentMethod, statusToken = null, ownPen
           )}
           <div className="space-y-3">
             <button
-              onClick={() => onNavigate('payment', { checkoutData: order })}
+              onClick={() => onNavigate('cart')}
               className="w-full bg-accent text-white py-3 rounded-lg font-semibold hover:bg-red-700 transition"
             >
-              {t('payment.tryAgain')}
+              {t('payment.backToCart')}
             </button>
             <button
               onClick={() => onNavigate('home')}

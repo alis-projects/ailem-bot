@@ -1,4 +1,5 @@
 import { supabase } from '../lib/supabase';
+import { parseAuditJson } from '../utils/auditDisplay';
 
 /**
  * Audit Trail Service
@@ -178,6 +179,23 @@ export const auditLogsAPI = {
 
     if (error) throw error;
     return data;
+  },
+
+  // This snapshot was written in the same transaction as the delete.
+  async getDeletedProductSnapshot(productId) {
+    const { data, error } = await supabase
+      .from('audit_logs')
+      .select('old_data, metadata')
+      .eq('entity_type', 'product')
+      .eq('entity_id', String(productId))
+      .eq('action', AUDIT_ACTIONS.PRODUCT_DELETE)
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    if (error) throw error;
+    if (parseAuditJson(data?.metadata)?.via !== 'admin_delete_product') return null;
+    return parseAuditJson(data.old_data);
   },
 
   async getByAdmin(adminId, limit = 50) {

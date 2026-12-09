@@ -1,15 +1,36 @@
 import { createContext, useState, useEffect, useMemo, useCallback } from 'react';
 import { supabase } from '../lib/supabase';
-import { essentialDataAPI, categoriesAPI, productsAPI, ordersAPI, reviewsAPI, usersAPI, storageAPI, extractStoragePath, isDefinitiveError } from '../services/api';
+import { essentialDataAPI, categoriesAPI, productsAPI, ordersAPI, reviewsAPI, usersAPI, isDefinitiveError } from '../services/api';
 import { getTotalVariantStock } from '../utils/variants';
 import { removeFromLocalStorage } from '../utils/helpers';
 import { sortCategories, countProductsInCategory } from '../utils/categories';
 import { categoryNameKey } from '../utils/validation';
 import { newOperationId } from '../utils/operationId';
-import { cleanupUnusedImage } from '../utils/storageCleanup';
-import { logAuditAction, AUDIT_ACTIONS } from '../services/auditLog';
+import { cleanupUnusedImage, cleanupUnusedImages } from '../utils/storageCleanup';
+import { auditLogsAPI, logAuditAction, AUDIT_ACTIONS } from '../services/auditLog';
+import { parseAuditJson } from '../utils/auditDisplay';
 import { productSnapshot, productChanges } from '../utils/productAudit';
 import { applyModeration } from '../utils/reviewStats';
+
+const asArray = (value) => Array.isArray(value) ? value : [];
+
+async function cleanupDeletedProductImages(productId) {
+  // The catalog can omit the gallery and A+ content, or be stale. Use the
+  // exact row captured by the delete RPC while it held the product lock.
+  const product = await auditLogsAPI.getDeletedProductSnapshot(productId);
+  if (!product) return;
+
+  const aPlus = parseAuditJson(product.a_plus_content);
+  const modules = Array.isArray(aPlus) ? aPlus : asArray(aPlus?.modules);
+  const urls = [
+    product.image,
+    ...asArray(product.images),
+    ...asArray(product.variants).map((variant) => variant?.image),
+    ...modules.flatMap((module) => [module?.image, ...asArray(module?.images)]),
+  ].filter((url) => typeof url === 'string' && url);
+
+  await cleanupUnusedImages(urls);
+}
 
 export const AdminContext = createContext();
 
@@ -205,27 +226,15 @@ export const AdminProvider = ({ children }) => {
     }
   };
 
-  const deleteProduct = async (productId, { onAuditFailed } = {}) => {
+  const deleteProduct = async (productId) => {
     try {
-      const product = products.find(p => p.id === productId);
-
-      // Clean up storage images (non-blocking)
-      if (product) {
-        const imageUrls = [];
-        if (product.image) imageUrls.push(product.image);
-        if (product.images?.length) imageUrls.push(...product.images);
-        if (product.variants?.length) {
-          product.variants.forEach(v => { if (v.image) imageUrls.push(v.image); });
-        }
-        const paths = imageUrls.map(extractStoragePath).filter(Boolean);
-        if (paths.length) {
-          await Promise.allSettled(paths.map(p => storageAPI.deleteImage(p)));
-        }
-      }
-
       await productsAPI.delete(productId);
       setProducts(prev => prev.filter(product => product.id !== productId));
-      // «product.delete» with the deleted state: written by admin_delete_product
+      // The delete is committed. Storage cleanup is best effort and checks
+      // each file for remaining references before removing it.
+      cleanupDeletedProductImages(productId).catch((error) => {
+        console.error('Failed to clean up deleted product images:', error);
+      });
     } catch (err) {
       console.error('Failed to delete product:', err);
       throw err;
