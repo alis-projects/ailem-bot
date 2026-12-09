@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { UUID_RE } from '../../../src/lib/http/request';
 import { createServerSupabaseClient } from '../../../src/lib/supabase-server';
 import { rateLimit } from '../../../src/lib/rate-limit';
 import { getSessionUser } from '../../../src/lib/customerSession';
@@ -15,7 +16,6 @@ import { getSessionUser } from '../../../src/lib/customerSession';
 //   DELETE { productId, color, size }      → { subscribed: false }
 export const dynamic = 'force-dynamic';
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const variantValue = (v) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 100) : null);
 
 function readTarget(src) {

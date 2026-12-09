@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { newSupportToken, readSupportToken, sessionIdFromToken, UUID_RE, SUPPORT_COOKIE } from '../lib/supportSession';
+import { newSupportToken, readSupportToken, sessionIdFromToken, SUPPORT_COOKIE } from '../lib/supportSession';
+import { UUID_RE } from '../lib/http/request';
 
 const req = (cookie) => new Request('http://localhost/api/support/messages', { headers: cookie ? { cookie } : {} });
 
@@ -8,7 +9,7 @@ describe('support chat identity', () => {
     const t = newSupportToken();
     expect(t).toMatch(/^[A-Za-z0-9_-]{43}$/);
     const id = sessionIdFromToken(t);
-    expect(id).toMatch(UUID_RE);
+    expect(UUID_RE.test(id)).toBe(true);
     expect(sessionIdFromToken(t)).toBe(id);
     expect(sessionIdFromToken(newSupportToken())).not.toBe(id);
   });

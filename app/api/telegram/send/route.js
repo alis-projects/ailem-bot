@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
-import { createServerSupabaseClient } from '../../../../src/lib/supabase-server';
+import { getAdminDb } from '../../../../src/lib/http/auth';
+import { checkAdmin } from '../../../../src/lib/adminAuth';
 
 // Admin-only proxy to the Telegram Bot API.
 //
@@ -22,38 +23,21 @@ function fail(status, description) {
   return NextResponse.json({ ok: false, description }, { status });
 }
 
-async function requireAdmin(request, supabaseAdmin) {
-  const header = request.headers.get('authorization') || '';
-  const match = header.match(/^Bearer\s+(.+)$/i);
-  if (!match) return fail(401, 'Unauthorized');
-
-  const { data: userData, error: userError } = await supabaseAdmin.auth.getUser(match[1]);
-  if (userError || !userData?.user) return fail(401, 'Unauthorized');
-
-  const { data: adminRow, error: adminError } = await supabaseAdmin
-    .from('admin_users')
-    .select('user_id')
-    .eq('user_id', userData.user.id)
-    .maybeSingle();
-  if (adminError) return fail(500, 'Admin check failed');
-  if (!adminRow) return fail(403, 'Forbidden');
-
-  return null;
-}
-
 export async function POST(request) {
   const botToken = process.env.TELEGRAM_BOT_TOKEN;
   if (!botToken) return fail(500, 'Bot token not configured');
 
   let supabaseAdmin;
   try {
-    supabaseAdmin = createServerSupabaseClient();
+    supabaseAdmin = getAdminDb();
   } catch {
     return fail(500, 'Server not configured');
   }
 
-  const denied = await requireAdmin(request, supabaseAdmin);
-  if (denied) return denied;
+  const admin = await checkAdmin(request, supabaseAdmin);
+  if (admin.status === 401) return fail(401, 'Unauthorized');
+  if (admin.status === 403) return fail(403, 'Forbidden');
+  if (admin.status) return fail(admin.status, 'Admin check failed');
 
   let body;
   try {

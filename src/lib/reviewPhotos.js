@@ -1,3 +1,4 @@
+import { UUID_RE } from './http/request';
 // Server-only helpers for review photos («Sharhlar» audit 2026-11-29, item 1).
 //
 // The format is first decided by the file's bytes, never by its name or the
@@ -23,7 +24,6 @@ export const REVIEW_PHOTOS_PER_REVIEW = 5;
 // photos uploaded for one product and not attached to a review yet
 export const REVIEW_PHOTOS_PENDING_MAX = 10;
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const isUuid = (v) => typeof v === 'string' && UUID_RE.test(v);
 
 const RECEIVED = ['delivered', 'completed'];
