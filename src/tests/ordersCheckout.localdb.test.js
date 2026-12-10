@@ -353,8 +353,11 @@ describe.skipIf(!enabled)('local stack: server-priced, session-bound customer or
     const o1 = await reserve(4000);
     expect((await pay(o1, `${tag}-d1`, 96000)).result?.state).toBe(1);
     await backdate(o1);
-    // another buyer's checkout triggers expire_unpaid_orders through /api/orders
-    expect((await api({ account: 'guest', items: [{ productId: plainId, quantity: 1 }], delivery: selfPickup, mode: 'quote' }, null)).status).toBe(200);
+    // Creating another order runs cleanup. Reading a quote leaves the order alone.
+    expect((await api({
+      account: 'guest', items: [{ productId: plainId, quantity: 1 }], delivery: selfPickup,
+      mode: 'create', expectedTotal: 100000
+    }, null)).status).toBe(201);
     expect(await row(o1.orderNumber)).toMatchObject({ status: 'pending', bonus_reservation: 'held', payme_state: 1 });
     expect((await payme('PerformTransaction', { id: `${tag}-d1` })).result?.state).toBe(2);
     await consistent(o1, 4000, 0);

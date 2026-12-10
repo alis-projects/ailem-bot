@@ -1,10 +1,10 @@
 // Small admin fixes (admin launch review 2026-11-30): support conversation
 // list, «Ombor so'rovlari» with a removed product, Uzbek low-stock message.
 import React from 'react';
-import { act, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, test, vi, beforeEach } from 'vitest';
 
-const m = vi.hoisted(() => ({ pages: [], ranges: [], requests: [], sent: [] }));
+const m = vi.hoisted(() => ({ pages: [], ranges: [], requests: [], stockSelects: [], sent: [] }));
 
 vi.mock('../lib/supabase-server', () => ({
   createServerSupabaseClient: () => {
@@ -17,15 +17,16 @@ vi.mock('../lib/supabase-server', () => ({
 }));
 vi.mock('../lib/adminAuth', () => ({ checkAdmin: async () => ({ status: 0 }) }));
 vi.mock('../lib/supabase', () => {
-  const q = { select: () => q, eq: () => q, order: () => q, then: (res) => res({ data: m.requests, error: null }) };
+  const q = { select: (columns) => { m.stockSelects.push(columns); return q; }, eq: () => q, order: () => q, abortSignal: () => q, then: (res) => res({ data: m.requests, error: null }) };
   return { supabase: { from: () => q, auth: { getSession: async () => ({ data: { session: { access_token: 't' } } }) } } };
 });
 vi.mock('../context/ToastContext', () => ({ useToast: () => ({ success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() }) }));
 
 import { GET as sessionsGET } from '../../app/api/support/sessions/route';
 import StockRequestsSection from '../components/admin/sections/StockRequestsSection';
+import { CatalogContext } from '../context/CatalogContext';
 
-beforeEach(() => { m.pages = []; m.ranges = []; m.requests = []; m.sent = []; });
+beforeEach(() => { m.pages = []; m.ranges = []; m.requests = []; m.stockSelects = []; m.sent = []; });
 
 describe('GET /api/support/sessions', () => {
   test('reads every page; unread = user messages after the last admin reply', async () => {
@@ -47,13 +48,30 @@ describe('GET /api/support/sessions', () => {
 });
 
 describe('«Ombor so\'rovlari»', () => {
-  test('a request whose product is gone does not crash the page', async () => {
+  test('uses the admin catalog for products and skips requests with a missing product', async () => {
     m.requests = [
-      { id: 'r1', product_id: 'p1', products: { id: 'p1', name: 'Choyshab', price: 100000, image: null, stock: 0 }, users: { name: 'Ali', telegram_id: null }, variant_color: null, variant_size: null, created_at: '2026-11-30T10:00:00Z' },
-      { id: 'r2', product_id: 'p2', products: null, users: null, created_at: '2026-11-30T10:00:00Z' }
+      { id: 'r1', product_id: 'p1', users: { name: 'Ali', phone: '+998900000000' }, created_at: '2026-11-30T10:00:00Z' },
+      { id: 'r2', product_id: 'p2', users: null, created_at: '2026-11-30T10:00:00Z' }
     ];
-    await act(async () => { render(<StockRequestsSection />); });
-    expect(screen.getByText('Choyshab')).toBeTruthy();
+    const products = [{ id: 'p1', name: 'Choyshab', price: 100000, image: '/choyshab.svg', visible: false }];
+    const panel = (value) => (
+      <CatalogContext.Provider value={value}><StockRequestsSection /></CatalogContext.Provider>
+    );
+    let view;
+    await act(async () => { view = render(panel({ products: [], loading: true })); });
+    expect(screen.queryByText("Zaxira so'rovlari yo'q")).toBeNull();
+
+    view.rerender(panel({ products, loading: false }));
+    expect(m.stockSelects).toHaveLength(1);
+    expect(m.stockSelects[0]).toContain('users:user_id');
+    expect(m.stockSelects[0]).not.toMatch(/products|\*/);
+    expect(screen.getByText('Choyshab')).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'Choyshab' })).toHaveAttribute('src', '/choyshab.svg');
+    expect(screen.getByText(/100\s000/)).toBeInTheDocument();
+    expect(screen.getByText('1 ta kutayotgan mijoz')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: "Mijozlarni ko'rish" }));
+    expect(screen.getByText('Ali')).toBeInTheDocument();
+    expect(screen.getByText('+998900000000')).toBeInTheDocument();
   });
 });
 

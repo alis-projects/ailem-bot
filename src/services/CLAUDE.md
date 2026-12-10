@@ -45,7 +45,7 @@ The browser never decides an amount that is charged. Both routes below price a c
 
 ### essentialDataAPI
 - `get(lightweight=true)` — single RPC call `get_essential_data()` → products + categories + reviews
-- `lightweight=true` omits heavy columns; full data via `productsAPI.getById()` on demand
+- `lightweight=true` omits heavy columns. `productsAPI.getById()` uses `get_catalog_product` for details. After `restrict-customer-catalog-fields.sql`, both reads omit barcodes for customers and retain them in the admin session.
 
 ### ordersAPI
 - `getAll()`, `getById(id)`, `getByUser(userId)`, `create(order)`, `setStatus(ref, expected, status)` (RPC admin_set_order_status), `delete(id)`

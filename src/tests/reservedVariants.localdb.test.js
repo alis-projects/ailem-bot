@@ -45,7 +45,7 @@ describe.skipIf(!enabled)('local stack: variants with an active reservation', ()
   const adminSave = async (variants, expectedUpdatedAt) => {
     let q = admin.from('products').update({ variants }).eq('id', productId);
     if (expectedUpdatedAt) q = q.eq('updated_at', expectedUpdatedAt);
-    return q.select('variants, updated_at').maybeSingle();
+    return q.select('id').maybeSingle();
   };
   const payme = async (method, params) => (await fetch(`${env.app}/api/payme-webhook`, {
     method: 'POST',
@@ -113,7 +113,8 @@ describe.skipIf(!enabled)('local stack: variants with an active reservation', ()
     const edited = renamed(before.variants, 'Qora', 'Kulrang').map(v => (v.color === 'Oq' ? { ...v, price: 115000 } : v));
     const r4 = await adminSave(edited, before.updated_at);
     expect(r4.error).toBeNull();
-    expect(r4.data.variants).toEqual(edited);
+    expect(r4.data?.id).toBe(productId);
+    expect((await product()).variants).toEqual(edited);
   });
 
   test('a form opened before a stock change cannot overwrite it (expected updated_at)', async () => {
@@ -138,7 +139,8 @@ describe.skipIf(!enabled)('local stack: variants with an active reservation', ()
     const now = await product();
     const r = await adminSave(renamed(now.variants, 'Oq', 'Sutrang'), now.updated_at);
     expect(r.error).toBeNull();
-    const sut = r.data.variants.find(v => v.color === 'Sutrang');
+    expect(r.data?.id).toBe(productId);
+    const sut = (await product()).variants.find(v => v.color === 'Sutrang');
     const old = now.variants.find(v => v.color === 'Oq');
     expect(sut).toEqual({ ...old, color: 'Sutrang' });
     expect(sut).toMatchObject({ stock: 5, price: 115000, barcode: '4700000000011', image: 'https://img.example/oq.jpg', volume_pricing: [{ min_qty: 3, max_qty: null, price: 100000 }] });

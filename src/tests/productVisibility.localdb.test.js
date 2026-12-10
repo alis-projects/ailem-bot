@@ -1,6 +1,6 @@
 // @vitest-environment node
 // Product visibility end to end against a RUNNING local app and a REAL local
-// Supabase stack with supabase-migrations/restrict-hidden-products.sql
+// Supabase stack with supabase-migrations/restrict-customer-catalog-fields.sql
 // applied. Skipped unless the LOCAL_* variables are set; refuses non-local URLs.
 //
 //   LOCAL_APP_URL=http://localhost:3130 LOCAL_DB_URL=http://127.0.0.1:55721 \
@@ -37,9 +37,9 @@ describe.skipIf(!enabled)('local stack: hidden products are invisible to custome
   const clientIp = () => `10.82.${Math.floor(++client / 250) % 250}.${client % 250}`;
   const selfPickup = { courier: "O'zi olib ketish", fullName: 'Vis Test', phone: '+998 90 000 00 00' };
 
-  const product = async (name, visible) => {
+  const product = async (name, visible, extra = {}) => {
     const { data, error } = await service.from('products')
-      .insert({ name: `${tag} ${name}`, price: 50000, image, category_name: category, stock: 5, visible, variants: [], description: `${tag} secret description` })
+      .insert({ name: `${tag} ${name}`, price: 50000, image, category_name: category, stock: 5, visible, variants: [], description: `${tag} secret description`, ...extra })
       .select('id').single();
     if (error) throw error;
     products.push(data.id);
@@ -169,18 +169,44 @@ describe.skipIf(!enabled)('local stack: hidden products are invisible to custome
     const id = await product('admin-edit', false);
     expect(await restRows(admin, id)).toBe(1);
     expect(await inCatalog(admin, id)).toBe(true);
-    const { data: full, error: readErr } = await admin.from('products').select('*').eq('id', id).single();
+    const { data: full, error: readErr } = await admin.rpc('get_catalog_product', { p_id: id });
     expect(readErr).toBeNull();
     expect(full).toMatchObject({ visible: false, description: `${tag} secret description` });
-    const { data: upd, error: updErr } = await admin.from('products').update({ price: 61000, name: `${tag} admin-edit v2` }).eq('id', id).select('price, name, visible').single();
+    const { error: updErr } = await admin.from('products').update({ price: 61000, name: `${tag} admin-edit v2` }).eq('id', id).select('id').single();
     expect(updErr).toBeNull();
-    expect(upd).toMatchObject({ price: 61000, name: `${tag} admin-edit v2`, visible: false });
+    expect((await admin.rpc('get_catalog_product', { p_id: id })).data)
+      .toMatchObject({ price: 61000, name: `${tag} admin-edit v2`, visible: false });
     expect(await restRows(anon, id)).toBe(0);
     expect((await page(id)).status).toBe(404);
     // and customers can neither read nor write it
     const { data: anonUpd } = await anon.from('products').update({ price: 1 }).eq('id', id).select('id');
     expect(anonUpd ?? []).toHaveLength(0);
     expect((await service.from('products').select('price').eq('id', id).single()).data.price).toBe(61000);
+  });
+
+  test('customer catalog and product detail omit product and variant barcodes', async () => {
+    const id = await product('barcodes', true, {
+      barcode: '4700000081000',
+      variants: [{ color: 'Oq', size: 'Katta', stock: 3, barcode: '4700000081001' }]
+    });
+    const details = await anon.rpc('get_catalog_product', { p_id: id });
+    expect(details.error).toBeNull();
+    const publicProducts = [details.data];
+    for (const lightweight of [true, false]) {
+      publicProducts.push((await catalog(anon, lightweight)).products.find(p => p.id === id));
+    }
+    for (const data of publicProducts) {
+      expect(data).not.toHaveProperty('barcode');
+      expect(data.variants).toHaveLength(1);
+      expect(data.variants[0]).toMatchObject({ color: 'Oq', size: 'Katta' });
+      expect(data.variants[0]).not.toHaveProperty('barcode');
+    }
+    for (const column of ['barcode', 'variants']) {
+      expect((await anon.from('products').select(column).eq('id', id)).error?.code).toBe('42501');
+    }
+    const full = await admin.rpc('get_catalog_product', { p_id: id });
+    expect(full.error).toBeNull();
+    expect(full.data).toMatchObject({ barcode: '4700000081000', variants: [{ barcode: '4700000081001' }] });
   });
 
   test('hidden, then visible again: everything is public again, page 200, can be ordered', async () => {

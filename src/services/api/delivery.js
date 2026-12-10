@@ -15,7 +15,7 @@ export const pickupPointsAPI = {
       address: point.address,
       workingHours: point.working_hours,
       phone: point.phone,
-      active: point.active
+      active: point.active && point.is_active !== false
     };
   },
 

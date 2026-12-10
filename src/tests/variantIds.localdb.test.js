@@ -97,7 +97,7 @@ describe.skipIf(!enabled)('local stack: permanent variant ids', () => {
   // admin save of the whole variants array (what the admin form sends)
   const adminSave = async (id, variants) => {
     const now = await row(id);
-    return admin.from('products').update({ variants }).eq('id', id).eq('updated_at', now.updated_at).select('variants').maybeSingle();
+    return admin.from('products').update({ variants }).eq('id', id).eq('updated_at', now.updated_at).select('id').maybeSingle();
   };
   const renamed = (variants, from, to) => variants.map(v => (v.color === from ? { ...v, color: to } : v));
 
@@ -137,7 +137,8 @@ describe.skipIf(!enabled)('local stack: permanent variant ids', () => {
     // rename is ALLOWED now: the reservation refers to the id
     const r = await adminSave(A.id, renamed((await row(A.id)).variants, 'Oq', 'Sutrang'));
     expect(r.error).toBeNull();
-    expect(r.data.variants.find(v => v.variant_id === idOqA)).toMatchObject({ color: 'Sutrang', stock: 4, barcode: '111' });
+    expect(r.data?.id).toBe(A.id);
+    expect((await row(A.id)).variants.find(v => v.variant_id === idOqA)).toMatchObject({ color: 'Sutrang', stock: 4, barcode: '111' });
 
     expect((await cancel(o)).result?.state).toBe(-1);
     expect(await vstock(A.id, idOqA)).toBe(5);
@@ -244,14 +245,16 @@ describe.skipIf(!enabled)('local stack: permanent variant ids', () => {
     const src = await row(A.id);
     const { data: copy, error } = await admin.from('products').insert({
       name: `${tag} A copy`, price: 50000, image: 'https://img.example/p.jpg', category_name: category, stock: 0, visible: true, variants: src.variants
-    }).select('id, variants').single();
+    }).select('id').single();
     expect(error).toBeNull();
     products.push(copy.id);
+    const { variants: copiedVariants } = await row(copy.id);
     const srcIds = new Set(src.variants.map(v => v.variant_id));
-    expect(copy.variants.every(v => /^[0-9a-f-]{36}$/.test(v.variant_id) && !srcIds.has(v.variant_id))).toBe(true);
-    expect(copy.variants.map(v => [v.color, v.stock, v.barcode])).toEqual(src.variants.map(v => [v.color, v.stock, v.barcode]));
+    expect(copiedVariants.every(v => /^[0-9a-f-]{36}$/.test(v.variant_id) && !srcIds.has(v.variant_id))).toBe(true);
+    expect(copiedVariants.map(v => [v.color, v.stock, v.barcode])).toEqual(src.variants.map(v => [v.color, v.stock, v.barcode]));
     const again = await adminSave(A.id, src.variants.map(v => ({ ...v, price: 51000 })));
     expect(again.error).toBeNull();
-    expect(again.data.variants.map(v => v.variant_id)).toEqual(src.variants.map(v => v.variant_id));
+    expect(again.data?.id).toBe(A.id);
+    expect((await row(A.id)).variants.map(v => v.variant_id)).toEqual(src.variants.map(v => v.variant_id));
   });
 });

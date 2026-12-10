@@ -86,8 +86,8 @@ export async function loadPricingData(supabase, lines, courier) {
   return { products: productsRes.data || [], shippingRates: ratesRes.data || [], bonusConfig: settingsRes.data?.bonus_config || null };
 }
 
-// The balance /api/orders would price with, WITHOUT changing anything:
-// /api/orders first runs expire_unpaid_orders(), which rejects this user's
+// The balance order creation would price with, without changing anything:
+// Creation first runs expire_unpaid_orders(), which rejects the buyer's
 // unpaid orders older than 24 h and returns their held points to the
 // balance. Here those points are only added up, by the read-only SQL
 // function cart_bonus_balance (supabase-migrations/add-cart-bonus-balance.sql).
