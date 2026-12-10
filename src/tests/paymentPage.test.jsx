@@ -40,6 +40,12 @@ const renderPage = (u = user, onNavigate = vi.fn()) => render(
 );
 const bodyOf = (call) => JSON.parse(call[1].body);
 
+const waitForPayButton = () => waitFor(() => {
+  const pay = screen.getByRole('button', { name: /payme/i });
+  expect(pay).toBeEnabled();
+  return pay;
+});
+
 describe('PaymentPage', () => {
   test('retries a lost create response after reloading with the same key and confirmed amount', async () => {
     const attemptKey = '00000000-0000-4000-8000-0000000000ff';
@@ -53,8 +59,8 @@ describe('PaymentPage', () => {
       .mockImplementationOnce(() => json(200, { order }));
 
     const first = showPayment();
-    await screen.findAllByText(/200\s?000/);
-    fireEvent.click(screen.getByRole('button', { name: /payme/i }));
+    const pay = await waitForPayButton();
+    fireEvent.click(pay);
     await screen.findByText("To'lovni davom ettirish");
     expect(JSON.parse(localStorage.getItem('pendingPayment'))).toMatchObject({ attemptKey, expectedTotal: 200000 });
     expect(m.payme).not.toHaveBeenCalled();
@@ -126,8 +132,7 @@ describe('PaymentPage', () => {
       .mockImplementationOnce(() => json(200, { quote: quote(200000) }))
       .mockImplementationOnce(() => new Promise(resolve => { finishCreate = resolve; }));
     renderPage();
-    await screen.findAllByText(/200\s?000/);
-    const pay = screen.getByRole('button', { name: /payme/i });
+    const pay = await waitForPayButton();
     await act(async () => {
       pay.click();
       pay.click();
@@ -157,8 +162,8 @@ describe('PaymentPage', () => {
       .mockImplementationOnce(() => json(200, { quote: quote(200000) }))
       .mockImplementationOnce(() => json(201, { order: { orderNumber: 'ORD-1-2', paymeOrderId: '1795000000000123', ...quote(200000) } }));
     renderPage();
-    await screen.findAllByText(/200\s?000/);
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /payme/i })); });
+    const pay = await waitForPayButton();
+    await act(async () => { fireEvent.click(pay); });
     expect(bodyOf(fetchMock.mock.calls[1])).toMatchObject({ mode: 'create', expectedTotal: 200000 });
     expect(m.payme).toHaveBeenCalledWith(expect.objectContaining({ orderId: '1795000000000123', amount: 200000, account: { order_id: '1795000000000123' } }));
     expect(window.location.href).toBe('https://checkout.example/pay');
@@ -171,8 +176,8 @@ describe('PaymentPage', () => {
     const alert = vi.spyOn(window, 'alert').mockImplementation(() => {});
     try {
       renderPage();
-      await screen.findAllByText(/200\s?000/);
-      fireEvent.click(screen.getByRole('button', { name: /payme/i }));
+      const pay = await waitForPayButton();
+      fireEvent.click(pay);
 
       expect(await screen.findByRole('alert')).toHaveTextContent(
         "To'lovni boshlashda xatolik yuz berdi. Qayta urinib ko'ring."
@@ -191,8 +196,8 @@ describe('PaymentPage', () => {
       .mockImplementationOnce(() => json(409, { error: 'TOTAL_MISMATCH', message: 'changed', quote: quote(210000) }))
       .mockImplementationOnce(() => json(201, { order: { orderNumber: 'ORD-1-3', paymeOrderId: '1795000000000124', ...quote(210000) } }));
     renderPage();
-    await screen.findAllByText(/200\s?000/);
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /payme/i })); });
+    const pay = await waitForPayButton();
+    await act(async () => { fireEvent.click(pay); });
     const box = await screen.findByRole('alert');
     expect(box).toHaveTextContent("summasi o'zgardi");
     expect(box).toHaveTextContent(/200\s?000/);
@@ -203,7 +208,8 @@ describe('PaymentPage', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Yangi summani tasdiqlayman' }));
     expect(screen.queryByRole('alert')).toBeNull();
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /payme/i })); });
+    const confirmedPay = await waitForPayButton();
+    await act(async () => { fireEvent.click(confirmedPay); });
     // the server still checks the amount: expectedTotal = the confirmed total
     expect(bodyOf(fetchMock.mock.calls[2])).toMatchObject({ mode: 'create', expectedTotal: 210000 });
     expect(m.payme).toHaveBeenCalledWith(expect.objectContaining({ amount: 210000 }));
@@ -217,7 +223,8 @@ describe('PaymentPage', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent("summasi o'zgardi");
     expect(screen.getByRole('button', { name: /payme/i })).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: 'Yangi summani tasdiqlayman' }));
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /payme/i })); });
+    const pay = await waitForPayButton();
+    await act(async () => { fireEvent.click(pay); });
     expect(bodyOf(fetchMock.mock.calls[1])).toMatchObject({ mode: 'create', expectedTotal: 205000 });
   });
 
@@ -226,7 +233,7 @@ describe('PaymentPage', () => {
     render(<UserContext.Provider value={{ user }}><PaymentPage checkoutData={{ ...checkoutData, quotedTotal: 200000 }} onNavigate={vi.fn()} /></UserContext.Provider>);
     await screen.findAllByText(/200\s?000/);
     expect(screen.queryByRole('alert')).toBeNull();
-    expect(screen.getByRole('button', { name: /payme/i })).toBeEnabled();
+    await waitForPayButton();
   });
 
   test('if the quote fails, an error is shown and paying is disabled', async () => {
@@ -241,8 +248,8 @@ describe('PaymentPage', () => {
       .mockImplementationOnce(() => json(200, { quote: quote(215000) }))
       .mockImplementationOnce(() => json(409, { error: 'DELIVERY_RATE_UNAVAILABLE', message: 'Boshqa punktni tanlang' }));
     renderPage();
-    await screen.findAllByText(/215\s?000/);
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /payme/i })); });
+    const pay = await waitForPayButton();
+    await act(async () => { fireEvent.click(pay); });
     expect(await screen.findByRole('alert')).toHaveTextContent('Boshqa punktni tanlang');
     expect(screen.getByRole('button', { name: /payme/i })).toBeDisabled();
     expect(m.payme).not.toHaveBeenCalled();
@@ -282,8 +289,8 @@ describe('PaymentPage', () => {
       .mockImplementationOnce(() => json(200, { quote: quote(200000) }))
       .mockImplementationOnce(() => json(409, { error: 'OUT_OF_STOCK', message: '«Choyshab» omborda faqat 1 dona qoldi' }));
     renderPage();
-    await screen.findAllByText(/200\s?000/);
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /payme/i })); });
+    const pay = await waitForPayButton();
+    await act(async () => { fireEvent.click(pay); });
     expect(await screen.findByRole('alert')).toHaveTextContent('faqat 1 dona');
     expect(screen.getByRole('button', { name: /payme/i })).toBeDisabled();
     expect(m.payme).not.toHaveBeenCalled();
@@ -322,7 +329,7 @@ describe('PaymentPage', () => {
       .mockImplementationOnce(() => json(201, { order: { orderNumber: 'ORD-1-9', paymeOrderId: '1795000000000129', ...quote(300000) } }));
     const view = render(page());
     await waitFor(() => expect(screen.getByTestId('payment-total')).toHaveTextContent(/200\s?000/));
-    expect(screen.getByTestId('pay-button')).toBeEnabled();
+    await waitForPayButton();
 
     // the cart changes (e.g. another tab): quantity 2 → 3
     m.cart = [{ ...m.cart[0], quantity: 3 }];
@@ -344,7 +351,8 @@ describe('PaymentPage', () => {
     expect(box).toHaveTextContent(/300\s?000/);
     expect(screen.getByTestId('pay-button')).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: 'Yangi summani tasdiqlayman' }));
-    await act(async () => { fireEvent.click(screen.getByTestId('pay-button')); });
+    const pay = await waitForPayButton();
+    await act(async () => { fireEvent.click(pay); });
     expect(createCalls()).toHaveLength(1);
     expect(bodyOf(createCalls()[0])).toMatchObject({ mode: 'create', expectedTotal: 300000 });
     expect(bodyOf(createCalls()[0]).items[0].quantity).toBe(3);
@@ -393,7 +401,7 @@ describe('PaymentPage', () => {
     await act(async () => { fireEvent.click(screen.getByTestId('pay-button')); });
     await screen.findByRole('alert');
     fireEvent.click(screen.getByRole('button', { name: 'Yangi summani tasdiqlayman' }));
-    expect(screen.getByTestId('pay-button')).toBeEnabled();                     // 210 000 confirmed
+    await waitForPayButton(); // 210 000 confirmed
 
     m.cart = [{ ...m.cart[0], quantity: 3 }];
     view.rerender(page());
@@ -414,7 +422,8 @@ describe('PaymentPage', () => {
     expect(screen.getByRole('alert')).toHaveTextContent(/220\s?000/);
     expect(screen.getByTestId('pay-button')).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: 'Yangi summani tasdiqlayman' }));
-    await act(async () => { fireEvent.click(screen.getByTestId('pay-button')); });
+    const pay = await waitForPayButton();
+    await act(async () => { fireEvent.click(pay); });
     expect(bodyOf(createCalls()[1])).toMatchObject({ mode: 'create', expectedTotal: 220000 });
   });
 });

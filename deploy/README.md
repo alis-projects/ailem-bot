@@ -188,7 +188,7 @@ docker image prune -a -f --filter "until=168h"
 
 - Supabase project, RLS, storage, RPCs (`get_essential_data`)
 - All API routes (`/api/payme-webhook`, `/api/click-webhook`, `/api/support/*`, etc.)
-- `middleware.js` (`?admin=true` → `/admin`)
+- `proxy.js` (`?admin=true` → `/admin`)
 - `force-dynamic` rendering
 - Image domain config (`next.config.mjs`)
 - DB migrations in `supabase-migrations/`

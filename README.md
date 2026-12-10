@@ -12,13 +12,15 @@ Ailem sells home textiles (bedsheets, pillow cases, towels, tablecloths…) in U
 
 ## Stack
 
-- Next.js 14 (App Router), React 18, plain JavaScript, Tailwind CSS
+- Next.js 16 (App Router), React 19, plain JavaScript, Tailwind CSS
 - Supabase: PostgreSQL (RLS on all tables, SECURITY DEFINER functions for admin writes), Storage, Auth (admins)
 - Payments: Payme (active); Click is disabled
 - Hosting: Hetzner VM, Docker + Caddy; deploy = push to `main` (GitHub Actions builds the image and deploys)
 - Tests: Vitest
 
 ## Run locally
+
+Use Node.js 22, the version used by the Docker image and CI.
 
 ```bash
 npm ci

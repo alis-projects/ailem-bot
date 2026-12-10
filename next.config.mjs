@@ -1,8 +1,6 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   output: 'standalone',
-  // The pull-request workflow runs lint independently of deployment builds.
-  eslint: { ignoreDuringBuilds: true },
   images: {
     remotePatterns: [
       {

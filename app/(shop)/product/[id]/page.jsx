@@ -7,7 +7,8 @@ function stripHtml(html) {
 }
 
 export async function generateMetadata({ params }) {
-  const product = await getProductById(params.id);
+  const { id } = await params;
+  const product = await getProductById(id);
 
   // Missing or hidden: nothing about the product goes into the metadata
   if (!product) {
@@ -33,7 +34,8 @@ export async function generateMetadata({ params }) {
 // Admins edit hidden products in /admin (they load them with their own
 // session through RLS), not through this public page.
 export default async function ProductPage({ params }) {
-  const product = await getProductById(params.id);
+  const { id } = await params;
+  const product = await getProductById(id);
   if (!product) notFound();
-  return <ProductPageClient productId={params.id} />;
+  return <ProductPageClient productId={id} />;
 }

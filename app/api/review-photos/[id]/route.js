@@ -14,7 +14,7 @@ export const dynamic = 'force-dynamic';
 const notFound = () => NextResponse.json({ error: 'not_found' }, { status: 404, headers: { 'Cache-Control': 'no-store' } });
 
 export async function GET(request, { params }) {
-  const id = params?.id;
+  const { id } = await params;
   if (!isUuid(id)) return notFound();
   try {
     const supabase = createServerSupabaseClient({ noStore: true });

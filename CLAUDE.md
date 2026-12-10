@@ -4,7 +4,7 @@
 
 **Ailem** — E-commerce platform for home textiles (Uzbekistan). A website (www.ailem.uz) for desktop and mobile browsers, with a web admin panel. It is **not** a Telegram Mini App any more: Telegram is used only for customer login (Login Widget), order notifications and the support chat. A Flutter customer app and a Flutter POS app (cashiers) are planned; they will use the same Supabase backend and server API.
 - **Version**: 2.0.0 | **Language**: Uzbek (Latin) | **Currency**: UZS | **Domain**: www.ailem.uz
-- **Platform**: Next.js 14 App Router (SSR-capable, currently force-dynamic) | **Hosting**: Hetzner (Docker, GitHub Actions CI/CD) | **DB**: Supabase (Mumbai, ap-south-1)
+- **Platform**: Next.js 16 App Router (SSR-capable, currently force-dynamic) | **Hosting**: Hetzner (Docker, GitHub Actions CI/CD) | **DB**: Supabase (Mumbai, ap-south-1)
 - **Telegram bot**: `@ailemuzbot` (login, notifications, support — not a Mini App)
 
 ## Sub-Guides (read these when working in each area)
@@ -17,7 +17,7 @@
 
 ## Tech Stack
 
-- **Framework**: Next.js 14.2.35, React 18.3.1 (vanilla JS, no TypeScript)
+- **Framework**: Next.js 16, React 19 (vanilla JS, no TypeScript)
 - **Styling**: Tailwind CSS 3.4.3 + custom design tokens
 - **Icons**: Lucide React 0.344.0
 - **State**: React Context API (7 contexts — no Redux)
@@ -59,7 +59,7 @@ app/                         # Next.js App Router
 │   └── referrals/page.jsx
 ├── admin/
 │   ├── layout.jsx
-│   └── page.jsx             # Admin panel (?admin=true redirects here via middleware.js)
+│   └── page.jsx             # Admin panel (?admin=true redirects here via proxy.js)
 ├── api/                     # Next.js API Routes (serverless)
 │   ├── auth/telegram-login/route.js
 │   ├── payme-webhook/route.js
@@ -97,7 +97,7 @@ src/
 ├── locales/uz.js            # Uzbek (Latin) translations (200+ keys)
 
 supabase-migrations/         # SQL migration files — run in Supabase SQL Editor
-middleware.js                # Redirects ?admin=true → /admin
+proxy.js                # Redirects ?admin=true → /admin
 next.config.mjs              # Image domains, console removal in prod
 tailwind.config.js           # Design tokens
 Dockerfile                   # Production Next.js container image
@@ -212,7 +212,7 @@ products.filter(p => p.visible !== false)
 // ✅ Admin views — show everything
 products  // no filter
 ```
-**Server side (authoritative, `supabase-migrations/restrict-hidden-products.sql`)**: RLS `products_select_visible_or_admin` and `get_essential_data()` return hidden products (`visible = false`) only to admins (`is_admin()`); `NULL` counts as visible. `/product/[id]` answers HTTP 404 for a missing or hidden product (checked in `middleware.js` with the anon key, because the shop layout streams inside `<Suspense>` and `notFound()` alone cannot set the status). `/api/orders` refuses hidden products (`PRODUCT_UNAVAILABLE`); the cart lists such lines as «Sotuvda yo'q» and blocks checkout. `AdminContext` reloads the catalog when an admin signs in/out, since the catalog depends on the session.
+**Server side (authoritative, `supabase-migrations/restrict-hidden-products.sql`)**: RLS `products_select_visible_or_admin` and `get_essential_data()` return hidden products (`visible = false`) only to admins (`is_admin()`); `NULL` counts as visible. `/product/[id]` answers HTTP 404 for a missing or hidden product (checked in `proxy.js` with the anon key, because the shop layout streams inside `<Suspense>` and `notFound()` alone cannot set the status). `/api/orders` refuses hidden products (`PRODUCT_UNAVAILABLE`); the cart lists such lines as «Sotuvda yo'q» and blocks checkout. `AdminContext` reloads the catalog when an admin signs in/out, since the catalog depends on the session.
 
 ### Pricing
 
@@ -327,7 +327,7 @@ https://api.telegram.org/bot{TOKEN}/setWebhook?url=https://www.ailem.uz/api/supp
 - **Supabase**: Mumbai (ap-south-1), project `jbdzhwenzedlwbdpguyt`
 - **Hetzner**: single VM; the app runs in Docker (`docker-compose.yml`) behind Caddy. **Deploy = push to `main`** → GitHub Actions (`.github/workflows/deploy.yml`) builds the image, pushes to GHCR, then SSHes to the box (`/opt/ailem`) and runs `docker compose pull && up -d`. Full runbook: `deploy/README.md`. **Verify a deploy:** `gh run list --workflow=deploy.yml` (not Vercel — Vercel was abandoned ~2026-03).
 - **Migrations**: `supabase-migrations/` — run SQL files manually in Supabase SQL Editor
-- **Middleware**: `middleware.js` redirects `?admin=true` → `/admin`
+- **Proxy**: `proxy.js` redirects `?admin=true` → `/admin`
 
 ## Known Limitations
 
