@@ -31,9 +31,10 @@ The browser never decides an amount that is charged. Both routes below price a c
 ### categoriesAPI
 - `getAll()`, `create(data)`, `update(id, updates)`, `delete(id)`, `toggleVisibility(id, visible)`
 - create/update share normalization + `validateCategory` (name ≤100, image required); errors carry `code` + `definitive` (`category_duplicate`, `category_in_use`, `category_forbidden`, `category_stale`, `migration_required`, `outcome_unknown`, …)
-- `save({ opId, id?, name, image, expectedName? })` → `admin_save_category` RPC (create or update incl. atomic rename + products; `opId` recorded in the same transaction)
+- `save({ opId, id?, name, image, expectedName? })` → `admin_save_category_audited` RPC (create or update, including product rename and audit in the same transaction). Replaying a committed `opId` skips the write and audit.
 - `resolveWrite(opId)` → `resolve_category_write`: `'committed' | 'aborted'` (waits for an in-flight save) or `'unknown'` on any error
-- `delete(id)` throws `category_not_deleted` if no row was removed
+- `delete(id)` → `admin_delete_category_audited` returns `deleted` with the row's image, or `not_found` to refresh the catalog after a repeat. The RPC uses the product-membership trigger before deleting.
+- Category mutations fall back to legacy writes and browser audit only on `PGRST202`, before `add-category-audit-rpcs.sql`.
 - `reorder(ids)` → `reorder_categories` RPC, must return `ids.length`; `countProducts(name)`
 - `isDefinitiveError(err)` — true when the server answered (SQLSTATE / PGRST code); false for network/timeouts (outcome unknown)
 

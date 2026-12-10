@@ -176,25 +176,27 @@ const CategoriesSection = () => {
       if (mountedRef.current) bumpPending();
 
       if (outcome === 'committed') {
-        // Authoritative state first, then the audit entry the original save
-        // could not write (its outcome was unknown at the time)
+        // Reconcile the form with the committed row. Only the legacy write
+        // path needs an audit entry from the browser.
         let catalog = null;
         try {
           catalog = await refreshCatalog?.();
         } catch (err) {
           console.error('❌ Catalog refresh after a recovered commit failed:', err);
         }
-        const saved = pending.categoryId
-          ? catalog?.categories?.find(c => c.id === pending.categoryId)
-          : catalog?.categories?.find(c => categoryNameKey(c.name) === categoryNameKey(pending.name));
-        Promise.resolve(logAuditAction({
-          action: pending.categoryId ? AUDIT_ACTIONS.CATEGORY_UPDATE : AUDIT_ACTIONS.CATEGORY_CREATE,
-          entityType: 'category',
-          entityId: saved?.id ?? pending.categoryId ?? pending.name,
-          oldData: pending.original || null,
-          newData: saved || { name: pending.name, image: pending.image },
-          metadata: { recoveredAfterUnknownOutcome: true, opId }
-        })).catch(() => {});
+        if (pending.legacy) {
+          const saved = pending.categoryId
+            ? catalog?.categories?.find(c => c.id === pending.categoryId)
+            : catalog?.categories?.find(c => categoryNameKey(c.name) === categoryNameKey(pending.name));
+          Promise.resolve(logAuditAction({
+            action: pending.categoryId ? AUDIT_ACTIONS.CATEGORY_UPDATE : AUDIT_ACTIONS.CATEGORY_CREATE,
+            entityType: 'category',
+            entityId: saved?.id ?? pending.categoryId ?? pending.name,
+            oldData: pending.original || null,
+            newData: saved || { name: pending.name, image: pending.image },
+            metadata: { recoveredAfterUnknownOutcome: true, opId }
+          })).catch(() => {});
+        }
         if (mountedRef.current && draftRef.current?.key === pending.draftKey) {
           await applyRecoveredCommit(pending, catalog);
         }
@@ -443,7 +445,8 @@ const CategoriesSection = () => {
         pendingOps.current.set(opId, {
           draftKey: d.key, name, image,
           categoryId: d.mode === 'edit' ? d.categoryId : null,
-          original: d.original || null
+          original: d.original || null,
+          legacy: error.legacyCategoryWrite
         });
         if (mountedRef.current) bumpPending();
       }

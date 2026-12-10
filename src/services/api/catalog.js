@@ -123,6 +123,22 @@ const normalizeCategoryInput = (input) => {
   return out;
 };
 
+// Only a missing RPC is safe to retry through the pre-migration path.
+async function categoryMutation(rpc, params, fallback) {
+  let legacy = false;
+  try {
+    let response = await supabase.rpc(rpc, params);
+    if (response.error?.code === 'PGRST202') {
+      legacy = true;
+      response = await fallback();
+    }
+    if (response.error) throw response.error;
+    return { data: response.data, legacy };
+  } catch (error) {
+    throw Object.assign(categoryWriteError(error), { legacyCategoryWrite: legacy });
+  }
+}
+
 export const categoriesAPI = {
   // Get all categories
   async getAll() {
@@ -135,8 +151,7 @@ export const categoriesAPI = {
     return sortCategories(data || []);
   },
 
-  // Create (no id) or update a category through the admin_save_category RPC:
-  // one transaction that also moves products on a rename. `opId` is a
+  // Save and audit in one transaction that also moves products on a rename. `opId` is a
   // client-generated UUID recorded in the same transaction, so an uncertain
   // outcome can later be resolved with resolveWrite(opId). `expectedName`
   // (updates) rejects edits based on stale data.
@@ -145,18 +160,21 @@ export const categoriesAPI = {
     validateCategory(row);
     if (!opId) throw tagged('Operatsiya identifikatori yo\'q', 'category_invalid', null);
 
-    const { data, error } = await supabase.rpc('admin_save_category', {
+    const params = {
       p_op_id: opId,
       p_id: id,
       p_name: row.name,
       p_image: row.image,
       p_expected_name: expectedName
-    });
-
-    if (error) throw categoryWriteError(error);
+    };
+    const { data, legacy } = await categoryMutation('admin_save_category_audited', params,
+      () => supabase.rpc('admin_save_category', params));
     const saved = Array.isArray(data) ? data[0] : data;
-    if (!saved?.id) throw tagged('Server javobi noto\'g\'ri: natija noma\'lum.', 'outcome_unknown', null, false);
-    return saved;
+    if (!saved?.id) {
+      throw Object.assign(tagged('Server javobi noto\'g\'ri: natija noma\'lum.', 'outcome_unknown', null, false),
+        { legacyCategoryWrite: legacy });
+    }
+    return { row: saved, legacy };
   },
 
   // Definitive outcome of a save: 'committed' | 'aborted'. Waits on the server
@@ -172,42 +190,40 @@ export const categoriesAPI = {
     }
   },
 
-  // Delete category — fails if no row was deleted (missing id or blocked by RLS)
   async delete(id) {
-    const { data, error } = await supabase
-      .from('categories')
-      .delete()
-      .eq('id', id)
-      .select('id');
-
-    if (error) throw categoryWriteError(error);
-    if (!data || data.length === 0) {
-      throw tagged('Kategoriya topilmadi yoki o\'chirishga ruxsat yo\'q', 'category_not_deleted', null);
+    const { data, legacy } = await categoryMutation('admin_delete_category_audited', { p_id: id },
+      () => supabase.from('categories').delete().eq('id', id).select('id'));
+    if (legacy) {
+      if (!data?.length) {
+        // The old route also returns zero rows when RLS blocks the write.
+        throw tagged('Kategoriya topilmadi yoki o\'chirishga ruxsat yo\'q', 'category_not_deleted', null);
+      }
+      return { result: 'deleted', legacy };
     }
+    if (!['deleted', 'not_found'].includes(data?.result)) {
+      throw tagged('Server javobi noto\'g\'ri: natija noma\'lum.', 'outcome_unknown', null, false);
+    }
+    return { ...data, legacy };
   },
 
   // Toggle category visibility
   async toggleVisibility(id, visible) {
-    const { data, error } = await supabase
-      .from('categories')
-      .update({ visible })
-      .eq('id', id)
-      .select()
-      .single();
-
-    if (error) throw categoryWriteError(error);
-    return data;
+    const { data, legacy } = await categoryMutation('admin_set_category_visibility_audited',
+      { p_id: id, p_visible: visible },
+      () => supabase.from('categories').update({ visible }).eq('id', id).select().single());
+    return { row: data, legacy };
   },
 
   // Persist a full display order in one call. The RPC rejects missing,
   // duplicate, stale or forbidden ids and returns the number of rows updated.
   async reorder(orderedIds) {
-    const { data, error } = await supabase.rpc('reorder_categories', { p_ids: orderedIds });
-    if (error) throw categoryWriteError(error);
+    const params = { p_ids: orderedIds };
+    const { data, legacy } = await categoryMutation('admin_reorder_categories_audited', params,
+      () => supabase.rpc('reorder_categories', params));
     if (data !== orderedIds.length) {
       throw tagged('Tartib saqlanganini tasdiqlab bo\'lmadi.', 'outcome_unknown', null, false);
     }
-    return data;
+    return { count: data, legacy };
   },
 
   // Number of products assigned to a category (membership is by category_name)
