@@ -4,7 +4,7 @@
 
 // Customer orders are priced and stored by app/api/orders (service role).
 // The browser sends ids, quantities and the delivery choice only.
-export class CheckoutError extends Error {
+class CheckoutError extends Error {
   constructor(code, message, status, quote, details) {
     super(message || code);
     this.name = 'CheckoutError';

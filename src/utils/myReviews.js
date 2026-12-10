@@ -16,7 +16,7 @@ const UNKNOWN = new Set(['Unknown Product', "Noma'lum mahsulot"]);
 export function itemName(it, product) {
   return clean(it?.productName) || clean(it?.product_name) || clean(it?.name) || clean(product?.name) || '';
 }
-export function itemImage(it, product) {
+function itemImage(it, product) {
   return clean(it?.image) || clean(it?.productImage) || clean(product?.image) || null;
 }
 

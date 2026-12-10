@@ -297,16 +297,3 @@ const APlusContent = ({ content }) => {
 };
 
 export default APlusContent;
-
-// Export module types for admin editor
-export const MODULE_TYPES = [
-  { type: 'hero', label: 'Banner', icon: '🖼️' },
-  { type: 'image_text', label: 'Rasm + Matn', icon: '📝' },
-  { type: 'features', label: 'Xususiyatlar', icon: '✨' },
-  { type: 'gallery', label: 'Galereya', icon: '🖼️' },
-  { type: 'image_sequence', label: 'Rasmlar ketma-ketligi', icon: '📜' },
-  { type: 'video', label: 'Video (YouTube/Vimeo)', icon: '🎬' },
-  { type: 'text', label: 'Matn bloki', icon: '📄' },
-  { type: 'comparison', label: 'Taqqoslash jadvali', icon: '📊' },
-  { type: 'accordion', label: 'Akkordeon (FAQ)', icon: '❓' },
-];

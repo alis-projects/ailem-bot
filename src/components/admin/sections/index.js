@@ -11,7 +11,6 @@ export { default as AuditLogsSection } from './AuditLogsSection';
 export { default as WalkInCustomersSection } from './WalkInCustomersSection';
 export { default as ProductsSection } from './ProductsSection';
 export { default as SupportSection } from './SupportSection';
-export { default as CategoriesSection } from './CategoriesSection';
 
 // These sections are still embedded in DesktopAdminPanel due to their complexity
 // They can be extracted later:

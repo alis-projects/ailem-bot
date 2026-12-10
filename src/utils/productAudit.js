@@ -4,7 +4,7 @@
 // Who and when are stamped by the database (audit_logs_stamp trigger, from
 // the verified session), never by this code.
 
-export const PRODUCT_AUDIT_FIELDS = [
+const PRODUCT_AUDIT_FIELDS = [
   'name', 'description', 'price', 'original_price', 'category_name', 'image', 'images',
   'stock', 'weight', 'badge', 'material', 'colors', 'sizes', 'tags', 'variants',
   'volume_pricing', 'barcode', 'uzum_url', 'a_plus_content', 'visible'

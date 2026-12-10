@@ -9,7 +9,7 @@ import crypto from 'crypto';
 import { readCookie } from './http/request';
 
 export const SUPPORT_COOKIE = 'ailem_support';
-export const SUPPORT_TTL_SECONDS = 180 * 24 * 60 * 60;
+const SUPPORT_TTL_SECONDS = 180 * 24 * 60 * 60;
 const TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;          // 32 random bytes, base64url
 
 export function newSupportToken() {

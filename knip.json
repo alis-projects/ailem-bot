@@ -10,12 +10,6 @@
   "ignore": [
     "scripts/archive/**"
   ],
-  "rules": {
-    "files": "warn",
-    "exports": "warn",
-    "devDependencies": "warn",
-    "unlisted": "warn"
-  },
   "ignoreBinaries": [
     "supabase"
   ],

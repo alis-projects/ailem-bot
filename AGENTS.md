@@ -33,6 +33,7 @@ npm run build        # Production build (next build)
 npm run start        # Start production server
 npm run test         # Run Vitest tests
 npm run test:coverage
+npm run knip         # Fail on unused files, exports and dependency issues
 ```
 
 ## Project Structure
@@ -94,7 +95,6 @@ src/
 │   ├── supabase.js          # Client-side Supabase (lazy-loaded, noop proxy at build time)
 │   ├── supabase-server.js   # Server-side Supabase (service role key, bypasses RLS)
 │   └── data.js              # Server-side data fetching helpers
-├── locales/uz.js            # Uzbek (Latin) translations (200+ keys)
 
 supabase-migrations/         # SQL migration files — run in Supabase SQL Editor
 proxy.js                # Redirects ?admin=true → /admin

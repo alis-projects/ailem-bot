@@ -62,7 +62,7 @@ export function paymentInfo(order) {
 // ---------------------------------------------------------------- delivery
 // orders.courier: a string ("BTS") or, in old orders, a JSON string
 // ('{"name":"BTS","duration":"Pickup"}')
-export function courierName(order) {
+function courierName(order) {
   const d = order?.deliveryInfo || order?.delivery_info || {};
   const raw = d?.courier ?? order?.courier;
   if (!raw) return null;

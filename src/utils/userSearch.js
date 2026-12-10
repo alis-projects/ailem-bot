@@ -8,7 +8,7 @@ import { digitsOf, localDigits, normText, PHONE_QUERY } from './orderFilters';
 
 const compact = (v) => normText(v).replace(/\s+/g, '');
 
-export function userSearchFields(user, orderPhones = []) {
+function userSearchFields(user, orderPhones = []) {
   return {
     names: [user?.name, user?.username, user?.firstName, user?.lastName].filter(Boolean).map(normText),
     phones: [user?.phone, ...orderPhones].filter(Boolean).map(digitsOf).filter(Boolean),

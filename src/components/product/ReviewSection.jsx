@@ -13,7 +13,7 @@ import { reviewsAPI } from '../../services/api';
 //   published    → «E'lon qilingan»
 //   not_received → a review is possible after the product is received
 // While the state is unknown (loading / error) nothing is claimed.
-export function useReviewState(productId, user) {
+function useReviewState(productId, user) {
   const isGuest = !user || user.isGuest !== false;
   const [state, setState] = useState(isGuest ? 'login' : null);
   useEffect(() => {

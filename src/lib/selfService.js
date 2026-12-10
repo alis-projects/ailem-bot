@@ -51,7 +51,7 @@ export function ownerOrder(order) {
   return Object.fromEntries(Object.entries(order).filter(([field]) => !SERVER_ONLY_ORDER_FIELDS.has(field)));
 }
 
-export const PUBLIC_ORDER_FIELDS = ['order_number', 'status', 'subtotal', 'delivery_fee', 'bonus_discount', 'bonus_points_used', 'total', 'payment_method', 'created_at'];
+const PUBLIC_ORDER_FIELDS = ['order_number', 'status', 'subtotal', 'delivery_fee', 'bonus_discount', 'bonus_points_used', 'total', 'payment_method', 'created_at'];
 
 // Anyone who only knows the order number: the number and the status, nothing
 // about what was bought, for how much or how it was paid
@@ -67,4 +67,3 @@ export function publicOrder(o) {
     : [];
   return out;
 }
-

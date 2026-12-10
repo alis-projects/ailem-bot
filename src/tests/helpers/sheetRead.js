@@ -2,7 +2,7 @@ import { expect } from 'vitest';
 import { crc32 } from '../../utils/xlsx';
 
 // --- reading the .xlsx back ------------------------------------------------
-export function unzip(bytes) {
+function unzip(bytes) {
   const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const files = {};
   let p = 0;
@@ -22,7 +22,7 @@ export function unzip(bytes) {
   return files;
 }
 // what Excel shows for an inline string: _xHHHH_ decoded (_x005F_ → _)
-export const excelUnescape = (s) => s.replace(/_x([0-9A-Fa-f]{4})_/g, (_, h) => String.fromCharCode(parseInt(h, 16)));
+const excelUnescape = (s) => s.replace(/_x([0-9A-Fa-f]{4})_/g, (_, h) => String.fromCharCode(parseInt(h, 16)));
 
 export function readSheet(bytes) {
   const files = unzip(bytes);
@@ -59,4 +59,3 @@ export function parseCSV(text) {
   if (cell !== '' || row.length) { row.push(cell); rows.push(row); }
   return rows;
 }
-

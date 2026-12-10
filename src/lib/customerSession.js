@@ -10,7 +10,7 @@ import crypto from 'crypto';
 import { readCookie } from './http/request';
 
 export const SESSION_COOKIE = 'ailem_session';
-export const SESSION_TTL_SECONDS = 30 * 24 * 60 * 60;
+const SESSION_TTL_SECONDS = 30 * 24 * 60 * 60;
 const MIN_SECRET_LENGTH = 32;
 
 export function getSessionSecret() {

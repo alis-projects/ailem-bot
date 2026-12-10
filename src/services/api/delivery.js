@@ -103,7 +103,7 @@ const DELIVERY_FIELD_UZ = {
   additionalKg: "qo'shimcha kg narxi (0 yoki musbat butun son)", paymentType: "to'lov turi", active: 'holat', data: "ma'lumotlar"
 };
 
-export class DeliveryWriteError extends Error {
+class DeliveryWriteError extends Error {
   constructor(message, code, extra = {}) {
     super(message);
     this.name = 'DeliveryWriteError';

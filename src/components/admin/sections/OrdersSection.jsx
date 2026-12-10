@@ -16,7 +16,7 @@ import { printPackingSlip, printMultiplePackingSlips } from '../../../utils/pack
 
 // an order item the refund / return could not put back into stock
 // (fix-refund-stock-report.sql)
-export function stockMissedLabel(m) {
+function stockMissedLabel(m) {
   const variant = [m?.color || m?.selectedColor, m?.size || m?.selectedSize].filter(Boolean).join(' / ');
   const what = [m?.name || 'mahsulot', variant].filter(Boolean).join(', ');
   const why = m?.reason === 'product not found' ? "mahsulot o'chirilgan" : m?.reason === 'variant not found' ? "variant o'chirilgan" : 'mahsulot aniqlanmadi';

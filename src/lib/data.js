@@ -111,23 +111,6 @@ export async function getAllProductIds() {
   return data.map((p) => p.id);
 }
 
-export async function getSettings() {
-  const supabase = createServerSupabaseClient();
-
-  const { data, error } = await supabase
-    .from('settings')
-    .select('key, value');
-
-  if (error) return {};
-
-  const settings = {};
-  (data || []).forEach((row) => {
-    settings[row.key] = row.value;
-  });
-
-  return settings;
-}
-
 export async function getAppSettings() {
   const supabase = createServerSupabaseClient();
 

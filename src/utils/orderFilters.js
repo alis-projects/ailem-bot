@@ -77,7 +77,7 @@ export const normText = (v) => String(v ?? '')
 // a query made only of phone characters: digits, spaces, + - ( )
 export const PHONE_QUERY = /^[\d\s+\-()]+$/;
 
-export function orderSearchFields(order) {
+function orderSearchFields(order) {
   const d = order?.deliveryInfo || order?.delivery_info || {};
   return {
     number: [order?.orderNumber, order?.id, order?.order_number].filter(Boolean).map(normText),

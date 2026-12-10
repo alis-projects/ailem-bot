@@ -67,18 +67,6 @@ export const findVariant = (variants = [], color, size) => {
 };
 
 /**
- * Get stock for a specific variant
- * @param {Array} variants - Array of variants
- * @param {string} color - Color
- * @param {string} size - Size
- * @returns {number} Stock count (0 if not found)
- */
-export const getVariantStock = (variants = [], color, size) => {
-  const variant = findVariant(variants, color, size);
-  return variant ? variant.stock : 0;
-};
-
-/**
  * Update stock for a specific variant
  * @param {Array} variants - Array of variants
  * @param {string} color - Color
@@ -117,28 +105,6 @@ export const updateVariantImage = (variants = [], color, size, imageUrl) => {
 
     if (matches) {
       return { ...v, image: imageUrl };
-    }
-    return v;
-  });
-};
-
-/**
- * Decrease stock for a specific variant
- * @param {Array} variants - Array of variants
- * @param {string} color - Color
- * @param {string} size - Size
- * @param {number} quantity - Quantity to decrease
- * @returns {Array} Updated variants array
- */
-export const decreaseVariantStock = (variants = [], color, size, quantity) => {
-  const colorLower = color.toLowerCase();
-  const sizeLower = size.toLowerCase();
-
-  return variants.map(v => {
-    const matches = v.color?.toLowerCase() === colorLower && v.size?.toLowerCase() === sizeLower;
-
-    if (matches) {
-      return { ...v, stock: Math.max(0, v.stock - quantity) };
     }
     return v;
   });
@@ -202,19 +168,6 @@ export const getOutOfStockVariants = (variants = []) => {
 };
 
 /**
- * Check if a variant is available
- * @param {Array} variants - Array of variants
- * @param {string} color - Color
- * @param {string} size - Size
- * @param {number} quantity - Desired quantity
- * @returns {boolean} True if available
- */
-export const isVariantAvailable = (variants = [], color, size, quantity = 1) => {
-  const stock = getVariantStock(variants, color, size);
-  return stock >= quantity;
-};
-
-/**
  * Get available colors (colors that have stock in at least one size)
  * @param {Array} variants - Array of variants
  * @returns {Array} Array of available color strings
@@ -244,49 +197,6 @@ export const getAvailableSizesForColor = (variants = [], color) => {
   
   // Remove duplicates and filter out null/undefined
   return [...new Set(sizesWithStock)].filter(Boolean);
-};
-
-/**
- * Validate variants array structure
- * @param {Array} variants - Array to validate
- * @returns {boolean} True if valid
- */
-export const validateVariants = (variants) => {
-  if (!Array.isArray(variants)) return false;
-
-  return variants.every(v =>
-    v.color &&
-    v.size &&
-    typeof v.stock === 'number' &&
-    v.stock >= 0
-  );
-};
-
-/**
- * Merge old variants with new color/size arrays
- * Preserves stock from old variants where matches exist
- * @param {Array} oldVariants - Existing variants
- * @param {Array} newColors - New colors array
- * @param {Array} newSizes - New sizes array
- * @returns {Array} Merged variants
- */
-export const mergeVariants = (oldVariants = [], newColors = [], newSizes = []) => {
-  const newVariants = generateVariants(newColors, newSizes, 0);
-
-  return newVariants.map(newV => {
-    const existing = findVariant(oldVariants, newV.color, newV.size);
-    return existing ? { ...newV, stock: existing.stock, image: existing.image || null } : newV;
-  });
-};
-
-/**
- * Format variant for display
- * @param {Object} variant - Variant object
- * @returns {string} Formatted string
- */
-export const formatVariantName = (variant) => {
-  if (!variant) return '';
-  return `${variant.color} - ${variant.size}`;
 };
 
 /**
@@ -347,34 +257,6 @@ export const updateVariantPrice = (variants = [], color, size, newPrice) => {
 };
 
 /**
- * Update barcode for a specific variant
- * @param {Array} variants - Array of variants
- * @param {string} color - Color
- * @param {string} size - Size
- * @param {string} barcode - Barcode value
- * @returns {Array} Updated variants array
- */
-export const updateVariantBarcode = (variants = [], color, size, barcode) => {
-  const colorLower = color.toLowerCase();
-  const sizeLower = size.toLowerCase();
-
-  return variants.map(v => {
-    const matches = v.color?.toLowerCase() === colorLower && v.size?.toLowerCase() === sizeLower;
-
-    if (matches) {
-      return { ...v, barcode: barcode || null };
-    }
-    return v;
-  });
-};
-
-/**
- * Find variant by barcode
- * @param {Array} variants - Array of variants
- * @param {string} barcode - Barcode to search
- * @returns {Object|null} Variant object or null
- */
-/**
  * The live variant a cart line refers to: by its permanent variant_id when
  * the line has one (renames do not matter), else by colour + size (old carts).
  */
@@ -385,13 +267,6 @@ export const findCartVariant = (variants = [], item = {}) => {
     return id ? variants.find(v => variantNameKey(v?.variant_id) === id) || null : null;
   }
   return findVariant(variants, item.selectedColor, item.selectedSize);
-};
-
-export const findVariantByBarcode = (variants = [], barcode) => {
-  if (!variants || variants.length === 0 || !barcode) {
-    return null;
-  }
-  return variants.find(v => v.barcode === barcode);
 };
 
 /**
@@ -430,4 +305,3 @@ export const hasVariantPricing = (variants = []) => {
   // Only a positive own price counts (null / empty / 0 = the product price)
   return variants.some(v => ownVariantPrice(v) !== null);
 };
-

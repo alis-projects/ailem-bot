@@ -5,10 +5,10 @@ import { UUID_RE } from './http/request';
 // READS the database.
 import { PricingError, SELF_PICKUP_COURIER, MAX_LINES } from './orderPricing';
 
-export const SELF_PICKUP_ADDRESS = 'Yunusobod-19, 44 dom, Toshkent';
-export const TASHKENT_DISTRICTS = ['Bektemir', 'Chilonzor', 'Mirobod', "Mirzo Ulug'bek", 'Sergeli', 'Shayxontohur', 'Uchtepa', 'Yashnobod', 'Yakkasaroy', 'Yunusobod', 'Olmazor'];
+const SELF_PICKUP_ADDRESS = 'Yunusobod-19, 44 dom, Toshkent';
+const TASHKENT_DISTRICTS = ['Bektemir', 'Chilonzor', 'Mirobod', "Mirzo Ulug'bek", 'Sergeli', 'Shayxontohur', 'Uchtepa', 'Yashnobod', 'Yakkasaroy', 'Yunusobod', 'Olmazor'];
 
-export const str = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+const str = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 
 // Normalise the delivery choice. Address details are the buyer's; anything
 // that affects the price (courier, pickup point/state) is checked here.

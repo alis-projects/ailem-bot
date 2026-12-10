@@ -34,7 +34,6 @@ vi.mock('../services/api', async (importOriginal) => ({
   essentialDataAPI: { getAll: m.getAll },
   ordersAPI: { getAll: vi.fn().mockResolvedValue([]) },
   usersAPI: { getAll: vi.fn().mockResolvedValue([]) },
-  extractStoragePath: vi.fn(),
   isDefinitiveError: (await importOriginal()).isDefinitiveError
 }));
 vi.mock('../components/pages/DesktopAdminPanel', () => ({ default: () => <h1>Verified admin panel</h1> }));

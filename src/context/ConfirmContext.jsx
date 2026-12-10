@@ -159,5 +159,3 @@ export const ConfirmProvider = ({ children }) => {
     </ConfirmContext.Provider>
   );
 };
-
-export default ConfirmContext;

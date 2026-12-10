@@ -9,7 +9,7 @@
 import { getTotalVariantStock } from './variants';
 
 const TASHKENT_OFFSET_MS = 5 * 60 * 60 * 1000;
-export const REVENUE_STATUSES = ['approved', 'shipped', 'delivered', 'completed'];
+const REVENUE_STATUSES = ['approved', 'shipped', 'delivered', 'completed'];
 
 // the instant a Tashkent calendar day starts (y, m 0-based, d may overflow)
 const tashkentStart = (y, m, d) => new Date(Date.UTC(y, m, d) - TASHKENT_OFFSET_MS);
@@ -264,23 +264,4 @@ export const getRevenueChartData = (orders = [], { now = new Date() } = {}) => {
     });
   }
   return last7Days;
-};
-
-/**
- * Format currency for display in UZS
- * @param {number} amount - Amount in UZS
- * @returns {string} Formatted currency string
- */
-export const formatCurrency = (amount) => {
-  return `${Math.round(amount).toLocaleString('uz-UZ')} so'm`;
-};
-
-/**
- * Format percentage for display
- * @param {number} percentage - Percentage value
- * @returns {string} Formatted percentage string
- */
-export const formatPercentage = (percentage) => {
-  const sign = percentage > 0 ? '+' : '';
-  return `${sign}${percentage.toFixed(1)}%`;
 };

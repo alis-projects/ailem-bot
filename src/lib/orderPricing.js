@@ -24,7 +24,7 @@ import { calculatePickupPointFee, DELIVERY_RATE_UNAVAILABLE, findPickupPointRate
 
 export { SELF_PICKUP_COURIER } from '../utils/deliveryCharge';
 export const MAX_LINES = 50;
-export const MAX_QUANTITY = 999;
+const MAX_QUANTITY = 999;
 export const UNAVAILABLE_MESSAGE = "Savatdagi mahsulotlardan biri endi mavjud emas. Uni savatdan olib tashlang";
 const DEFAULT_WEIGHT_KG = 0.5;
 

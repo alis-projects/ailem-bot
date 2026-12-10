@@ -4,7 +4,7 @@
  */
 
 // Custom validation error class
-export class ValidationError extends Error {
+class ValidationError extends Error {
   constructor(field, message) {
     super(message);
     this.name = 'ValidationError';
@@ -15,7 +15,7 @@ export class ValidationError extends Error {
 /**
  * Validate a string field
  */
-export const validateString = (value, fieldName, { required = false, minLength = 0, maxLength = Infinity, pattern = null } = {}) => {
+const validateString = (value, fieldName, { required = false, minLength = 0, maxLength = Infinity, pattern = null } = {}) => {
   if (required && (!value || (typeof value === 'string' && !value.trim()))) {
     throw new ValidationError(fieldName, `${fieldName} is required`);
   }
@@ -46,7 +46,7 @@ export const validateString = (value, fieldName, { required = false, minLength =
 /**
  * Validate a number field
  */
-export const validateNumber = (value, fieldName, { required = false, min = -Infinity, max = Infinity, integer = false } = {}) => {
+const validateNumber = (value, fieldName, { required = false, min = -Infinity, max = Infinity, integer = false } = {}) => {
   if (required && (value === null || value === undefined || value === '')) {
     throw new ValidationError(fieldName, `${fieldName} is required`);
   }
@@ -74,158 +74,6 @@ export const validateNumber = (value, fieldName, { required = false, min = -Infi
   }
 
   return null;
-};
-
-/**
- * Validate an email field
- */
-export const validateEmail = (value, fieldName, { required = false } = {}) => {
-  const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-  if (required && !value) {
-    throw new ValidationError(fieldName, `${fieldName} is required`);
-  }
-
-  if (value && !emailPattern.test(value)) {
-    throw new ValidationError(fieldName, `${fieldName} must be a valid email address`);
-  }
-
-  return value?.toLowerCase()?.trim() || null;
-};
-
-/**
- * Validate a phone number field
- */
-export const validatePhone = (value, fieldName, { required = false } = {}) => {
-  // Allow digits, spaces, dashes, parentheses, and + for international format
-  const phonePattern = /^[\d\s\-\(\)\+]+$/;
-
-  if (required && !value) {
-    throw new ValidationError(fieldName, `${fieldName} is required`);
-  }
-
-  if (value) {
-    const cleaned = value.replace(/\s/g, '');
-    if (!phonePattern.test(cleaned) || cleaned.length < 7 || cleaned.length > 20) {
-      throw new ValidationError(fieldName, `${fieldName} must be a valid phone number`);
-    }
-  }
-
-  return value?.trim() || null;
-};
-
-/**
- * Validate a URL field
- */
-export const validateUrl = (value, fieldName, { required = false } = {}) => {
-  if (required && !value) {
-    throw new ValidationError(fieldName, `${fieldName} is required`);
-  }
-
-  if (value) {
-    try {
-      new URL(value);
-    } catch {
-      throw new ValidationError(fieldName, `${fieldName} must be a valid URL`);
-    }
-  }
-
-  return value?.trim() || null;
-};
-
-/**
- * Validate an array field
- */
-export const validateArray = (value, fieldName, { required = false, minItems = 0, maxItems = Infinity, itemValidator = null } = {}) => {
-  if (required && (!value || !Array.isArray(value) || value.length === 0)) {
-    throw new ValidationError(fieldName, `${fieldName} is required`);
-  }
-
-  if (value) {
-    if (!Array.isArray(value)) {
-      throw new ValidationError(fieldName, `${fieldName} must be an array`);
-    }
-
-    if (value.length < minItems) {
-      throw new ValidationError(fieldName, `${fieldName} must have at least ${minItems} item(s)`);
-    }
-
-    if (value.length > maxItems) {
-      throw new ValidationError(fieldName, `${fieldName} must have no more than ${maxItems} item(s)`);
-    }
-
-    if (itemValidator) {
-      value.forEach((item, index) => {
-        try {
-          itemValidator(item, `${fieldName}[${index}]`);
-        } catch (e) {
-          throw e;
-        }
-      });
-    }
-  }
-
-  return value || [];
-};
-
-/**
- * Validate a UUID field
- */
-export const validateUUID = (value, fieldName, { required = false } = {}) => {
-  const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-
-  if (required && !value) {
-    throw new ValidationError(fieldName, `${fieldName} is required`);
-  }
-
-  if (value && !uuidPattern.test(value)) {
-    throw new ValidationError(fieldName, `${fieldName} must be a valid UUID`);
-  }
-
-  return value || null;
-};
-
-/**
- * Validate a date field
- */
-export const validateDate = (value, fieldName, { required = false, minDate = null, maxDate = null } = {}) => {
-  if (required && !value) {
-    throw new ValidationError(fieldName, `${fieldName} is required`);
-  }
-
-  if (value) {
-    const date = new Date(value);
-    if (isNaN(date.getTime())) {
-      throw new ValidationError(fieldName, `${fieldName} must be a valid date`);
-    }
-
-    if (minDate && date < new Date(minDate)) {
-      throw new ValidationError(fieldName, `${fieldName} must be after ${minDate}`);
-    }
-
-    if (maxDate && date > new Date(maxDate)) {
-      throw new ValidationError(fieldName, `${fieldName} must be before ${maxDate}`);
-    }
-
-    return date.toISOString();
-  }
-
-  return null;
-};
-
-/**
- * Sanitize a string to prevent XSS
- */
-export const sanitizeString = (value) => {
-  if (!value || typeof value !== 'string') return value;
-
-  // Basic HTML entity encoding for common XSS vectors
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#x27;');
 };
 
 // ============================================
@@ -287,43 +135,6 @@ export const validateProduct = (product) => {
 
   if (errors.length > 0) {
     throw new ValidationError('product', errors.join('; '));
-  }
-
-  return true;
-};
-
-/**
- * Validate order data
- */
-export const validateOrder = (order) => {
-  const errors = [];
-
-  try {
-    validateString(order.userName, 'userName', { required: true });
-  } catch (e) {
-    errors.push(e.message);
-  }
-
-  try {
-    validatePhone(order.userPhone, 'userPhone', { required: true });
-  } catch (e) {
-    errors.push(e.message);
-  }
-
-  try {
-    validateArray(order.items, 'items', { required: true, minItems: 1 });
-  } catch (e) {
-    errors.push(e.message);
-  }
-
-  try {
-    validateNumber(order.total, 'total', { required: true, min: 0 });
-  } catch (e) {
-    errors.push(e.message);
-  }
-
-  if (errors.length > 0) {
-    throw new ValidationError('order', errors.join('; '));
   }
 
   return true;
@@ -414,119 +225,6 @@ export const validateImageFile = (file, rules = IMAGE_UPLOAD_RULES.default) => {
 
   if (typeof file.size === 'number' && file.size > rules.maxBytes) {
     throw new ValidationError('file', `Rasm hajmi ${Math.round(rules.maxBytes / 1024 / 1024)} MB dan oshmasligi kerak`);
-  }
-
-  return true;
-};
-
-/**
- * Validate shipping rate data
- */
-export const validateShippingRate = (rate) => {
-  const errors = [];
-
-  try {
-    validateString(rate.courier, 'courier', { required: true });
-  } catch (e) {
-    errors.push(e.message);
-  }
-
-  try {
-    validateString(rate.state, 'state', { required: true });
-  } catch (e) {
-    errors.push(e.message);
-  }
-
-  try {
-    validateNumber(rate.firstKg, 'firstKg', { required: true, min: 0 });
-  } catch (e) {
-    errors.push(e.message);
-  }
-
-  try {
-    validateNumber(rate.additionalKg, 'additionalKg', { min: 0 });
-  } catch (e) {
-    errors.push(e.message);
-  }
-
-  if (errors.length > 0) {
-    throw new ValidationError('shippingRate', errors.join('; '));
-  }
-
-  return true;
-};
-
-/**
- * Validate pickup point data
- */
-export const validatePickupPoint = (point) => {
-  const errors = [];
-
-  try {
-    validateString(point.name, 'name', { required: true, minLength: 1 });
-  } catch (e) {
-    errors.push(e.message);
-  }
-
-  try {
-    validateString(point.address, 'address', { required: true });
-  } catch (e) {
-    errors.push(e.message);
-  }
-
-  try {
-    validateString(point.courierService, 'courierService', { required: true });
-  } catch (e) {
-    errors.push(e.message);
-  }
-
-  try {
-    validateString(point.state, 'state', { required: true });
-  } catch (e) {
-    errors.push(e.message);
-  }
-
-  try {
-    validateString(point.city, 'city', { required: true });
-  } catch (e) {
-    errors.push(e.message);
-  }
-
-  if (errors.length > 0) {
-    throw new ValidationError('pickupPoint', errors.join('; '));
-  }
-
-  return true;
-};
-
-/**
- * Validate review data
- */
-export const validateReview = (review) => {
-  const errors = [];
-
-  try {
-    validateUUID(review.product_id || review.productId, 'productId', { required: true });
-  } catch (e) {
-    errors.push(e.message);
-  }
-
-  try {
-    validateNumber(review.rating, 'rating', { required: true, min: 1, max: 5, integer: true });
-  } catch (e) {
-    errors.push(e.message);
-  }
-
-  try {
-    if (review.comment) {
-      validateString(review.comment, 'comment', { maxLength: 1000 });
-    }
-  } catch (e) {
-    errors.push(e.message);
-  }
-
-  if (errors.length > 0) {
-    throw new ValidationError('review', errors.join('; '));
   }
 
   return true;

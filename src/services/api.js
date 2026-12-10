@@ -1,13 +1,12 @@
 export { essentialDataAPI, categoriesAPI, productsAPI, productSaveError, isDefinitiveError } from './api/catalog';
-export { pickupPointsAPI, shippingRatesAPI, DeliveryWriteError } from './api/delivery';
-export { PUBLIC_REVIEW_COLUMNS, fetchAllRows } from './api/shared';
+export { pickupPointsAPI, shippingRatesAPI } from './api/delivery';
+export { fetchAllRows } from './api/shared';
 export { usersAPI } from './api/users';
-export { CheckoutError, checkoutAPI, checkoutAccount, checkoutItems, buildCheckoutRequest } from './api/checkout';
+export { checkoutAPI, checkoutAccount, checkoutItems, buildCheckoutRequest } from './api/checkout';
 export { ordersAPI } from './api/orders';
 export { reviewsAPI } from './api/reviews';
-export { extractStoragePath, extractOwnedStoragePath, storageAPI } from './api/storage';
+export { extractOwnedStoragePath, storageAPI } from './api/storage';
 export { settingsAPI } from './api/settings';
-export { migrationAPI } from './api/migration';
 export { subscriptionMatches, stockNotificationsAPI } from './api/stockNotifications';
 export { walkInCustomersAPI } from './api/walkInCustomers';
 export { uzumClicksAPI } from './api/uzumClicks';

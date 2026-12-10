@@ -248,19 +248,6 @@ export const getStatusLabel = (status) => {
   return labels[String(status).toLowerCase()] || status;
 };
 
-// Debounce function for search
-export const debounce = (func, wait) => {
-  let timeout;
-  return function executedFunction(...args) {
-    const later = () => {
-      clearTimeout(timeout);
-      func(...args);
-    };
-    clearTimeout(timeout);
-    timeout = setTimeout(later, wait);
-  };
-};
-
 // Copy to clipboard
 export const copyToClipboard = async (text) => {
   try {
