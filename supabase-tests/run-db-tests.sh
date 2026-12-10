@@ -177,3 +177,7 @@ got=$(sv "SELECT bonus_points || '/' || total_orders FROM users WHERE id = '$BUY
 pass "no lost updates: stock 96 → 80 (8 × 2), buyer +22800 / +8 orders"
 
 echo "ALL PAYMENT CONCURRENCY TESTS PASSED"
+
+echo "== Audited category writes and rollback"
+"${PSQL[@]}" -v migration_dir="$MIGRATIONS" -f "$TESTS/category-audit.test.sql" 2>&1 \
+  | sed -e 's/^psql:[^ ]* NOTICE:  //'

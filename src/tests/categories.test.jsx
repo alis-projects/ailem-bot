@@ -85,15 +85,23 @@ beforeEach(() => {
   // A tiny model of the database: committed categories + other references
   db = { categories: cats.map(c => ({ ...c })), refs: new Set() };
   m.api.categoriesAPI.save = vi.fn().mockImplementation(async ({ id, name, image }) => {
-    if (!id) { const row = { id: 'new', name, image }; db.categories.push(row); return row; }
+    if (!id) {
+      const row = { id: 'new', name, image };
+      db.categories.push(row);
+      return { row, legacy: true };
+    }
     const i = db.categories.findIndex(c => c.id === id);
     db.categories[i] = { ...db.categories[i], name, image };
-    return db.categories[i];
+    return { row: db.categories[i], legacy: true };
   });
   m.api.categoriesAPI.resolveWrite = vi.fn().mockResolvedValue('unknown');
-  m.api.categoriesAPI.delete = vi.fn().mockImplementation(async id => { db.categories = db.categories.filter(c => c.id !== id); });
-  m.api.categoriesAPI.toggleVisibility = vi.fn().mockImplementation(async (id, visible) => ({ ...cats.find(c => c.id === id), visible }));
-  m.api.categoriesAPI.reorder = vi.fn().mockImplementation(async ids => ids.length);
+  m.api.categoriesAPI.delete = vi.fn().mockImplementation(async id => {
+    db.categories = db.categories.filter(c => c.id !== id);
+    return { result: 'deleted', legacy: true };
+  });
+  m.api.categoriesAPI.toggleVisibility = vi.fn().mockImplementation(async (id, visible) =>
+    ({ row: { ...cats.find(c => c.id === id), visible }, legacy: true }));
+  m.api.categoriesAPI.reorder = vi.fn().mockResolvedValue({ legacy: true });
   m.api.categoriesAPI.countProducts = vi.fn().mockResolvedValue(0);
   m.api.storageAPI.deleteImage = vi.fn().mockResolvedValue();
   // Reference status from the model: referenced while a committed category or other row uses it
@@ -360,7 +368,7 @@ describe('CAT-08 name validation (API)', () => {
     const real = await vi.importActual('../services/api');
     m.rpc.mockResolvedValue({ data: { id: 'c1', name: 'Audit A' }, error: null });
     await real.categoriesAPI.save({ opId: 'op-1', id: 'c1', name: '  Audit   A  ', image: ' https://x.test/a.svg ', expectedName: 'Old' });
-    expect(m.rpc).toHaveBeenCalledWith('admin_save_category', { p_op_id: 'op-1', p_id: 'c1', p_name: 'Audit A', p_image: 'https://x.test/a.svg', p_expected_name: 'Old' });
+    expect(m.rpc).toHaveBeenCalledWith('admin_save_category_audited', { p_op_id: 'op-1', p_id: 'c1', p_name: 'Audit A', p_image: 'https://x.test/a.svg', p_expected_name: 'Old' });
   });
 
   test('save rejects a missing image or operation id before calling the server', async () => {
@@ -377,11 +385,38 @@ describe('CAT-08 name validation (API)', () => {
     expect(m.rpc).not.toHaveBeenCalled();
   });
 
-  test('deleting a missing category is reported as a failure', async () => {
+  test('a legacy delete with no affected rows still reports a refusal', async () => {
     const real = await vi.importActual('../services/api');
     const b = { delete: () => b, eq: () => b, select: async () => ({ data: [], error: null }) };
+    m.rpc.mockResolvedValueOnce({ error: { code: 'PGRST202' } });
     m.from.mockReturnValue(b);
     await expect(real.categoriesAPI.delete('missing')).rejects.toMatchObject({ code: 'category_not_deleted' });
+  });
+
+  test('only a missing audited save RPC falls back to the legacy save', async () => {
+    const { categoriesAPI } = await vi.importActual('../services/api');
+    const payload = { opId: 'op-1', name: 'New', image: 'https://x.test/new.svg' };
+    m.rpc.mockResolvedValueOnce({ error: { code: 'PGRST202' } })
+      .mockResolvedValueOnce({ data: { id: 'new' }, error: null });
+    await expect(categoriesAPI.save(payload)).resolves.toEqual({ row: { id: 'new' }, legacy: true });
+    expect(m.rpc.mock.calls.map(([name]) => name)).toEqual(['admin_save_category_audited', 'admin_save_category']);
+    expect(m.rpc.mock.calls[0][1]).toEqual(m.rpc.mock.calls[1][1]);
+
+    m.rpc.mockClear();
+    m.rpc.mockResolvedValueOnce({ error: { code: '42501' } });
+    await expect(categoriesAPI.save(payload)).rejects.toMatchObject({ code: 'category_forbidden' });
+    expect(m.rpc.mock.calls.map(([name]) => name)).toEqual(['admin_save_category_audited']);
+  });
+
+  test('an audited delete with not_found refreshes the list and skips image cleanup and the browser audit', async () => {
+    await provider();
+    m.api.essentialDataAPI.getAll.mockClear().mockResolvedValueOnce({ products, categories: [cats[0]], reviews: [] });
+    m.api.categoriesAPI.delete.mockResolvedValueOnce({ result: 'not_found', legacy: false });
+    await act(async () => latest.deleteCategory('c2'));
+    expect(m.api.essentialDataAPI.getAll).toHaveBeenCalledTimes(1);
+    expect(latest.categories.map(category => category.id)).toEqual(['c1']);
+    expect(m.audit).not.toHaveBeenCalled();
+    expect(m.api.storageAPI.deleteImage).not.toHaveBeenCalled();
   });
 
   test('unique-index violation becomes a readable duplicate error', async () => {
@@ -850,7 +885,7 @@ describe('R6 reorder must be confirmed', () => {
     m.rpc.mockResolvedValue({ data: null, error: { code: 'PT409', message: 'category_order_stale: list has 1 ids' } });
     await expect(real.categoriesAPI.reorder(['c2', 'c1'])).rejects.toMatchObject({ code: 'category_stale' });
     m.rpc.mockResolvedValue({ data: 2, error: null });
-    await expect(real.categoriesAPI.reorder(['c2', 'c1'])).resolves.toBe(2);
+    await expect(real.categoriesAPI.reorder(['c2', 'c1'])).resolves.toEqual({ count: 2, legacy: false });
   });
 });
 
@@ -1026,11 +1061,11 @@ describe('V2-01 uncertain saves hold their images until the outcome is known', (
   describe('context: resolving the outcome of a lost response', () => {
     const lost = () => { throw new TypeError('Failed to fetch'); };
 
-    test('committed → success from refreshed data, audit-logged', async () => {
+    test.each([true, false])('committed → success from refreshed data (legacy: %s)', async legacy => {
       await provider();
       m.api.categoriesAPI.save.mockImplementationOnce(async ({ name, image }) => {
         cats = [...cats, { id: 'c9', name, image }];
-        lost();
+        throw Object.assign(new TypeError('Failed to fetch'), { legacyCategoryWrite: legacy });
       });
       m.api.categoriesAPI.resolveWrite.mockResolvedValueOnce('committed');
       let result;
@@ -1038,7 +1073,11 @@ describe('V2-01 uncertain saves hold their images until the outcome is known', (
       expect(m.api.categoriesAPI.resolveWrite).toHaveBeenCalledWith('op-9');
       expect(result).toMatchObject({ id: 'c9', name: 'Late' });
       expect(latest.categories.map(c => c.id)).toContain('c9');
-      expect(m.audit).toHaveBeenCalledWith(expect.objectContaining({ action: 'category.create', entityId: 'c9' }));
+      if (legacy) {
+        expect(m.audit).toHaveBeenCalledWith(expect.objectContaining({ action: 'category.create', entityId: 'c9' }));
+      } else {
+        expect(m.audit).not.toHaveBeenCalled();
+      }
     });
 
     test('aborted → definitive "not saved", nothing logged', async () => {
@@ -1538,20 +1577,27 @@ describe('staging: unresolved saves count as unsaved work; recovered commits are
     expect(field()).toHaveValue('Audit A');
   });
 
-  test('a commit recovered in the background is audit-logged as recovered', async () => {
+  test.each([true, false])('a background recovery writes an audit only for the legacy save (%s)', async legacy => {
     const later = deferred();
     m.api.categoriesAPI.resolveWrite.mockReturnValue(later.promise);
-    await ui({ updateCategory: vi.fn().mockRejectedValue(unknownError()), refreshCatalog: vi.fn(async () => ({ products, categories: db.categories.map(c => ({ ...c })) })) });
+    const refreshCatalog = vi.fn(async () => ({ products, categories: db.categories.map(c => ({ ...c })) }));
+    const error = Object.assign(unknownError(), { legacyCategoryWrite: legacy });
+    await ui({ updateCategory: vi.fn().mockRejectedValue(error), refreshCatalog });
     fireEvent.click(card().getByRole('button', { name: 'Tahrirlash' }));
     fireEvent.change(field(), { target: { value: 'Committed B' } });
     await act(async () => { submit(); });
     await waitFor(() => expect(m.toast.error).toHaveBeenCalledWith('Unknown'));
     db.categories[0] = { ...db.categories[0], name: 'Committed B' };
     await act(async () => later.resolve('committed'));
-    await waitFor(() => expect(m.audit).toHaveBeenCalledWith(expect.objectContaining({
-      action: 'category.update', entityId: 'c1',
-      oldData: expect.objectContaining({ name: 'Audit A' }), newData: expect.objectContaining({ name: 'Committed B' }),
-      metadata: expect.objectContaining({ recoveredAfterUnknownOutcome: true })
-    })));
+    await waitFor(() => expect(refreshCatalog).toHaveBeenCalled());
+    if (legacy) {
+      expect(m.audit).toHaveBeenCalledWith(expect.objectContaining({
+        action: 'category.update', entityId: 'c1',
+        oldData: expect.objectContaining({ name: 'Audit A' }), newData: expect.objectContaining({ name: 'Committed B' }),
+        metadata: expect.objectContaining({ recoveredAfterUnknownOutcome: true })
+      }));
+    } else {
+      expect(m.audit).not.toHaveBeenCalled();
+    }
   });
 });

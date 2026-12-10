@@ -224,9 +224,8 @@ export const CatalogProvider = ({ children }) => {
 
   // Category management
   // Membership is by name (products.category / category_name). Renames run as
-  // one database transaction (admin_save_category RPC) that also moves the
-  // products; deletion is refused while products remain. Storage cleanup only
-  // runs after the database change has succeeded.
+  // one database transaction that also moves the products and writes the
+  // audit entry. Deletion is refused while products remain.
 
   // Reconcile uncertain or stale writes without interrupting an open form.
   const refreshCatalog = useCallback(() => loadCatalog({ lightweight: false, quiet: true }), [loadCatalog]);
@@ -249,11 +248,11 @@ export const CatalogProvider = ({ children }) => {
       new Error(refreshed
         ? 'Saqlash natijasi aniq emas. Ma\'lumotlar serverdan qayta yuklandi — natijani tekshiring.'
         : 'Saqlash natijasi aniq emas va ma\'lumotlarni yangilab bo\'lmadi. Sahifani yangilang.'),
-      { code: 'outcome_unknown', definitive: false, refreshed, cause: err }
+      { code: 'outcome_unknown', definitive: false, refreshed, cause: err, legacyCategoryWrite: err.legacyCategoryWrite }
     );
   };
 
-  // Save through admin_save_category with an operation id. If the response
+  // Save with an operation id. If the response
   // is lost, ask the database for the real outcome of that operation
   // (resolve_category_write waits while the save is still in flight):
   //   committed → refresh and report success; aborted → definitive failure;
@@ -261,7 +260,7 @@ export const CatalogProvider = ({ children }) => {
   // Callers that hold images for this save keep the hold on 'outcome_unknown'.
   const saveCategoryRecord = async (payload) => {
     try {
-      return { row: await categoriesAPI.save(payload), catalog: null };
+      return { ...await categoriesAPI.save(payload), catalog: null };
     } catch (err) {
       if (isDefinitiveError(err)) throw err;
       const outcome = await categoriesAPI.resolveWrite(payload.opId);
@@ -270,18 +269,18 @@ export const CatalogProvider = ({ children }) => {
           { code: 'category_not_saved', definitive: true, cause: err });
       }
       if (outcome !== 'committed') throw err;
-      return { row: null, catalog: await refreshCatalog() };
+      return { row: null, catalog: await refreshCatalog(), legacy: err.legacyCategoryWrite };
     }
   };
 
   const addCategory = async (category, { opId = newOperationId() } = {}) => {
     try {
-      const { row, catalog } = await saveCategoryRecord({ opId, name: category.name, image: category.image });
+      const { row, catalog, legacy } = await saveCategoryRecord({ opId, name: category.name, image: category.image });
       const key = categoryNameKey(category.name);
-      const newCategory = row || catalog.categories.find(c => categoryNameKey(c.name) === key);
-      if (!newCategory) throw Object.assign(new Error('Saqlangan kategoriya topilmadi'), { code: 'outcome_unknown', definitive: false });
-      if (row) setCategories(prev => sortCategories([...prev, newCategory]));
-      await logAuditAction({
+      const newCategory = row || catalog?.categories.find(c => categoryNameKey(c.name) === key);
+      if (!newCategory) throw Object.assign(new Error('Saqlangan kategoriya topilmadi'), { code: 'outcome_unknown', definitive: false, legacyCategoryWrite: legacy });
+      if (row) setCategories(prev => sortCategories([...prev.filter(c => c.id !== newCategory.id), newCategory]));
+      if (legacy) await logAuditAction({
         action: AUDIT_ACTIONS.CATEGORY_CREATE,
         entityType: 'category',
         entityId: newCategory.id,
@@ -298,15 +297,15 @@ export const CatalogProvider = ({ children }) => {
     try {
       const oldCategory = categories.find(c => c.id === categoryId);
       // One transaction for the category and (on a rename) its products
-      const { row, catalog } = await saveCategoryRecord({
+      const { row, catalog, legacy } = await saveCategoryRecord({
         opId,
         id: categoryId,
         name: updates.name ?? oldCategory?.name,
         image: updates.image ?? oldCategory?.image,
         expectedName: oldCategory?.name ?? null
       });
-      const updatedCategory = row || catalog.categories.find(c => c.id === categoryId);
-      if (!updatedCategory) throw Object.assign(new Error('Saqlangan kategoriya topilmadi'), { code: 'outcome_unknown', definitive: false });
+      const updatedCategory = row || catalog?.categories.find(c => c.id === categoryId);
+      if (!updatedCategory) throw Object.assign(new Error('Saqlangan kategoriya topilmadi'), { code: 'outcome_unknown', definitive: false, legacyCategoryWrite: legacy });
 
       if (row) {
         if (oldCategory && updatedCategory.name !== oldCategory.name) {
@@ -321,7 +320,7 @@ export const CatalogProvider = ({ children }) => {
         ));
       }
 
-      await logAuditAction({
+      if (legacy) await logAuditAction({
         action: AUDIT_ACTIONS.CATEGORY_UPDATE,
         entityType: 'category',
         entityId: categoryId,
@@ -344,11 +343,10 @@ export const CatalogProvider = ({ children }) => {
   const deleteCategory = async (categoryId) => {
     try {
       const category = categories.find(c => c.id === categoryId);
-      if (!category) throw new Error('Kategoriya topilmadi');
 
       // Refuse to orphan products (client state and database)
-      const localCount = countProductsInCategory(products, category.name);
-      const productCount = localCount > 0 ? localCount : await categoriesAPI.countProducts(category.name);
+      const productCount = category &&
+        (countProductsInCategory(products, category.name) || await categoriesAPI.countProducts(category.name));
       if (productCount > 0) {
         throw Object.assign(
           new Error(`Bu kategoriyada ${productCount} ta mahsulot bor. Avval ularni boshqa kategoriyaga o'tkazing.`),
@@ -356,19 +354,24 @@ export const CatalogProvider = ({ children }) => {
         );
       }
 
-      await categoriesAPI.delete(categoryId);
+      const deletion = await categoriesAPI.delete(categoryId);
+      if (deletion.result === 'not_found') {
+        await refreshCatalog();
+        return;
+      }
       setCategories(prev => prev.filter(c => c.id !== categoryId));
 
-      await logAuditAction({
+      if (deletion.legacy) await logAuditAction({
         action: AUDIT_ACTIONS.CATEGORY_DELETE,
         entityType: 'category',
         entityId: categoryId,
-        oldData: category
+        oldData: category || null
       });
 
       // Record is gone; now clean up its image if unreferenced (never throws)
-      if (category.image) {
-        cleanupUnusedImage(category.image).catch(() => {});
+      const image = deletion.legacy ? category?.image : deletion.image;
+      if (image) {
+        cleanupUnusedImage(image).catch(() => {});
       }
     } catch (err) {
       console.error('Failed to delete category:', err);
@@ -376,7 +379,7 @@ export const CatalogProvider = ({ children }) => {
     }
   };
 
-  // Persist a new display order for everyone (reorder_categories RPC).
+  // Persist a new display order for everyone.
   // Optimistic; on any failure the local order is reverted (and refreshed
   // from the server when the outcome is unknown or the list was stale).
   // Only a confirmed success is audit-logged.
@@ -385,31 +388,31 @@ export const CatalogProvider = ({ children }) => {
     const withOrder = reorderedCategories.map((c, i) => ({ ...c, sort_order: i + 1 }));
     setCategories(withOrder);
     try {
-      await categoriesAPI.reorder(withOrder.map(c => c.id));
+      const { legacy } = await categoriesAPI.reorder(withOrder.map(c => c.id));
+      if (legacy) await logAuditAction({
+        action: AUDIT_ACTIONS.CATEGORY_REORDER,
+        entityType: 'category',
+        entityId: 'order',
+        oldData: previous.map(c => c.id),
+        newData: withOrder.map(c => c.id)
+      });
     } catch (err) {
       console.error('Failed to reorder categories:', err);
       setCategories(previous);
       throw await reconcileAfterFailure(err);
     }
-    await logAuditAction({
-      action: AUDIT_ACTIONS.CATEGORY_REORDER,
-      entityType: 'category',
-      entityId: 'order',
-      oldData: previous.map(c => c.id),
-      newData: withOrder.map(c => c.id)
-    });
   };
 
   const toggleCategoryVisibility = async (categoryId, visible) => {
     try {
       const oldCategory = categories.find(c => c.id === categoryId);
-      const updatedCategory = await categoriesAPI.toggleVisibility(categoryId, visible);
+      const { row: updatedCategory, legacy } = await categoriesAPI.toggleVisibility(categoryId, visible);
       setCategories(prev =>
         prev.map(category =>
           category.id === categoryId ? updatedCategory : category
         )
       );
-      await logAuditAction({
+      if (legacy) await logAuditAction({
         action: AUDIT_ACTIONS.CATEGORY_VISIBILITY,
         entityType: 'category',
         entityId: categoryId,
