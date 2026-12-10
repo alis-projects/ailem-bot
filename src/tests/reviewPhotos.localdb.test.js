@@ -31,7 +31,12 @@ const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a
 
 describe.skipIf(!enabled)('local stack: review photos through the server', () => {
   const tag = `rvp-${Date.now()}`;
-  const tg = { a: 9_600_000_000 + Math.floor(Math.random() * 1e6), b: 9_610_000_000 + Math.floor(Math.random() * 1e6), c: 9_620_000_000 + Math.floor(Math.random() * 1e6) };
+  const customers = {
+    a: 9_600_000_000 + Math.floor(Math.random() * 1e6),
+    b: 9_610_000_000 + Math.floor(Math.random() * 1e6),
+    c: 9_620_000_000 + Math.floor(Math.random() * 1e6),
+    reviewed: 9_630_000_000 + Math.floor(Math.random() * 1e6)
+  };
   let service, anon, admin, adminToken, productId, product2Id;
   const ids = {}; const cookies = {}; const orders = []; const reviews = [];
   let ipN = 0;
@@ -74,16 +79,28 @@ describe.skipIf(!enabled)('local stack: review photos through the server', () =>
     const ins = async (table, row) => { const { data, error } = await service.from(table).insert(row).select('id').single(); if (error) throw new Error(`${table}: ${error.message}`); return data.id; };
     productId = await ins('products', { name: `${tag} choyshab`, price: 100000, image: 'x', category_name: cat.name, stock: 5, visible: true, variants: [] });
     product2Id = await ins('products', { name: `${tag} sochiq`, price: 50000, image: 'x', category_name: cat.name, stock: 5, visible: true, variants: [] });
-    for (const k of ['a', 'b', 'c']) ids[k] = await ins('users', { name: `${tag} ${k}`, telegram_id: tg[k], referral_code: `${tag}-${k}` });
+    for (const [k, telegramId] of Object.entries(customers)) {
+      ids[k] = await ins('users', { name: `${tag} ${k}`, telegram_id: telegramId, referral_code: `${tag}-${k}` });
+    }
     const order = async (k, pid, status = 'delivered') => {
       const id = `${tag}-${k}-${orders.length}`;
       const { error } = await service.from('orders').insert({ id, order_number: id, user_id: ids[k], user_name: k, user_phone: '+998000000000', status, total: 100000, subtotal: 100000, delivery_fee: 0, items: [{ productId: pid, name: 'x', quantity: 1, price: 100000 }], delivery_info: { type: 'self_pickup' } });
       if (error) throw error;
       orders.push(id);
+      return id;
     };
     await order('a', productId); await order('b', productId); await order('b', product2Id);
     await order('c', productId, 'approved'); // paid, not delivered: no right to review yet
-    for (const k of ['a', 'b', 'c']) cookies[k] = await login(tg[k], `${tag} ${k}`);
+    const reviewedOrder = await order('reviewed', productId);
+    // The upload refusal should remain testable if the text-review request fails.
+    reviews.push(await ins('reviews', {
+      product_id: productId, user_id: ids.reviewed, order_id: reviewedOrder,
+      user_name: 'Reviewed customer', rating: 5, comment: 'Avval yozilgan sharh',
+      verified: true, approved: false
+    }));
+    for (const [k, telegramId] of Object.entries(customers)) {
+      cookies[k] = await login(telegramId, `${tag} ${k}`);
+    }
   });
 
   afterAll(async () => {
@@ -121,7 +138,7 @@ describe.skipIf(!enabled)('local stack: review photos through the server', () =>
   test('upload refusals: guest, no delivered purchase, already reviewed, wrong format, too large', async () => {
     expect((await upload(null, PNG)).status).toBe(401);
     expect((await upload('c', PNG)).body.error).toBe('purchase_required');
-    expect((await upload('b', PNG)).body.error).toBe('already_reviewed');
+    expect(await upload('reviewed', PNG)).toMatchObject({ status: 409, body: { error: 'already_reviewed' } });
     const html = Buffer.from('<html><script>alert(1)</script></html>');
     const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>');
     const gif = Buffer.concat([Buffer.from('GIF89a'), Buffer.alloc(30)]);
