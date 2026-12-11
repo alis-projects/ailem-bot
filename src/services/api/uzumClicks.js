@@ -4,16 +4,7 @@ import { fetchAllRows } from './shared';
 // UZUM click analytics
 export const uzumClicksAPI = {
   async track(productId) {
-    try {
-      await fetch('/api/uzum-click', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ productId }),
-        keepalive: true,
-      });
-    } catch {
-      // Analytics is best-effort and must not interrupt the marketplace link.
-    }
+    await supabase.from('uzum_clicks').insert([{ product_id: productId }]);
   },
 
   async getStats() {

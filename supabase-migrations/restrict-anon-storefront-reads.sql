@@ -1,4 +1,5 @@
--- Apply at least 24 hours after deploying the storefront's server-side Uzum writer.
+-- Apply after deploying the removal of Uzum click tracking, at least 24 hours
+-- after the original storefront API cutover.
 -- Run deploy/storefront-anon-read-inventory.sql before applying and compare
 -- its results with the expected grants below. Review alternate RPCs separately.
 -- Roll back with rollback-anon-storefront-reads.sql.
@@ -42,50 +43,54 @@ BEGIN
     SELECT 'public.uzum_clicks', 'product_id'
   ),
   expected AS (
-    SELECT object_name, column_name, 'postgres'::regrole::oid AS grantor, false AS is_grantable
+    SELECT object_name, column_name, 'postgres'::regrole::oid AS grantor, 'anon'::regrole::oid AS grantee,
+           false AS is_grantable
     FROM expected_scope
+    UNION ALL
+    SELECT 'public.uzum_clicks', 'product_id', 'postgres'::regrole::oid, 'authenticated'::regrole::oid, false
   ),
-  actual(object_name, column_name, grantor, is_grantable) AS (
-    SELECT format('public.%I', t.relname), '', a.grantor, a.is_grantable
+  actual(object_name, column_name, grantor, grantee, is_grantable) AS (
+    SELECT format('public.%I', t.relname), '', a.grantor, a.grantee, a.is_grantable
     FROM storefront_tables t
     CROSS JOIN LATERAL pg_catalog.aclexplode(t.relacl) a
     WHERE a.grantee = 'anon'::regrole AND a.privilege_type = 'SELECT'
     UNION ALL
-    SELECT format('public.%I', t.relname), col.attname::text, a.grantor, a.is_grantable
+    SELECT format('public.%I', t.relname), col.attname::text, a.grantor, a.grantee, a.is_grantable
     FROM storefront_tables t
     JOIN pg_catalog.pg_attribute col ON col.attrelid = t.oid AND col.attnum > 0 AND NOT col.attisdropped
     CROSS JOIN LATERAL pg_catalog.aclexplode(col.attacl) a
     WHERE a.grantee = 'anon'::regrole AND a.privilege_type = 'SELECT'
     UNION ALL
-    SELECT r.signature, '', a.grantor, a.is_grantable
+    SELECT r.signature, '', a.grantor, a.grantee, a.is_grantable
     FROM storefront_rpcs r
     JOIN pg_catalog.pg_proc p ON p.oid = r.signature::regprocedure
     CROSS JOIN LATERAL pg_catalog.aclexplode(p.proacl) a
     WHERE a.grantee = 'anon'::regrole AND a.privilege_type = 'EXECUTE'
     UNION ALL
-    SELECT 'public.uzum_clicks', '', a.grantor, a.is_grantable
+    SELECT 'public.uzum_clicks', '', a.grantor, a.grantee, a.is_grantable
     FROM pg_catalog.pg_class c
     CROSS JOIN LATERAL pg_catalog.aclexplode(c.relacl) a
     WHERE c.oid = 'public.uzum_clicks'::regclass
-      AND a.grantee = 'anon'::regrole AND a.privilege_type = 'INSERT'
+      AND a.grantee IN ('anon'::regrole, 'authenticated'::regrole) AND a.privilege_type = 'INSERT'
     UNION ALL
-    SELECT 'public.uzum_clicks', col.attname::text, a.grantor, a.is_grantable
+    SELECT 'public.uzum_clicks', col.attname::text, a.grantor, a.grantee, a.is_grantable
     FROM pg_catalog.pg_attribute col
     CROSS JOIN LATERAL pg_catalog.aclexplode(col.attacl) a
     WHERE col.attrelid = 'public.uzum_clicks'::regclass AND col.attnum > 0 AND NOT col.attisdropped
-      AND a.grantee = 'anon'::regrole AND a.privilege_type = 'INSERT'
+      AND a.grantee IN ('anon'::regrole, 'authenticated'::regrole) AND a.privilege_type = 'INSERT'
   ),
   differences AS (
     (SELECT * FROM expected EXCEPT SELECT * FROM actual)
     UNION
     (SELECT * FROM actual EXCEPT SELECT * FROM expected)
   )
-  SELECT string_agg(DISTINCT object_name || COALESCE('.' || NULLIF(column_name, ''), ''), ', ')
+  SELECT string_agg(DISTINCT format('%s%s (%s)', object_name,
+    COALESCE('.' || NULLIF(column_name, ''), ''), grantee::regrole), ', ')
   INTO drift
   FROM differences;
 
   IF drift IS NOT NULL THEN
-    RAISE EXCEPTION 'Existing anon grants differ from the rollback manifest: %', drift
+    RAISE EXCEPTION 'Existing storefront grants differ from the rollback manifest: %', drift
       USING HINT = 'Compare the production inventory with the migration and rollback before proceeding.';
   END IF;
 
@@ -111,8 +116,8 @@ REVOKE SELECT (id, product_id, user_name, rating, comment, images, verified, app
   ON TABLE public.reviews FROM anon RESTRICT;
 REVOKE SELECT (id, banners, sale_banner, sale_timer, updated_at) ON TABLE public.app_settings FROM anon RESTRICT;
 REVOKE EXECUTE ON FUNCTION public.get_essential_data(boolean), public.get_catalog_product(uuid) FROM anon RESTRICT;
-REVOKE INSERT (product_id) ON TABLE public.uzum_clicks FROM anon RESTRICT;
-ALTER POLICY uzum_clicks_storefront_insert ON public.uzum_clicks TO authenticated;
+REVOKE INSERT (product_id) ON TABLE public.uzum_clicks FROM anon, authenticated RESTRICT;
+DROP POLICY uzum_clicks_storefront_insert ON public.uzum_clicks;
 
 -- Effective checks include PUBLIC grants and inherited grants. Abort instead
 -- of changing those roles or leaving an unintended path available to anon.
@@ -136,8 +141,10 @@ BEGIN
     RAISE EXCEPTION 'anon still inherits EXECUTE on a storefront RPC';
   END IF;
 
-  IF has_any_column_privilege('anon', 'public.uzum_clicks', 'INSERT') THEN
-    RAISE EXCEPTION 'anon still inherits INSERT on public.uzum_clicks';
+  IF has_any_column_privilege('anon', 'public.uzum_clicks', 'INSERT')
+    OR has_any_column_privilege('authenticated', 'public.uzum_clicks', 'INSERT')
+  THEN
+    RAISE EXCEPTION 'anon or authenticated still inherits INSERT on public.uzum_clicks';
   END IF;
 END
 $verify$;
