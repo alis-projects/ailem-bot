@@ -22,6 +22,7 @@
     "@tailwindcss/typography": "^0.5.19",
     "dompurify": "^3.3.1",
     "dotenv": "^17.2.3",
+    "jose": "6.3.1",
     "lucide-react": "0.471.0",
     "marked": "^17.0.1",
     "next": "16.5.1",
