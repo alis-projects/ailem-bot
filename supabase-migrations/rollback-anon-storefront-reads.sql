@@ -1,4 +1,4 @@
--- Restore the exact SELECT and EXECUTE grants verified by the forward migration.
+-- Restore the grants and Uzum policy roles verified by the forward migration.
 -- Use only after restrict-anon-storefront-reads.sql applied successfully.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -17,6 +17,8 @@ GRANT SELECT (id, product_id, user_name, rating, comment, images, verified, appr
   ON TABLE public.reviews TO anon;
 GRANT SELECT (id, banners, sale_banner, sale_timer, updated_at) ON TABLE public.app_settings TO anon;
 GRANT EXECUTE ON FUNCTION public.get_essential_data(boolean), public.get_catalog_product(uuid) TO anon;
+GRANT INSERT (product_id) ON TABLE public.uzum_clicks TO anon;
+ALTER POLICY uzum_clicks_storefront_insert ON public.uzum_clicks TO anon, authenticated;
 
 NOTIFY pgrst, 'reload schema';
 COMMIT;

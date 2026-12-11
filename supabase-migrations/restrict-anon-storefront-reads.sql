@@ -1,9 +1,10 @@
--- Apply after the storefront release has run for at least 24 hours.
+-- Apply at least 24 hours after deploying the storefront's server-side Uzum writer.
 -- Run deploy/storefront-anon-read-inventory.sql before applying and compare
 -- its results with the expected grants below. Review alternate RPCs separately.
 -- Roll back with rollback-anon-storefront-reads.sql.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
+SET LOCAL search_path = pg_catalog;
 
 -- Keep this manifest in step with the rollback file. Abort on drift instead of
 -- applying a revocation for which the rollback would reconstruct different ACLs.
@@ -37,6 +38,8 @@ BEGIN
     SELECT 'public.app_settings', unnest(ARRAY['id', 'banners', 'sale_banner', 'sale_timer', 'updated_at'])
     UNION ALL
     SELECT signature, '' FROM storefront_rpcs
+    UNION ALL
+    SELECT 'public.uzum_clicks', 'product_id'
   ),
   expected AS (
     SELECT object_name, column_name, 'postgres'::regrole::oid AS grantor, false AS is_grantable
@@ -59,6 +62,18 @@ BEGIN
     JOIN pg_catalog.pg_proc p ON p.oid = r.signature::regprocedure
     CROSS JOIN LATERAL pg_catalog.aclexplode(p.proacl) a
     WHERE a.grantee = 'anon'::regrole AND a.privilege_type = 'EXECUTE'
+    UNION ALL
+    SELECT 'public.uzum_clicks', '', a.grantor, a.is_grantable
+    FROM pg_catalog.pg_class c
+    CROSS JOIN LATERAL pg_catalog.aclexplode(c.relacl) a
+    WHERE c.oid = 'public.uzum_clicks'::regclass
+      AND a.grantee = 'anon'::regrole AND a.privilege_type = 'INSERT'
+    UNION ALL
+    SELECT 'public.uzum_clicks', col.attname::text, a.grantor, a.is_grantable
+    FROM pg_catalog.pg_attribute col
+    CROSS JOIN LATERAL pg_catalog.aclexplode(col.attacl) a
+    WHERE col.attrelid = 'public.uzum_clicks'::regclass AND col.attnum > 0 AND NOT col.attisdropped
+      AND a.grantee = 'anon'::regrole AND a.privilege_type = 'INSERT'
   ),
   differences AS (
     (SELECT * FROM expected EXCEPT SELECT * FROM actual)
@@ -73,6 +88,20 @@ BEGIN
     RAISE EXCEPTION 'Existing anon grants differ from the rollback manifest: %', drift
       USING HINT = 'Compare the production inventory with the migration and rollback before proceeding.';
   END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_catalog.pg_policy p
+    WHERE p.polrelid = 'public.uzum_clicks'::regclass
+      AND p.polname = 'uzum_clicks_storefront_insert'
+      AND p.polcmd = 'a' AND p.polpermissive AND p.polqual IS NULL
+      AND cardinality(p.polroles) = 2
+      AND p.polroles @> ARRAY['anon'::regrole::oid, 'authenticated'::regrole::oid]
+      AND regexp_replace(pg_get_expr(p.polwithcheck, p.polrelid), '[[:space:]]+', ' ', 'g')
+          = '((product_id IS NOT NULL) AND (EXISTS ( SELECT 1 FROM public.products p WHERE (p.id = uzum_clicks.product_id))))'
+  ) THEN
+    RAISE EXCEPTION 'Existing Uzum click policy differs from the rollback manifest'
+      USING HINT = 'Verify the storefront insert policy and both role lists before proceeding.';
+  END IF;
 END
 $preflight$;
 
@@ -82,6 +111,8 @@ REVOKE SELECT (id, product_id, user_name, rating, comment, images, verified, app
   ON TABLE public.reviews FROM anon RESTRICT;
 REVOKE SELECT (id, banners, sale_banner, sale_timer, updated_at) ON TABLE public.app_settings FROM anon RESTRICT;
 REVOKE EXECUTE ON FUNCTION public.get_essential_data(boolean), public.get_catalog_product(uuid) FROM anon RESTRICT;
+REVOKE INSERT (product_id) ON TABLE public.uzum_clicks FROM anon RESTRICT;
+ALTER POLICY uzum_clicks_storefront_insert ON public.uzum_clicks TO authenticated;
 
 -- Effective checks include PUBLIC grants and inherited grants. Abort instead
 -- of changing those roles or leaving an unintended path available to anon.
@@ -103,6 +134,10 @@ BEGIN
     OR has_function_privilege('anon', 'public.get_catalog_product(uuid)', 'EXECUTE')
   THEN
     RAISE EXCEPTION 'anon still inherits EXECUTE on a storefront RPC';
+  END IF;
+
+  IF has_any_column_privilege('anon', 'public.uzum_clicks', 'INSERT') THEN
+    RAISE EXCEPTION 'anon still inherits INSERT on public.uzum_clicks';
   END IF;
 END
 $verify$;

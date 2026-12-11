@@ -9,7 +9,7 @@ WITH tables AS (
   SELECT c.oid, c.relname, c.relacl
   FROM pg_catalog.pg_class c
   WHERE c.relnamespace = 'public'::regnamespace
-    AND c.relname IN ('products', 'categories', 'reviews', 'pickup_points', 'shipping_rates', 'app_settings')
+    AND c.relname IN ('products', 'categories', 'reviews', 'pickup_points', 'shipping_rates', 'app_settings', 'uzum_clicks')
 ), rpcs(signature) AS (
   VALUES ('public.get_essential_data(boolean)'), ('public.get_catalog_product(uuid)')
 ), acl(object_name, column_name, grantor, grantee, privilege_type, is_grantable) AS (
@@ -34,20 +34,52 @@ ORDER BY object_name, column_name, grantee, grantor, privilege_type;
 -- 2. Effective privileges are separate from both explicit grants and RLS.
 SELECT c.relname, c.relrowsecurity, role.name AS database_role,
        has_table_privilege(role.name, c.oid, 'SELECT') AS table_select,
-       has_any_column_privilege(role.name, c.oid, 'SELECT') AS any_column_select
+       has_any_column_privilege(role.name, c.oid, 'SELECT') AS any_column_select,
+       has_any_column_privilege(role.name, c.oid, 'INSERT') AS any_column_insert
 FROM pg_catalog.pg_class c
 CROSS JOIN (VALUES ('anon'), ('authenticated'), ('service_role')) AS role(name)
 WHERE c.relnamespace = 'public'::regnamespace
-  AND c.relname IN ('products', 'categories', 'reviews', 'pickup_points', 'shipping_rates', 'app_settings')
+  AND c.relname IN ('products', 'categories', 'reviews', 'pickup_points', 'shipping_rates', 'app_settings', 'uzum_clicks')
 ORDER BY c.relname, role.name;
 
 SELECT tablename, policyname, permissive, roles, cmd, qual, with_check
 FROM pg_catalog.pg_policies
 WHERE schemaname = 'public'
-  AND tablename IN ('products', 'categories', 'reviews', 'pickup_points', 'shipping_rates', 'app_settings')
+  AND tablename IN ('products', 'categories', 'reviews', 'pickup_points', 'shipping_rates', 'app_settings', 'uzum_clicks')
 ORDER BY tablename, policyname;
 
--- 3. Inventory all callable routines in application schemas. Trace catalog
+-- 3. Policies outside the six storefront tables, including Storage. Report
+-- parsed relation references and additional matches in USING / WITH CHECK.
+WITH storefront_tables AS (
+  SELECT c.oid, c.relname
+  FROM pg_catalog.pg_class c
+  WHERE c.relnamespace = 'public'::regnamespace
+    AND c.relname IN ('products', 'categories', 'reviews', 'pickup_points', 'shipping_rates', 'app_settings')
+), policies AS (
+  SELECT p.oid, n.nspname AS schemaname, c.relname AS tablename, p.polname AS policyname,
+         v.roles, v.cmd, v.qual, v.with_check
+  FROM pg_catalog.pg_policy p
+  JOIN pg_catalog.pg_class c ON c.oid = p.polrelid
+  JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+  JOIN pg_catalog.pg_policies v ON (v.schemaname, v.tablename, v.policyname) = (n.nspname, c.relname, p.polname)
+  WHERE NOT EXISTS (SELECT 1 FROM storefront_tables t WHERE t.oid = p.polrelid)
+), matches AS (
+  SELECT p.oid, t.relname, 'catalog_dependency' AS evidence
+  FROM policies p
+  JOIN pg_catalog.pg_depend d ON d.classid = 'pg_policy'::regclass AND d.objid = p.oid
+  JOIN storefront_tables t ON d.refclassid = 'pg_class'::regclass AND d.refobjid = t.oid
+  UNION
+  SELECT p.oid, t.relname, 'predicate_text' AS evidence
+  FROM policies p
+  JOIN storefront_tables t ON concat_ws(' ', p.qual, p.with_check) ~* ('\m' || t.relname || '\M')
+)
+SELECT p.schemaname, p.tablename, p.policyname, p.roles, p.cmd, p.qual, p.with_check,
+       m.relname AS referenced_table, m.evidence
+FROM matches m
+JOIN policies p ON p.oid = m.oid
+ORDER BY p.schemaname, p.tablename, p.policyname, m.relname, m.evidence;
+
+-- 4. Inventory all callable routines in application schemas. Trace catalog
 -- dependencies through recorded references, view rewrites and recognizable
 -- names in function bodies. Include unflagged callable routines for manual
 -- review because dynamic SQL can construct names with no recorded dependency.
@@ -99,7 +131,7 @@ WHERE has_schema_privilege('anon', r.schema_oid, 'USAGE')
        OR r.oid IN ('public.get_essential_data(boolean)'::regprocedure, 'public.get_catalog_product(uuid)'::regprocedure))
 ORDER BY catalog_dependency_candidate DESC, routine_schema, r.oid::regprocedure::text;
 
--- 4. Directly selectable application views. Check whether any listed view
+-- 5. Directly selectable application views. Check whether any listed view
 -- projects storefront data under its owner privileges.
 SELECT n.nspname AS view_schema, c.relname AS view_name, c.reloptions
 FROM pg_catalog.pg_class c
