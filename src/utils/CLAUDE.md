@@ -66,16 +66,13 @@ Revenue metrics for AnalyticsSection admin panel.
 - `get7DayChartData(orders)` → array of `{ date, revenue }` for last 7 days
 - `getOrdersByStatus(orders)` → count per status
 
-## csvExport.js
+## export/
 
-Browser-side CSV export (creates download link).
+The admin sections import the browser download functions from this folder. Orders, order items, products, users, reviews and walk-in customers offer Excel by default and CSV for import.
 
-- `exportProducts(products)`, `exportOrders(orders)` — old `;` CSV (whitespace collapsed, no formula guard)
-- `exportReviews(reviews, { orders, format })` — `'xlsx'` (default: review text / names / IDs as text cells, rating and photo count numbers, date-time in Tashkent; rows from `reviewExport.js`) or `'csv'` (RFC 4180 import file, formula-looking text prefixed with `'`)
-- `exportUsers(users, { orders, format })` — `'xlsx'` (default, for Excel: text cells for names/phones/IDs via `xlsx.js`, numbers as numbers, no formulas) or `'csv'` (RFC 4180 for import into other systems)
-- `exportWalkInCustomers(customers)`
-
-`xlsx.js` — dependency-free one-sheet .xlsx writer (inline strings with Text format, stored zip). Never writes `<f>`.
+- XLSX uses text cells for phones, barcodes, SKUs and order numbers. Prices and quantities use numeric cells. Headers are in Uzbek and dates use Tashkent time.
+- CSV uses comma delimiters, CRLF line endings and UTF-8. `safeCell` prefixes formula-like text with an apostrophe.
+- `table.js` prepares rows for both formats. `xlsx.js` writes the workbook without formulas or external dependencies.
 
 ## recommendations.js
 

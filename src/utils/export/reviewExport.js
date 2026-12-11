@@ -6,7 +6,7 @@
 //   CSV — for import into other systems: RFC 4180, comma, UTF-8, values as
 //     written; a text value that looks like a formula gets the ' prefix.
 
-import { tashkentDateTime, tableToCSV } from './userStats';
+import { tashkentDateTime } from './table';
 
 export const REVIEW_EXPORT_COLUMNS = [
   { key: 'createdAt', label: 'Sana (Toshkent)', type: 'datetime', width: 17 },
@@ -63,17 +63,4 @@ export function reviewExportRows(reviews, orders = []) {
       orderId
     };
   });
-}
-
-// .xlsx input: columns + rows as arrays in column order
-export function reviewsSheet(rows) {
-  return {
-    sheetName: 'Sharhlar',
-    columns: REVIEW_EXPORT_COLUMNS.map(({ label, type, width, wrap }) => ({ label, type, width, wrap })),
-    rows: (rows || []).map(r => REVIEW_EXPORT_COLUMNS.map(c => r[c.key]))
-  };
-}
-
-export function reviewsToCSV(rows) {
-  return tableToCSV(REVIEW_EXPORT_COLUMNS, rows);
 }

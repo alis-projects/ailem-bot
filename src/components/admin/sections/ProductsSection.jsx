@@ -11,7 +11,7 @@ import { formatPrice } from '../../../utils/helpers';
 import { updateVariantStock, updateVariantImage, updateVariantPrice, getTotalVariantStock } from '../../../utils/variants';
 import { parseAxis, axisValues, diffAxis, applyAxisChange, variantsRemovedBy, removeVariant, pruneAxisText } from '../../../utils/variantEdit';
 import { productsAPI, ordersAPI, storageAPI, uzumClicksAPI } from '../../../services/api';
-import { exportProducts } from '../../../utils/csvExport';
+import { exportProducts } from '../../../utils/export';
 import { notifyProductBackInStock } from '../../../services/stockNotifications';
 import { useAdminExitGuard, useBrowserExitGuard } from '../exitGuard';
 import APlusEditor from '../shared/APlusEditor';

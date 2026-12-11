@@ -16,7 +16,7 @@ import {
 import { walkInCustomersAPI } from '../../../services/api';
 import { formatPrice, formatDate } from '../../../utils/helpers';
 import { useToast } from '../../../context/ToastContext';
-import { exportWalkInCustomers } from '../../../utils/csvExport';
+import { exportWalkInCustomers } from '../../../utils/export';
 import { logAuditAction, AUDIT_ACTIONS } from '../../../services/auditLog';
 import { useConfirm } from '../../../context/ConfirmContext';
 

@@ -1,4 +1,4 @@
-import React, { useState, useContext, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useCallback, useContext, useMemo, useRef } from 'react';
 import { marked } from 'marked';
 
 // Configure marked for proper line breaks
@@ -26,8 +26,8 @@ import { useAdminExitGuard, useBrowserExitGuard } from '../exitGuard';
 import { formatPrice, formatDate, loadFromLocalStorage, saveToLocalStorage } from '../../../utils/helpers';
 import { calculateAnalytics, getRevenueChartData } from '../../../utils/analytics';
 import { generateVariants, updateVariantStock, updateVariantImage, updateVariantPrice, getTotalVariantStock, getLowStockVariants, getOutOfStockVariants } from '../../../utils/variants';
-import { settingsAPI, storageAPI, usersAPI } from '../../../services/api';
-import { exportOrders, exportOrderItems, exportProducts, exportUsers, exportReviews } from '../../../utils/csvExport';
+import { storageAPI } from '../../../services/api';
+import { useAdminSetting } from '../../../hooks/useAdminSetting';
 import { notifyUserOrderStatus, notifyReferrerReward, notifyAdminLowStock } from '../../../services/telegram';
 import { notifyProductBackInStock } from '../../../services/stockNotifications';
 import { printShippingLabel, printMultipleLabels } from '../../../utils/shippingLabel';
@@ -40,8 +40,6 @@ import { ErrorBoundary } from '../shared';
 
 // «Aksiyalar» (banners + sale timer). Was defined inside DesktopAdminPanel:
 // every parent re-render — e.g. a toast — remounted it and dropped unsaved edits.
-const DEFAULT_TIMER = { endDate: '', enabled: false };
-
 // «YYYY-MM-DD HH:MM:SS» (Tashkent wall clock). Enabled timer needs a real date.
 export function saleTimerError(timer) {
   if (!timer || timer.enabled === false) return null;
@@ -56,43 +54,18 @@ export function PromotionsContent() {
   const toast = useToast();
   const confirm = useConfirm();
     const [banners, setBanners] = useState([]);
-    const [saleTimer, setSaleTimer] = useState(DEFAULT_TIMER);
+    const [saleTimer, setSaleTimer] = useState(null);
 
-    const [loading, setLoading] = useState(true);
-    const [loadError, setLoadError] = useState(null);
     const [uploadingImage, setUploadingImage] = useState(null);
-    const [saving, setSaving] = useState(false);
-    const [savedBanners, setSavedBanners] = useState(null);
-    const [savedTimer, setSavedTimer] = useState(null);
     const [editingBannerIndex, setEditingBannerIndex] = useState(null);
-
-    // Load from Supabase. A failed load shows an error and nothing can be
-    // saved, so an empty list never overwrites the real banners.
-    const loadSettings = async () => {
-      setLoading(true);
-      setLoadError(null);
-      try {
-        const settings = await settingsAPI.getAdminSettings();
-        const loadedBanners = settings.banners || (settings.sale_banner ? [settings.sale_banner] : []);
-        // no saved timer yet: start from the default (before, the save bar
-        // never appeared and banner edits could not be saved at all)
-        const timer = settings.sale_timer && typeof settings.sale_timer === 'object' ? settings.sale_timer : DEFAULT_TIMER;
-        setBanners(loadedBanners);
-        setSavedBanners(loadedBanners);
-        setSaleTimer(timer);
-        setSavedTimer(timer);
-      } catch (error) {
-        console.error('Failed to load settings:', error);
-        setLoadError(error?.message || 'xatolik');
-      } finally {
-        setLoading(false);
-      }
-    };
-    useEffect(() => { loadSettings(); }, []);
-
-    const hasUnsavedChanges = !!savedBanners && !!savedTimer && (
-      JSON.stringify(banners) !== JSON.stringify(savedBanners) ||
-      JSON.stringify(saleTimer) !== JSON.stringify(savedTimer)
+    const initializeDraft = useCallback((value) => {
+      setBanners(value.banners);
+      setSaleTimer(value.saleTimer);
+    }, []);
+    const { saved, loading, loadError, saving, reload, save } = useAdminSetting('promotions', initializeDraft);
+    const hasUnsavedChanges = saved !== null && (
+      JSON.stringify(banners) !== JSON.stringify(saved.banners) ||
+      JSON.stringify(saleTimer) !== JSON.stringify(saved.saleTimer)
     );
 
     // Leaving the section / logging out / reload with unsaved changes asks first
@@ -124,18 +97,12 @@ export function PromotionsContent() {
         toast.error(timerError);
         return;
       }
-      setSaving(true);
       try {
-        // one server call: banners and timer are saved (and audited) together
-        await settingsAPI._adminUpdate({ banners, sale_timer: saleTimer });
-        setSavedBanners(banners);
-        setSavedTimer(saleTimer);
+        await save({ banners, saleTimer });
         toast.success('Aksiyalar muvaffaqiyatli saqlandi!');
       } catch (error) {
         console.error('Failed to save settings:', error);
         toast.error('Sozlamalarni saqlashda xatolik. Qayta urinib ko\'ring.');
-      } finally {
-        setSaving(false);
       }
     };
 
@@ -148,8 +115,7 @@ export function PromotionsContent() {
         cancelText: 'Yo\'q'
       });
       if (confirmed) {
-        setBanners(savedBanners);
-        setSaleTimer(savedTimer);
+        initializeDraft(saved);
       }
     };
 
@@ -240,7 +206,7 @@ export function PromotionsContent() {
         <div role="alert" className="a-card" style={{ padding: 16 }}>
           <p className="font-semibold" style={{ color: 'var(--danger)' }}>Aksiyalar yuklanmadi — o'zgartirish mumkin emas</p>
           <p className="text-sm a-muted" style={{ margin: '4px 0 12px' }}>Saqlangan bannerlar ustidan bo'sh ro'yxat yozilmasligi uchun tahrirlash yopildi. ({loadError})</p>
-          <button className="a-btn a-btn-primary" onClick={loadSettings}>Qayta yuklash</button>
+          <button className="a-btn a-btn-primary" onClick={reload}>Qayta yuklash</button>
         </div>
       );
     }

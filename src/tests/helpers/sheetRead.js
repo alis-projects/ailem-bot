@@ -1,5 +1,5 @@
 import { expect } from 'vitest';
-import { crc32 } from '../../utils/xlsx';
+import { crc32 } from '../../utils/export/xlsx';
 
 // --- reading the .xlsx back ------------------------------------------------
 function unzip(bytes) {

@@ -13,9 +13,9 @@
 // export also left «Product» / «Variant» empty for orders in the current
 // item format ({ productName, color, size }).
 
-import { tashkentDateTime, tashkentDay, tableToCSV } from './userStats';
-import { statusLabelUz, paymentInfo, deliveryInfo, NO_DATA } from './orderCard';
-import { itemName, itemProductId } from './myReviews';
+import { tashkentDateTime, tashkentDay } from './table';
+import { statusLabelUz, paymentInfo, deliveryInfo, NO_DATA } from '../orderCard';
+import { itemName, itemProductId } from '../myReviews';
 
 const text = (v) => (v === null || v === undefined ? '' : String(v));
 const num = (v) => {
@@ -203,13 +203,3 @@ export function walkInExportRows(customers) {
     id: text(c?.id)
   }));
 }
-
-// ------------------------------------------------------------------ shared
-export function sheetOf(sheetName, columns, rows) {
-  return {
-    sheetName,
-    columns: columns.map(({ label, type, width, wrap }) => ({ label, type, width, wrap })),
-    rows: (rows || []).map(r => columns.map(c => r[c.key]))
-  };
-}
-export const csvOf = (columns, rows) => tableToCSV(columns, rows);

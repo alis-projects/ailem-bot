@@ -2,12 +2,14 @@
 // (admin launch review 2026-11-30): .xlsx for Excel, CSV for import.
 // Synthetic data only.
 import React from 'react';
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
+import { exportOrders, exportProducts } from '../utils/export';
 import {
   ORDER_EXPORT_COLUMNS, orderExportRows, ORDER_ITEM_EXPORT_COLUMNS, orderItemExportRows,
-  PRODUCT_EXPORT_COLUMNS, productExportRows, WALKIN_EXPORT_COLUMNS, walkInExportRows, sheetOf, csvOf
-} from '../utils/adminExports';
-import { buildXlsx, colName, excelDateTime } from '../utils/xlsx';
+  PRODUCT_EXPORT_COLUMNS, productExportRows, WALKIN_EXPORT_COLUMNS, walkInExportRows
+} from '../utils/export/adminExports';
+import { sheetOf, tableToCSV } from '../utils/export/table';
+import { buildXlsx, colName, excelDateTime, XLSX_MIME } from '../utils/export/xlsx';
 import { NASTY } from './fixtures/syntheticReviews';
 import { readSheet, parseCSV } from './helpers/sheetRead';
 
@@ -26,7 +28,7 @@ const orders = [
     items: [{ productId: 'p-1', productName: NASTY[4], price: 120000, quantity: 2, color: 'Oq', size: '1,5', variantId: 'v-0012' }]
   },
   {
-    id: 'ORD-0012', dbId: 'uuid-2', order_number: 'ORD-0012', created_at: '2026-11-21T05:00:00Z', status: 'pending',
+    id: 'ORD-0012', dbId: 'uuid-2', order_number: '001234567890123456789', created_at: '2026-11-21T05:00:00Z', status: 'pending',
     user_name: 'Eski', user_phone: '0012', subtotal: 100000, delivery_fee: 0, total: 100000,
     shipping_payment_type: 'postpaid', delivery_info: { type: 'home_delivery', district: 'Yunusobod', address: 'uy\n12' },
     // old item format
@@ -70,7 +72,8 @@ describe('orders', () => {
     expect(files['xl/workbook.xml']).toContain('name="Buyurtmalar"');
     expect(files['xl/worksheets/sheet1.xml']).not.toMatch(/<f[ >]/);
     expect(at('Mijoz telefoni', 0)).toMatchObject({ type: 'inlineStr', text: PHONE });
-    expect(at('Mijoz telefoni', 1).text).toBe('0012');
+    expect(at('Mijoz telefoni', 1)).toMatchObject({ type: 'inlineStr', text: '0012' });
+    expect(at('Buyurtma raqami', 1)).toMatchObject({ type: 'inlineStr', text: '001234567890123456789' });
     expect(at('Mijoz', 0).text).toBe('=1+1');
     expect(at('Qabul qiluvchi', 0).text).toBe(NASTY[7]);
     expect(at('Mijoz ID', 0).text).toBe('000');
@@ -81,7 +84,7 @@ describe('orders', () => {
   });
 
   test('CSV: comma, values as stored, formula guard, phone keeps +998', () => {
-    const t = parseCSV(csvOf(ORDER_EXPORT_COLUMNS, rows));
+    const t = parseCSV(tableToCSV(ORDER_EXPORT_COLUMNS, rows));
     const at = (label, i) => t[i + 1][t[0].indexOf(label)];
     expect(t).toHaveLength(3);
     expect(at('Mijoz telefoni', 0)).toBe(PHONE);
@@ -92,7 +95,7 @@ describe('orders', () => {
   });
 
   test('empty list → header only', () => {
-    expect(parseCSV(csvOf(ORDER_EXPORT_COLUMNS, orderExportRows([])))).toHaveLength(1);
+    expect(parseCSV(tableToCSV(ORDER_EXPORT_COLUMNS, orderExportRows([])))).toHaveLength(1);
     expect(readSheet(buildXlsx(sheetOf('Buyurtmalar', ORDER_EXPORT_COLUMNS, []))).cells.A2).toBeUndefined();
   });
 });
@@ -102,7 +105,7 @@ describe('order items', () => {
   test('current format { productName, color, size } is no longer empty; old format still read', () => {
     expect(rows).toHaveLength(2);
     expect(rows[0]).toMatchObject({ orderNumber: 'ORD-1795614637824-38', productName: '@SUM(A1)', color: 'Oq', size: '1,5', quantity: 2, unitPrice: 120000, lineTotal: 240000, productId: 'p-1', variantId: 'v-0012' });
-    expect(rows[1]).toMatchObject({ orderNumber: 'ORD-0012', productName: 'Choyshab', color: "Ko'k", size: '2', quantity: 2, unitPrice: 50000, lineTotal: 100000, productId: 'p-2', variantId: '' });
+    expect(rows[1]).toMatchObject({ orderNumber: '001234567890123456789', productName: 'Choyshab', color: "Ko'k", size: '2', quantity: 2, unitPrice: 50000, lineTotal: 100000, productId: 'p-2', variantId: '' });
   });
   test('.xlsx: size «1,5» and variant id stay text', () => {
     const { cells } = readSheet(buildXlsx(sheetOf('Pozitsiyalar', ORDER_ITEM_EXPORT_COLUMNS, rows)));
@@ -128,12 +131,12 @@ describe('products', () => {
     const at = (label, i) => cells[`${colName(PRODUCT_EXPORT_COLUMNS.findIndex(c => c.label === label))}${i + 2}`];
     expect(files['xl/worksheets/sheet1.xml']).not.toMatch(/<f[ >]/);
     expect(at('SKU', 0)).toMatchObject({ type: 'inlineStr', text: '0012' });
-    expect(at('Shtrix-kod', 0).text).toBe('04600000000017');
+    expect(at('Shtrix-kod', 0)).toMatchObject({ type: 'inlineStr', text: '04600000000017' });
     expect(at('SKU', 1).text).toBe('=SKU');
     expect(Number(at('Qoldiq', 1).value)).toBe(0);
   });
   test('CSV: SKU formula guard', () => {
-    const t = parseCSV(csvOf(PRODUCT_EXPORT_COLUMNS, rows));
+    const t = parseCSV(tableToCSV(PRODUCT_EXPORT_COLUMNS, rows));
     expect(t[2][t[0].indexOf('SKU')]).toBe("'=SKU");
     expect(t[1][t[0].indexOf('Shtrix-kod')]).toBe('04600000000017');
   });
@@ -148,7 +151,38 @@ describe('walk-in customers', () => {
     expect(cells.B2).toMatchObject({ type: 'inlineStr', text: PHONE });
     expect(cells.B3.text).toBe('0012');
     expect(cells.A2.text).toBe(NASTY[1]);
-    const t = parseCSV(csvOf(WALKIN_EXPORT_COLUMNS, rows));
+    const t = parseCSV(tableToCSV(WALKIN_EXPORT_COLUMNS, rows));
     expect(t[1][0]).toBe("'" + NASTY[1]);
   });
+});
+
+test('order and product downloads default to Excel and still offer CSV', () => {
+  const createObjectURL = vi.fn(() => 'blob:admin-export');
+  const revokeObjectURL = vi.fn();
+  vi.stubGlobal('URL', Object.assign(class extends URL {}, { createObjectURL, revokeObjectURL }));
+  vi.setSystemTime(new Date(T));
+  const filenames = [];
+  const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function () {
+    filenames.push(this.download);
+  });
+
+  try {
+    exportOrders(orders);
+    exportProducts(products);
+    exportOrders(orders, { format: 'csv' });
+    exportProducts(products, { format: 'csv' });
+
+    expect(filenames).toEqual([
+      'buyurtmalar_2026-11-21.xlsx', 'mahsulotlar_2026-11-21.xlsx',
+      'buyurtmalar_2026-11-21.csv', 'mahsulotlar_2026-11-21.csv'
+    ]);
+    expect(createObjectURL.mock.calls.map(([blob]) => blob.type)).toEqual([
+      XLSX_MIME, XLSX_MIME, 'text/csv;charset=utf-8', 'text/csv;charset=utf-8'
+    ]);
+    expect(revokeObjectURL).toHaveBeenCalledTimes(4);
+  } finally {
+    click.mockRestore();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
 });
