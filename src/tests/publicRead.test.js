@@ -1,0 +1,66 @@
+// @vitest-environment node
+import { afterEach, expect, test, vi } from 'vitest';
+import { publicRead } from '../lib/http/publicRead';
+import { readPublicSettings } from '../lib/publicStorefront';
+
+vi.mock('../lib/supabase-server', () => ({ createServerSupabaseClient: () => ({}) }));
+
+const request = new Request('http://localhost/');
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+test('public reads share a request and expire without extending the HTTP cache lifetime', async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(0);
+  const load = vi.fn().mockResolvedValueOnce({ visible: true }).mockResolvedValueOnce(null);
+  const get = publicRead('test-cache', load);
+  const [first, second] = await Promise.all([get(request), get(request)]);
+  expect(load).toHaveBeenCalledTimes(1);
+  expect(await first.json()).toEqual(await second.json());
+  expect(first.headers.get('Cache-Control')).toBe('public, max-age=30, s-maxage=30');
+
+  vi.setSystemTime(20_000);
+  expect((await get(request)).headers.get('Cache-Control')).toBe('public, max-age=10, s-maxage=10');
+  expect(load).toHaveBeenCalledTimes(1);
+
+  vi.setSystemTime(30_000);
+  const hidden = await get(request);
+  expect(hidden.status).toBe(404);
+  expect(hidden.headers.get('Cache-Control')).toBe('no-store');
+  expect(load).toHaveBeenCalledTimes(2);
+});
+
+test('a failed public refresh returns no-store and the next request can retry', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  const load = vi.fn().mockRejectedValueOnce(new Error('temporary')).mockResolvedValueOnce({ categories: [] });
+  const get = publicRead('test-failed-refresh', load);
+  const failed = await get(request);
+  expect(failed.status).toBe(503);
+  expect(failed.headers.get('Cache-Control')).toBe('no-store');
+  expect(await failed.json()).toEqual({ error: 'UNAVAILABLE' });
+  expect(await (await get(request)).json()).toEqual({ categories: [] });
+  expect(load).toHaveBeenCalledTimes(2);
+});
+
+test('public settings preserve a zero purchase bonus and exclude disabled and internal settings', async () => {
+  const row = {
+    banners: [
+      { enabled: true, title: 'Sale', subtitle: '', imageUrl: 'https://example.test/banner', internal: 'hidden' },
+      { enabled: false, title: 'Draft' }
+    ],
+    sale_timer: { enabled: true, endDate: '2026-12-31T23:59:59', internal: 'hidden' },
+    bonus_config: { purchaseBonus: 0, referralCommission: 3, pointValue: 1 },
+    inventory: { low_stock_threshold: 10 }
+  };
+  const supabase = { from: () => ({
+    select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: row, error: null }) }) })
+  }) };
+  expect(await readPublicSettings(supabase)).toEqual({
+    banners: [{ enabled: true, title: 'Sale', subtitle: '', imageUrl: 'https://example.test/banner' }],
+    saleTimer: { enabled: true, endDate: '2026-12-31T23:59:59' },
+    purchaseBonusPercent: 0
+  });
+});

@@ -1,0 +1,368 @@
+openapi: 3.0.3
+info:
+  title: Ailem storefront read API
+  version: 1.0.0
+  description: |
+    All prices and rates are in UZS. Public routes return the same data
+    for guests and signed-in callers. Successful public responses may be
+    cached for up to 30 seconds. The cart quote is authoritative at checkout.
+servers:
+  - url: https://www.ailem.uz
+
+paths:
+  /api/catalog:
+    get:
+      operationId: getCatalog
+      summary: List visible products and categories
+      description: Product cards include approved review statistics and exclude full descriptions and galleries.
+      responses:
+        '200':
+          description: Catalog in storefront order.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/PublicCache' }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [products, categories]
+                properties:
+                  products:
+                    type: array
+                    items: { $ref: '#/components/schemas/ProductSummary' }
+                  categories:
+                    type: array
+                    items: { $ref: '#/components/schemas/Category' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+  /api/products/{id}:
+    get:
+      operationId: getProduct
+      summary: Get a visible product and its approved reviews
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Product details.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/PublicCache' }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [product]
+                properties:
+                  product: { $ref: '#/components/schemas/Product' }
+        '404':
+          description: Invalid ID or product unavailable in the public catalog.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { error: NOT_FOUND }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+  /api/categories:
+    get:
+      operationId: getCategories
+      summary: List visible categories
+      responses:
+        '200':
+          description: Categories in display order.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/PublicCache' }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [categories]
+                properties:
+                  categories:
+                    type: array
+                    items: { $ref: '#/components/schemas/Category' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+  /api/settings/public:
+    get:
+      operationId: getPublicSettings
+      summary: Get active banners, sale timer and purchase bonus percentage
+      responses:
+        '200':
+          description: Public storefront settings.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/PublicCache' }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [banners, saleTimer, purchaseBonusPercent]
+                properties:
+                  banners:
+                    type: array
+                    items: { $ref: '#/components/schemas/Banner' }
+                  saleTimer:
+                    type: object
+                    nullable: true
+                    required: [enabled, endDate]
+                    properties:
+                      enabled: { type: boolean, enum: [true] }
+                      endDate: { type: string, description: Configured sale end time. }
+                  purchaseBonusPercent:
+                    type: number
+                    description: Percentage used to award purchase points. Zero disables it.
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+  /api/delivery/points:
+    get:
+      operationId: getDeliveryPoints
+      summary: List enabled pickup points
+      responses:
+        '200':
+          description: Pickup points sorted by courier and city.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/PublicCache' }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [points]
+                properties:
+                  points:
+                    type: array
+                    items: { $ref: '#/components/schemas/PickupPoint' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+  /api/delivery/rates:
+    get:
+      operationId: getDeliveryRates
+      summary: List configured courier rates
+      description: The cart quote determines the actual charge and whether it is paid separately.
+      responses:
+        '200':
+          description: Rates sorted by courier and region.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/PublicCache' }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [rates]
+                properties:
+                  rates:
+                    type: array
+                    items: { $ref: '#/components/schemas/ShippingRate' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+  /api/me/bonus:
+    get:
+      operationId: getMyBonus
+      summary: Get the signed-in customer's spendable bonus points
+      description: Uses the same read-only balance as the cart quote, including eligible expired reservations. The Authorization header takes precedence over the cookie.
+      security:
+        - customerBearer: []
+        - customerCookie: []
+      responses:
+        '200':
+          description: Customer's spendable balance in points.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [balance]
+                properties:
+                  balance: { type: integer, minimum: 0, example: 1200 }
+        '401':
+          description: Customer session required.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { error: SESSION_REQUIRED }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+components:
+  securitySchemes:
+    customerBearer:
+      type: http
+      scheme: bearer
+      description: Ailem mobile session returned by the Telegram login exchange.
+    customerCookie:
+      type: apiKey
+      in: cookie
+      name: ailem_session
+  headers:
+    PublicCache:
+      schema: { type: string, example: 'public, max-age=30, s-maxage=30' }
+      description: Remaining public cache lifetime.
+    NoStore:
+      schema: { type: string, enum: [no-store] }
+  responses:
+    RateLimited:
+      description: Too many requests.
+      headers:
+        Cache-Control: { $ref: '#/components/headers/NoStore' }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { error: RATE_LIMITED }
+    Unavailable:
+      description: Data is temporarily unavailable.
+      headers:
+        Cache-Control: { $ref: '#/components/headers/NoStore' }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { error: UNAVAILABLE }
+  schemas:
+    Category:
+      type: object
+      required: [id, name, image, sortOrder]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        image: { type: string, nullable: true }
+        sortOrder: { type: integer, nullable: true }
+    ProductSummary:
+      type: object
+      required: [id, name, category, price, originalPrice, image, stock, weight, badge, material, colors, sizes, tags, uzumUrl, createdAt, variants, rating, reviewCount]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        category: { type: string, nullable: true, description: Public category name when assigned. }
+        price: { type: number }
+        originalPrice: { type: number, nullable: true }
+        image: { type: string, nullable: true }
+        stock: { type: integer }
+        weight: { type: number, nullable: true }
+        badge: { type: string, nullable: true }
+        material: { type: string, nullable: true }
+        colors: { type: array, items: { type: string } }
+        sizes: { type: array, items: { type: string } }
+        tags: { type: array, items: { type: string } }
+        uzumUrl: { type: string, nullable: true }
+        createdAt: { type: string, format: date-time, nullable: true }
+        variants:
+          type: array
+          items: { $ref: '#/components/schemas/Variant' }
+        rating: { type: number, minimum: 0, maximum: 5 }
+        reviewCount: { type: integer, minimum: 0 }
+    Variant:
+      type: object
+      required: [variantId, color, size, image, price, stock]
+      properties:
+        variantId: { type: string, format: uuid, nullable: true }
+        color: { type: string, nullable: true }
+        size: { type: string, nullable: true }
+        image: { type: string, nullable: true }
+        price: { type: number, nullable: true, description: Use the product price when this is null or nonpositive. }
+        stock: { type: number }
+    Product:
+      allOf:
+        - $ref: '#/components/schemas/ProductSummary'
+        - type: object
+          required: [description, images, aPlusContent, reviews]
+          properties:
+            description:
+              type: string
+              nullable: true
+              description: Product HTML. Sanitize before rendering as HTML.
+            images: { type: array, items: { type: string } }
+            aPlusContent:
+              type: object
+              nullable: true
+              required: [modules]
+              properties:
+                modules:
+                  type: array
+                  items: { $ref: '#/components/schemas/ContentModule' }
+            reviews:
+              type: array
+              items: { $ref: '#/components/schemas/Review' }
+    ContentModule:
+      type: object
+      description: Rich product content. Handle the optional fields appropriate for the module type.
+      required: [type]
+      properties:
+        type:
+          type: string
+          enum: [hero, image_text, features, gallery, image_sequence, video, text, comparison, accordion]
+        title: { type: string }
+        subtitle: { type: string }
+        image: { type: string }
+        text: { type: string }
+        url: { type: string }
+        content: { type: string, description: Rich text modules contain HTML. Sanitize before rendering. }
+        headers: { type: array, items: { type: string } }
+        rows: { type: array, items: { type: array, items: { type: string } } }
+        items:
+          type: array
+          items:
+            type: object
+            properties:
+              title: { type: string, nullable: true }
+              icon: { type: string, nullable: true }
+              description: { type: string, nullable: true }
+              content: { type: string, nullable: true }
+        images:
+          type: array
+          items:
+            oneOf:
+              - type: string
+              - type: object
+                required: [url, caption]
+                properties:
+                  url: { type: string }
+                  caption: { type: string, nullable: true }
+    Review:
+      type: object
+      required: [id, userName, rating, comment, images, verified, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        userName: { type: string, nullable: true }
+        rating: { type: integer }
+        comment: { type: string, nullable: true }
+        images: { type: array, items: { type: string } }
+        verified: { type: boolean }
+        createdAt: { type: string, format: date-time, nullable: true }
+    Banner:
+      type: object
+      required: [title, subtitle, imageUrl, enabled]
+      properties:
+        title: { type: string }
+        subtitle: { type: string }
+        imageUrl: { type: string, nullable: true }
+        enabled: { type: boolean, enum: [true] }
+    PickupPoint:
+      type: object
+      required: [id, name, courierService, state, city, address, workingHours, phone]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string, nullable: true }
+        courierService: { type: string, nullable: true }
+        state: { type: string, nullable: true }
+        city: { type: string, nullable: true }
+        address: { type: string, nullable: true }
+        workingHours: { type: string, nullable: true }
+        phone: { type: string, nullable: true }
+    ShippingRate:
+      type: object
+      required: [id, courier, state, firstKg, additionalKg, paymentType]
+      properties:
+        id: { type: string, format: uuid }
+        courier: { type: string }
+        state: { type: string }
+        firstKg: { type: integer }
+        additionalKg: { type: integer }
+        paymentType: { type: string, enum: [prepaid, postpaid] }
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error: { type: string }
