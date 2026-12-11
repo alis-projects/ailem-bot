@@ -148,6 +148,48 @@ describe('Admin product edit keeps fields that were not changed', () => {
     expect(value.updateProduct).not.toHaveBeenCalled();
   });
 
+  test('a dirty product warns on unload and keeps the draft when browser Back is canceled', async () => {
+    const originalUrl = window.location.href;
+    const originalHistoryState = window.history.state;
+    window.history.replaceState({}, '', '/admin');
+    const goBack = vi.spyOn(window.history, 'back').mockImplementation(() => {});
+    const unloadIsGuarded = () => {
+      const event = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    const pressBack = async () => {
+      window.history.replaceState({}, '', '/admin');
+      await act(async () => { window.dispatchEvent(new PopStateEvent('popstate', { state: {} })); });
+    };
+
+    try {
+      const value = renderSection();
+      fireEvent.click(editButtonFor('Choyshab'));
+      await screen.findByText('(2 ta rasm)');
+      expect(unloadIsGuarded()).toBe(false);
+      fireEvent.change(stockInput(), { target: { value: '8' } });
+      expect(unloadIsGuarded()).toBe(true);
+      expect(window.history.state?.__adminUnsavedGuard).toBe(true);
+
+      m.confirm.mockResolvedValueOnce(false);
+      await pressBack();
+      expect(m.confirm).toHaveBeenCalledOnce();
+      expect(stockInput()).toHaveValue(8);
+      expect(window.history.state?.__adminUnsavedGuard).toBe(true);
+      expect(goBack).not.toHaveBeenCalled();
+
+      m.confirm.mockResolvedValueOnce('extra');
+      await pressBack();
+      expect(goBack).toHaveBeenCalledOnce();
+      expect(unloadIsGuarded()).toBe(false);
+      expect(value.updateProduct).not.toHaveBeenCalled();
+    } finally {
+      window.history.replaceState(originalHistoryState, '', originalUrl);
+      goBack.mockRestore();
+    }
+  });
+
   test('panel refresh keeps the product editor and the unsaved value mounted', async () => {
     let finishRefresh;
     function Panel() {
