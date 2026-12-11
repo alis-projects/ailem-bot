@@ -24,6 +24,7 @@ Quick stats: total revenue, pending orders, total users, recent activity.
 ### ProductsSection
 Full CRUD with:
 - `products/ProductTable.jsx` owns the filters, click counts and row actions. `products/useProductNotifications.js` sends Telegram notifications.
+- `products/useProductForm.js` owns the draft, save, copy and exit guards. `ProductForm` renders the fields and delegates variants and gallery to their own components and hooks.
 - **Unsaved edits**: switching sections, signing out or using browser Back offers to save, discard or stay. The section stays open if the save fails or a save or gallery upload is still in progress. Reloading or closing the tab with unsaved work triggers the browser's native warning.
 - **Variants**: color + size combinations; each variant has independent `stock`, `price`, `image`, `sku`, `barcode`, `weight`
 - **Legacy bulk prices**: Existing `volume_pricing` on products and variants is preserved when a product is edited. The editor and product exports omit bulk prices.
