@@ -36,9 +36,16 @@ vi.mock('../services/api', async (importOriginal) => ({
   usersAPI: { getAll: vi.fn().mockResolvedValue([]) },
   isDefinitiveError: (await importOriginal()).isDefinitiveError
 }));
-vi.mock('../components/pages/DesktopAdminPanel', () => ({ default: () => <h1>Verified admin panel</h1> }));
+vi.mock('../components/pages/DesktopAdminPanel', () => ({
+  default: ({ onLogout }) => (
+    <>
+      <h1>Verified admin panel</h1>
+      <button onClick={onLogout}>Chiqish</button>
+    </>
+  )
+}));
 
-import AdminAuth from '../components/AdminAuth';
+import AdminGate from '../components/admin/AdminGate';
 import AdminLayout from '../../app/admin/layout';
 import { AdminContext } from '../context/AdminContext';
 import { AdminSessionContext, AdminSessionProvider } from '../context/AdminSessionContext';
@@ -136,13 +143,16 @@ describe('Admin layout catalog and the admin session', () => {
     const publicCatalog = { products: [{ id: 'a', visible: true }], categories: [], reviews: [] };
     const adminCatalog = { products: [{ id: 'a', visible: true }, { id: 'h', visible: false }], categories: [], reviews: [] };
     m.getAll.mockReset().mockResolvedValue(publicCatalog);
-    render(<AdminHarness><Probe /></AdminHarness>);
-    await waitFor(() => expect(adminSession.ready).toBe(true));
+    render(<ToastProvider><AdminHarness><Probe /><AdminGate /></AdminHarness></ToastProvider>);
+    const email = await screen.findByLabelText('Email');
     expect(latest.products.map(p => p.id)).toEqual(['a']);
     expect(m.getAll).toHaveBeenCalledTimes(1);
 
     m.getAll.mockResolvedValue(adminCatalog);
-    await act(async () => { await adminSession.signIn(' admin@example.test ', 'synthetic-password'); });
+    fireEvent.change(email, { target: { value: ' admin@example.test ' } });
+    fireEvent.change(screen.getByLabelText('Parol'), { target: { value: 'synthetic-password' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Kirish' }));
+    expect(await screen.findByRole('heading', { name: 'Verified admin panel' })).toBeInTheDocument();
     await waitFor(() => expect(latest.products.map(p => p.id)).toEqual(['a', 'h']));
     expect(m.getAll).toHaveBeenCalledTimes(2);
     expect(adminSession.admin).toEqual({ user_id: 'admin-1' });
@@ -155,7 +165,9 @@ describe('Admin layout catalog and the admin session', () => {
     expect(m.membership).toHaveBeenCalledTimes(1);
 
     m.getAll.mockResolvedValue(publicCatalog);
-    await act(async () => { expect(await adminSession.signOut()).toBe(true); });
+    fireEvent.click(screen.getByRole('button', { name: 'Chiqish' }));
+    expect(await screen.findByLabelText('Email')).toHaveValue('');
+    expect(screen.getByLabelText('Parol')).toHaveValue('');
     await waitFor(() => expect(latest.products.map(p => p.id)).toEqual(['a']));
     expect(adminSession.admin).toBeNull();
     expect(m.getAll).toHaveBeenCalledTimes(3);
@@ -188,7 +200,7 @@ describe('Admin layout catalog and the admin session', () => {
     m.session = { user: { id: 'admin-2' } };
     m.getAll.mockReset().mockResolvedValue({ products: [], categories: [], reviews: [] });
     m.membership.mockResolvedValueOnce({ data: null, error: new Error('network unreachable') });
-    render(<ToastProvider><AdminHarness><AdminAuth /></AdminHarness></ToastProvider>);
+    render(<ToastProvider><AdminHarness><AdminGate /></AdminHarness></ToastProvider>);
 
     const retry = await screen.findByRole('button', { name: 'Qayta urinish' });
     expect(screen.getByRole('alert')).toHaveTextContent("Administrator huquqlarini tekshirib bo'lmadi.");
@@ -210,7 +222,7 @@ describe('Admin layout catalog and the admin session', () => {
       .mockResolvedValueOnce({ products: [{ id: 'hidden', visible: false }], categories: [], reviews: [] })
       .mockResolvedValueOnce({ products: [], categories: [], reviews: [] });
     m.membership.mockResolvedValueOnce({ data: null, error: new Error('network unreachable') });
-    render(<ToastProvider><AdminHarness><Probe /><AdminAuth /></AdminHarness></ToastProvider>);
+    render(<ToastProvider><AdminHarness><Probe /><AdminGate /></AdminHarness></ToastProvider>);
 
     fireEvent.click(await screen.findByRole('button', { name: 'Chiqish' }));
     expect(await screen.findByRole('heading', { name: 'Admin panelga kirish' })).toBeInTheDocument();

@@ -13,6 +13,7 @@ import { parseAxis, axisValues, diffAxis, applyAxisChange, variantsRemovedBy, re
 import { productsAPI, ordersAPI, storageAPI, uzumClicksAPI } from '../../../services/api';
 import { exportProducts } from '../../../utils/csvExport';
 import { notifyProductBackInStock } from '../../../services/stockNotifications';
+import { useAdminExitGuard } from '../exitGuard';
 import APlusEditor from '../shared/APlusEditor';
 import { newDuplicateSkus, duplicateSkuMessage, normalizeSku } from '../../../utils/variantSku';
 import { emptyProductForm, productToForm, productImages, stockError, formSnapshot } from '../../../utils/productForm';
@@ -422,13 +423,11 @@ const ProductsSection = () => {
   const isFormDirty = () => showForm && baselineRef.current !== null &&
     formSnapshot(formData, allImages) !== baselineRef.current;
 
-  // Before another card replaces the open one: unsaved changes are saved or
-  // dropped, as the admin chooses. false = stay in the open card.
-  const settleUnsavedChanges = async () => {
+  const settleUnsavedChanges = async (prompt = 'Yangi mahsulot ochishdan oldin') => {
     if (isFormDirty()) {
       const choice = await confirm({
         title: 'Saqlanmagan o\'zgarishlar',
-        message: `«${formData.name || 'Yangi mahsulot'}» kartasida saqlanmagan o'zgarishlar bor. Yangi mahsulot ochishdan oldin ularni saqlaysizmi?`,
+        message: `«${formData.name || 'Yangi mahsulot'}» kartasida saqlanmagan o'zgarishlar bor. ${prompt} ularni saqlaysizmi?`,
         type: 'warning',
         confirmText: 'Saqlash',
         extraText: 'O\'zgarishlarni bekor qilish',
@@ -439,6 +438,18 @@ const ProductsSection = () => {
     }
     return true;
   };
+
+  useAdminExitGuard(() => {
+    if (submitting) {
+      toast.info('Mahsulot saqlanmoqda, biroz kuting');
+      return false;
+    }
+    if (uploadingImage) {
+      toast.info('Rasm yuklanmoqda, biroz kuting');
+      return false;
+    }
+    return settleUnsavedChanges("Bo'limdan chiqishdan oldin");
+  });
 
   // «Mahsulot qo'shish»: always a clean create form
   const openNewForm = async () => {

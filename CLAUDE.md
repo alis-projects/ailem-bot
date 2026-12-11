@@ -83,7 +83,6 @@ src/
 │   ├── product/             # ProductCard, ProductDetails, APlusContent, ReviewSection, RelatedProducts
 │   ├── common/              # Carousel, CustomDropdown, CategoryFilter, TelegramChatButton, SkeletonCard, etc.
 │   ├── layout/              # Header, BottomNav, Footer, CategoryNavBar, ClientShopLayout
-│   ├── AdminAuth.jsx        # Admin login screen
 │   ├── ErrorBoundary.jsx
 │   ├── GlobalEffects.jsx    # Referral codes, pending payment recovery, image protection
 │   └── Providers.jsx        # Wraps all 7 context providers + GlobalEffects

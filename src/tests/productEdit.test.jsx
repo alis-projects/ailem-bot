@@ -17,6 +17,7 @@ const m = vi.hoisted(() => ({
   db: { products: new Map(), reviews: [] },
   fail: { select: null },
   gate: null,
+  confirm: vi.fn(),
   toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() }
 }));
 
@@ -60,7 +61,7 @@ vi.mock('../lib/supabase', async () => {
   return { supabase: { from: (t) => builder(t), rpc: productRpcShim((t) => builder(t)), auth: {} } };
 });
 vi.mock('../context/ToastContext', () => ({ useToast: () => m.toast }));
-vi.mock('../context/ConfirmContext', () => ({ useConfirm: () => vi.fn().mockResolvedValue(true) }));
+vi.mock('../context/ConfirmContext', () => ({ useConfirm: () => m.confirm }));
 vi.mock('../services/stockNotifications', () => ({ notifyProductBackInStock: vi.fn() }));
 vi.mock('../utils/csvExport', () => ({ exportProducts: vi.fn() }));
 // Rich-text editor stand-in: a plain textarea bound to value/onChange
@@ -113,6 +114,7 @@ const saveButton = () => screen.getByRole('button', { name: 'Yangilash' });
 
 beforeEach(() => {
   vi.clearAllMocks();
+  m.confirm.mockReset().mockResolvedValue(true);
   m.db.products = new Map([['p1', dbRow()]]);
   m.db.reviews = [];
   m.fail.select = null;
@@ -120,6 +122,32 @@ beforeEach(() => {
 });
 
 describe('Admin product edit keeps fields that were not changed', () => {
+  test('a section change keeps a dirty product form until the admin agrees to leave', async () => {
+    const value = {
+      products: [...m.db.products.values()].map(lightweight),
+      categories: [{ id: 'c1', name: 'Choyshablar' }],
+      users: [], orders: [], reviews: [],
+      updateProduct: vi.fn()
+    };
+    render(<AdminContext.Provider value={value}><DesktopAdminPanel /></AdminContext.Provider>);
+    const menu = within(screen.getByRole('navigation'));
+    fireEvent.click(menu.getByRole('button', { name: /^Mahsulotlar/ }));
+    fireEvent.click(await screen.findByTitle('Tahrirlash'));
+    await screen.findByText('(2 ta rasm)');
+    fireEvent.change(stockInput(), { target: { value: '8' } });
+
+    m.confirm.mockResolvedValueOnce(false);
+    await act(async () => { fireEvent.click(menu.getByRole('button', { name: /^Buyurtmalar/ })); });
+    expect(m.confirm).toHaveBeenCalledOnce();
+    expect(stockInput()).toHaveValue(8);
+
+    m.confirm.mockResolvedValueOnce('extra');
+    fireEvent.click(menu.getByRole('button', { name: /^Buyurtmalar/ }));
+    await screen.findByRole('heading', { name: 'Buyurtmalar', level: 2 });
+    expect(screen.queryByText('Ombor miqdori *')).not.toBeInTheDocument();
+    expect(value.updateProduct).not.toHaveBeenCalled();
+  });
+
   test('panel refresh keeps the product editor and the unsaved value mounted', async () => {
     let finishRefresh;
     function Panel() {

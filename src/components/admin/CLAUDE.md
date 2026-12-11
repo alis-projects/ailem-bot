@@ -9,15 +9,21 @@ All admin UI strings in Uzbek (Cyrillic).
 - Session via Supabase JWT tokens
 - Admin users created via Supabase Admin API (not self-service)
 - Migration: `supabase-migrations/add-admin-auth.sql`
-- File: `src/components/AdminAuth.jsx`
+- `AdminGate.jsx` selects the login, verification, retry or verified panel view. `AdminLoginForm.jsx` renders the form.
 
-## 14 Sections (`src/components/admin/sections/`)
+## Shell and navigation
+
+- `AdminShell.jsx` renders the sidebar, header, refresh state and loading errors. `adminSections.js` defines the 17 sections, labels and counters.
+- `DesktopAdminPanel.jsx` owns the selected section, order shortcuts and the exit guard registry. Section changes and logout consult the active form's guard. Refresh keeps the section mounted.
+
+## Sections (`src/components/admin/sections/`)
 
 ### DashboardSection
 Quick stats: total revenue, pending orders, total users, recent activity.
 
 ### ProductsSection
 Full CRUD with:
+- **Unsaved edits**: switching sections or signing out offers to save, discard or stay. The section stays open if the save fails, an upload is running or a save is still in progress.
 - **Variants**: color + size combinations; each variant has independent `stock`, `price`, `image`, `sku`, `barcode`, `weight`
 - **Legacy bulk prices**: Existing `volume_pricing` on products and variants is preserved when a product is edited. The editor and product exports omit bulk prices.
 - **Per-Variant Weight**: weight input per variant card
@@ -102,7 +108,7 @@ Module-level component (was nested in DesktopAdminPanel, which remounted it and 
 - **Local staging**: `local-staging/README.md` (isolated app + local Supabase, fault-injection proxy for interrupted saves).
 - **Requires** `supabase-migrations/add-category-integrity.sql` + recommended `protect-referenced-storage-objects.sql` (prerequisites, rollout and old-tab transition in the header). DB tests incl. a two-connection concurrency test: `npm run test:db`.
 
-## Inline Sections (DesktopAdminPanel)
+## Promotions and delivery sections
 
 - **Promotions**: Banner management (up to 5), countdown timer config
 - **Pickup Points**: Delivery locations, courier/state/city hierarchy
