@@ -5,12 +5,14 @@
 //   base64url(JSON {v, uid, tid, iat, exp}) + "." + base64url(HMAC-SHA256)
 // keyed with CUSTOMER_SESSION_SECRET (runtime env, >= 32 chars). The browser
 // cannot read or forge it; server routes (e.g. /api/orders) take the buyer's
-// identity from it instead of from ids in the request body.
+// identity from it instead of from ids in the request body. Mobile Bearer
+// sessions use the same signing key and also require an active database row.
 import crypto from 'crypto';
-import { readCookie } from './http/request';
+import { readCookie, UUID_RE } from './http/request';
 
 export const SESSION_COOKIE = 'ailem_session';
 const SESSION_TTL_SECONDS = 30 * 24 * 60 * 60;
+export const MOBILE_SESSION_TTL_SECONDS = 24 * 60 * 60;
 const MIN_SECRET_LENGTH = 32;
 
 export function getSessionSecret() {
@@ -21,15 +23,23 @@ export function getSessionSecret() {
 const b64url = (buf) => Buffer.from(buf).toString('base64url');
 const mac = (data, secret) => crypto.createHmac('sha256', secret).update(data).digest();
 
-export function signSession({ uid, tid }, secret, now = Date.now()) {
+function signClaims(claims, secret) {
   if (!secret) throw new Error('customer session secret is not configured');
-  const iat = Math.floor(now / 1000);
-  const payload = b64url(JSON.stringify({ v: 1, uid: String(uid), tid: String(tid), iat, exp: iat + SESSION_TTL_SECONDS }));
+  const payload = b64url(JSON.stringify(claims));
   return `${payload}.${b64url(mac(payload, secret))}`;
 }
 
-// Returns { uid, tid } for a valid, unexpired token signed with `secret`; else null.
-export function verifySession(token, secret, now = Date.now()) {
+export function signSession({ uid, tid }, secret, now = Date.now()) {
+  const iat = Math.floor(now / 1000);
+  return signClaims({ v: 1, uid: String(uid), tid: String(tid), iat, exp: iat + SESSION_TTL_SECONDS }, secret);
+}
+
+export function signBearerSession({ uid, tid, sid }, secret, now = Date.now()) {
+  const iat = Math.floor(now / 1000);
+  return signClaims({ v: 2, uid: String(uid), tid: String(tid), sid, iat, exp: iat + MOBILE_SESSION_TTL_SECONDS }, secret);
+}
+
+function readSignedClaims(token, secret, now) {
   if (!secret || typeof token !== 'string' || token.length > 2048) return null;
   const parts = token.split('.');
   if (parts.length !== 2 || !parts[0] || !parts[1]) return null;
@@ -47,9 +57,23 @@ export function verifySession(token, secret, now = Date.now()) {
   } catch {
     return null;
   }
-  if (p?.v !== 1 || typeof p.uid !== 'string' || typeof p.tid !== 'string' || !Number.isInteger(p.exp)) return null;
+  if (typeof p?.uid !== 'string' || typeof p.tid !== 'string' || !Number.isInteger(p.exp)) return null;
   if (p.exp <= Math.floor(now / 1000)) return null;
-  return { uid: p.uid, tid: p.tid };
+  return p;
+}
+
+// Legacy browser cookies expire as before and cannot be used as Bearer tokens.
+export function verifySession(token, secret, now = Date.now()) {
+  const p = readSignedClaims(token, secret, now);
+  return p?.v === 1 ? { uid: p.uid, tid: p.tid } : null;
+}
+
+export function verifyBearerSession(request, secret, now = Date.now()) {
+  const header = request.headers.get('authorization') || '';
+  const token = /^Bearer +([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)$/i.exec(header)?.[1];
+  const p = readSignedClaims(token, secret, now);
+  if (p?.v !== 2 || !UUID_RE.test(p.uid) || typeof p.sid !== 'string' || !UUID_RE.test(p.sid)) return null;
+  return { uid: p.uid, tid: p.tid, sid: p.sid };
 }
 
 // Cookie attributes. Secure behind HTTPS (Caddy sets x-forwarded-proto).
@@ -65,7 +89,21 @@ export function readSessionToken(request) {
 // Resolve the signed-in customer: valid token AND the users row still has the
 // same Telegram id. Returns the users row or null.
 export async function getSessionUser(request, supabase) {
-  const claims = verifySession(readSessionToken(request), getSessionSecret());
+  const secret = getSessionSecret();
+  // An explicit Authorization header selects the mobile transport. An invalid
+  // header never switches the request to a different customer from a cookie.
+  if (request.headers.has('authorization')) {
+    const claims = verifyBearerSession(request, secret);
+    if (!claims) return null;
+    const { data, error } = await supabase.rpc('read_customer_mobile_session', {
+      p_id: claims.sid,
+      p_user_id: claims.uid
+    });
+    if (error) throw error;
+    return data && String(data.telegram_id) === claims.tid ? data : null;
+  }
+
+  const claims = verifySession(readSessionToken(request), secret);
   if (!claims) return null;
   const { data, error } = await supabase
     .from('users')
