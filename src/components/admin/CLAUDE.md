@@ -42,6 +42,8 @@ Full CRUD with:
 - CSV export, barcode support
 
 ### OrdersSection
+
+`orders/OrderTable.jsx` renders the rows and their actions. `OrderFilters` renders the filters and `useOrderFilters` supplies the filtered orders to the table, bulk actions and exports.
 - Status flow: `pending → approved → shipped → delivered` (or `rejected`)
 - **Inventory**: auto-deduct stock on approval, restore on rejection
 - **Bonus points on approval**: award `order.subtotal × bonusRate%` (use subtotal, not total)
