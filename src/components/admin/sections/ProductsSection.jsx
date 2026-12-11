@@ -13,6 +13,7 @@ import { parseAxis, axisValues, diffAxis, applyAxisChange, variantsRemovedBy, re
 import { productsAPI, ordersAPI, storageAPI, uzumClicksAPI } from '../../../services/api';
 import { exportProducts } from '../../../utils/csvExport';
 import { notifyProductBackInStock } from '../../../services/stockNotifications';
+import { useAdminExitGuard, useBrowserExitGuard } from '../exitGuard';
 import APlusEditor from '../shared/APlusEditor';
 import { newDuplicateSkus, duplicateSkuMessage, normalizeSku } from '../../../utils/variantSku';
 import { emptyProductForm, productToForm, productImages, stockError, formSnapshot } from '../../../utils/productForm';
@@ -36,7 +37,7 @@ const ProductsSection = () => {
   const [editingProduct, setEditingProduct] = useState(null);
   const [formData, setFormData] = useState(emptyProductForm);
   // Form state + images as the form was opened; differs → unsaved changes
-  const baselineRef = useRef(null);
+  const [baseline, setBaseline] = useState(null);
   // The product a «Nusxa» form was copied from ({ id, name }), for the audit log
   const copySourceRef = useRef(null);
 
@@ -391,7 +392,7 @@ const ProductsSection = () => {
     setFullRecord({ status: 'loading', error: null });
     setFormErrors({});
     setAllImages([]);
-    baselineRef.current = null;
+    setBaseline(null);
     copySourceRef.current = null;
     setShowForm(true);
     try {
@@ -415,20 +416,17 @@ const ProductsSection = () => {
     setAllImages([]);
     setFormErrors({});
     setFullRecord({ status: 'idle', error: null });
-    baselineRef.current = null;
+    setBaseline(null);
     copySourceRef.current = null;
   };
 
-  const isFormDirty = () => showForm && baselineRef.current !== null &&
-    formSnapshot(formData, allImages) !== baselineRef.current;
+  const isFormDirty = showForm && baseline !== null && formSnapshot(formData, allImages) !== baseline;
 
-  // Before another card replaces the open one: unsaved changes are saved or
-  // dropped, as the admin chooses. false = stay in the open card.
-  const settleUnsavedChanges = async () => {
-    if (isFormDirty()) {
+  const settleUnsavedChanges = async (prompt = 'Yangi mahsulot ochishdan oldin') => {
+    if (isFormDirty) {
       const choice = await confirm({
         title: 'Saqlanmagan o\'zgarishlar',
-        message: `«${formData.name || 'Yangi mahsulot'}» kartasida saqlanmagan o'zgarishlar bor. Yangi mahsulot ochishdan oldin ularni saqlaysizmi?`,
+        message: `«${formData.name || 'Yangi mahsulot'}» kartasida saqlanmagan o'zgarishlar bor. ${prompt} ularni saqlaysizmi?`,
         type: 'warning',
         confirmText: 'Saqlash',
         extraText: 'O\'zgarishlarni bekor qilish',
@@ -440,13 +438,27 @@ const ProductsSection = () => {
     return true;
   };
 
+  const askToLeave = () => {
+    if (submitting) {
+      toast.info('Mahsulot saqlanmoqda, biroz kuting');
+      return false;
+    }
+    if (uploadingImage) {
+      toast.info('Rasm yuklanmoqda, biroz kuting');
+      return false;
+    }
+    return settleUnsavedChanges("Bo'limdan chiqishdan oldin");
+  };
+  useAdminExitGuard(askToLeave);
+  useBrowserExitGuard(isFormDirty || submitting || uploadingImage, askToLeave);
+
   // «Mahsulot qo'shish»: always a clean create form
   const openNewForm = async () => {
     if (!(await settleUnsavedChanges())) return;
     closeForm();
     const fresh = emptyProductForm();
     setFormData(fresh);
-    baselineRef.current = formSnapshot(fresh, []);
+    setBaseline(formSnapshot(fresh, []));
     setShowForm(true);
   };
 
@@ -456,7 +468,7 @@ const ProductsSection = () => {
     const form = productToForm(product);
     setAllImages(images);
     setFormData(form);
-    baselineRef.current = formSnapshot(form, images);
+    setBaseline(formSnapshot(form, images));
   };
 
   const handleDelete = async (productId) => {
@@ -564,7 +576,7 @@ const ProductsSection = () => {
     setFormErrors({});
     setAllImages(images);
     setFormData(form);
-    baselineRef.current = formSnapshot(form, images);
+    setBaseline(formSnapshot(form, images));
     setShowForm(true);
     toast.info('Mahsulot nusxalandi. Tahrirlang va saqlang.');
   };

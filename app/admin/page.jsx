@@ -1,7 +1,7 @@
 'use client';
 
-import AdminAuth from '../../src/components/AdminAuth';
+import AdminGate from '../../src/components/admin/AdminGate';
 
 export default function AdminPage() {
-  return <AdminAuth />;
+  return <AdminGate />;
 }

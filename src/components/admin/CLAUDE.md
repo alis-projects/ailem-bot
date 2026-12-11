@@ -9,15 +9,21 @@ All admin UI strings in Uzbek (Cyrillic).
 - Session via Supabase JWT tokens
 - Admin users created via Supabase Admin API (not self-service)
 - Migration: `supabase-migrations/add-admin-auth.sql`
-- File: `src/components/AdminAuth.jsx`
+- `AdminGate.jsx` selects the login, verification, retry or verified panel view. `AdminLoginForm.jsx` renders the form.
 
-## 14 Sections (`src/components/admin/sections/`)
+## Shell and navigation
+
+- `AdminShell.jsx` renders the sidebar, header, refresh state and loading errors. `adminSections.js` defines the 17 sections, labels and counters.
+- `DesktopAdminPanel.jsx` owns the selected section, order shortcuts and the exit guard registry. Section changes and logout consult the active form's guard. Refresh keeps the section mounted.
+
+## Sections (`src/components/admin/sections/`)
 
 ### DashboardSection
 Quick stats: total revenue, pending orders, total users, recent activity.
 
 ### ProductsSection
 Full CRUD with:
+- **Unsaved edits**: switching sections, signing out or using browser Back offers to save, discard or stay. The section stays open if the save fails or a save or gallery upload is still in progress. Reloading or closing the tab with unsaved work triggers the browser's native warning.
 - **Variants**: color + size combinations; each variant has independent `stock`, `price`, `image`, `sku`, `barcode`, `weight`
 - **Legacy bulk prices**: Existing `volume_pricing` on products and variants is preserved when a product is edited. The editor and product exports omit bulk prices.
 - **Per-Variant Weight**: weight input per variant card
@@ -87,7 +93,7 @@ Placeholder (not yet implemented).
 ### CategoriesSection
 Module-level component (was nested in DesktopAdminPanel, which remounted it and lost drafts).
 - **One explicit draft**: Add always starts empty; Edit loads that category; Cancel/Close discard directly (explicit decision). Switching drafts with unsaved changes asks first.
-- **Leaving** — one rule (`askToLeave`) for every exit: save in flight → refused; dirty draft or running upload → confirm; else leave. In-app (sidebar, dashboard shortcuts, logout) via `useAdminExitGuard`; browser via `useBrowserExitGuard` (`src/components/admin/exitGuard.js`): `beforeunload` for reload/close and a same-URL history sentinel for Back (cancel re-arms it; verified against the Next 14 App Router in Chromium).
+- **Leaving** — one rule (`askToLeave`) for every exit: save in flight → refused; dirty draft or running upload → confirm; else leave. In-app navigation uses `useAdminExitGuard`. `useBrowserExitGuard` uses `beforeunload` for reload and close, and re-arms the same-URL history entry if the admin cancels Back.
 - **Unmount** invalidates pending uploads and cleans up unsaved draft uploads (held images are skipped).
 - **Saves carry an operation id** (`newOperationId`, `src/utils/operationId.js`) → `admin_save_category_audited` records it in the same transaction. Before sending, the section **holds** every involved image (`holdImagesForWrite`, localStorage `categoryWriteHolds`); cleanup skips held URLs. Definitive outcome → `releaseWriteHold` (+ reference-checked cleanup). Lost response → `resolve_category_write` (waits for the in-flight transaction): committed = success, aborted = `category_not_saved`, unknown = hold kept, resolved again whenever the section opens.
 - **Draft ownership ≠ operation holds** (V3-01): images the open form uses are registered in memory (`setDraftImages`) and cleanup skips them (`in_draft`), so a background resolution (e.g. *aborted*) never deletes an image the form still shows. The form is notified (inline `role="status"` notice): *aborted* → nothing saved, image kept, retry is safe; *committed* → after the refresh (and only if the same draft is still open) closes if unchanged, otherwise the committed record becomes the draft's saved baseline (`draft.original`) with the admin's later edits kept, so dirty checks, exit guards and the next save compare against what is really stored (V4-01); an Add draft becomes an Edit of the created category. The draft cleans its own uploads on Cancel/Close, image replacement and unmount (ownership released first).
@@ -102,7 +108,7 @@ Module-level component (was nested in DesktopAdminPanel, which remounted it and 
 - **Local staging**: `local-staging/README.md` (isolated app + local Supabase, fault-injection proxy for interrupted saves).
 - **Requires** `supabase-migrations/add-category-integrity.sql` + recommended `protect-referenced-storage-objects.sql` (prerequisites, rollout and old-tab transition in the header). DB tests incl. a two-connection concurrency test: `npm run test:db`.
 
-## Inline Sections (DesktopAdminPanel)
+## Promotions and delivery sections
 
 - **Promotions**: Banner management (up to 5), countdown timer config
 - **Pickup Points**: Delivery locations, courier/state/city hierarchy
