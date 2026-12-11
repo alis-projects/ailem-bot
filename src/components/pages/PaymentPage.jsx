@@ -20,7 +20,7 @@ const CHECKOUT_ATTEMPT_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
 // The server says only WHICH line is unavailable (details.index, same order
 // as the cart lines sent). The name comes from the buyer's own cart.
-export function checkoutErrorMessage(e, cartItems) {
+function checkoutErrorMessage(e, cartItems) {
   if (e?.code === 'PRODUCT_UNAVAILABLE') {
     const name = cartItems?.[e.details?.index]?.name;
     return name

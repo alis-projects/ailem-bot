@@ -24,7 +24,6 @@ const m = vi.hoisted(() => ({
 vi.mock('../services/api', async (importOriginal) => ({
   ...m.api,
   isDefinitiveError: (await importOriginal()).isDefinitiveError,
-  extractStoragePath: u => u?.split('/product-images/')[1] || null,
   extractOwnedStoragePath: u => (u && u.startsWith('https://proj.supabase.co/storage/v1/object/public/product-images/')
     ? u.slice('https://proj.supabase.co/storage/v1/object/public/product-images/'.length) : null)
 }));

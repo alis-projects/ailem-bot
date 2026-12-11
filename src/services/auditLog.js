@@ -68,7 +68,7 @@ export const AUDIT_ACTIONS = {
 
 // An entry that takes longer than this is reported as not written (the
 // action it describes has already succeeded and is never held up by it)
-export const AUDIT_TIMEOUT_MS = 10000;
+const AUDIT_TIMEOUT_MS = 10000;
 
 /**
  * Log an admin action to the audit trail. Never throws.
@@ -214,7 +214,7 @@ export const auditLogsAPI = {
 /**
  * Uzbek name of an audit action for display (stored action codes unchanged)
  */
-export const AUDIT_ACTION_LABELS = {
+const AUDIT_ACTION_LABELS = {
   [AUDIT_ACTIONS.PRODUCT_CREATE]: "Mahsulot qo'shildi",
   [AUDIT_ACTIONS.PRODUCT_UPDATE]: "Mahsulot o'zgartirildi",
   [AUDIT_ACTIONS.PRODUCT_DELETE]: "Mahsulot o'chirildi",

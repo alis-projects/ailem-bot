@@ -24,7 +24,7 @@
 
 import { REVIEW_PHOTO_BUCKET } from './reviewPhotos';
 
-export const REVIEW_PHOTO_UNATTACHED_GRACE_MS = 24 * 60 * 60 * 1000;
+const REVIEW_PHOTO_UNATTACHED_GRACE_MS = 24 * 60 * 60 * 1000;
 const PAGE = 1000;
 const CHUNK = 100;
 

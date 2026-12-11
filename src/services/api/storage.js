@@ -9,17 +9,7 @@ import {
 // STORAGE API (Image Upload)
 // ============================================
 
-// Extract storage path from full Supabase URL
-// e.g. "https://xxx.supabase.co/storage/v1/object/public/product-images/products/123.jpg" → "products/123.jpg"
-export const extractStoragePath = (url) => {
-  if (!url) return null;
-  const marker = '/product-images/';
-  const idx = url.indexOf(marker);
-  if (idx === -1) return null;
-  return url.substring(idx + marker.length);
-};
-
-// Like extractStoragePath, but only for objects in THIS project's public
+// Extract the storage path for objects in this project's public
 // product-images bucket. Foreign URLs that merely contain "/product-images/"
 // return null so they are never deleted.
 export const extractOwnedStoragePath = (url, bucket = 'product-images') => {

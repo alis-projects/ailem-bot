@@ -2,7 +2,7 @@
 // separately, at the actual price of the trip. The order stores delivery_fee
 // 0 and shipping_payment_type 'postpaid'; no screen may call it free.
 
-export const YANDEX_COURIER = 'Yandex';
+const YANDEX_COURIER = 'Yandex';
 export const SELF_PICKUP_COURIER = "O'zi olib ketish";
 
 // short value for the «Yetkazib berish» line of a summary

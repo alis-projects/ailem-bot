@@ -32,7 +32,7 @@ const rating = (v) => {
 };
 
 // orderId → order number, from the orders the admin panel already has
-export function orderNumbersById(orders) {
+function orderNumbersById(orders) {
   const map = new Map();
   for (const o of Array.isArray(orders) ? orders : []) {
     if (o?.id === null || o?.id === undefined) continue;

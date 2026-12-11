@@ -183,7 +183,4 @@ export function buildXlsx({ sheetName, columns, rows }) {
   return zipStore(workbookFiles(sheetName, columns, rows || []));
 }
 
-// exposed for tests: the XML parts before zipping
-export const _xlsxParts = workbookFiles;
-
 export const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';

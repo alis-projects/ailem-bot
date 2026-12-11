@@ -19,7 +19,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { checkoutAPI } from '../services/api';
 
-export const QUOTE_DEBOUNCE_MS = 400;
+const QUOTE_DEBOUNCE_MS = 400;
 // shown in place of amounts while the latest request has no answer yet
 export const CALCULATING_LABEL = 'Hisoblanmoqda…';
 

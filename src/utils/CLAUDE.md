@@ -14,7 +14,7 @@ Core utilities used throughout the app.
 - `bonusPointsToDollars(points)` — 1 point = 1 UZS (configurable)
 - `getStatusColor(status)` → Tailwind CSS class
 - `getColorHex(colorName)` → hex string (Uzbek color names)
-- `debounce(fn, delay)`, `copyToClipboard(text)`, `truncateText(text, maxLength)`
+- `copyToClipboard(text)`, `truncateText(text, maxLength)`
 - `validateEmail(email)`, `validatePhone(phone)`
 
 ### localStorage wrapper (safe when storage is blocked)
@@ -27,7 +27,7 @@ Some browsers throw when accessing `window.localStorage` (private mode, blocked 
 
 ## translation-fallback.js
 
-i18n system with Uzbek (Cyrillic) translations. Source of truth: `src/locales/uz.js`.
+The translation map in this module uses Uzbek (Latin).
 
 ```javascript
 import { t } from './translation-fallback';
@@ -36,7 +36,7 @@ t('shop.productsFound', { count: 5 })        // with interpolation
 ```
 
 Keys use dot notation: `'cart.title'`, `'payment.payme'`, `'nav.home'`.
-If a key is missing, the raw key string is displayed — add it to `src/locales/uz.js`.
+If a key is missing, the raw key string is displayed. Add the translation in this module.
 
 All customer-facing UI must use Uzbek strings. No English in displayed text.
 
@@ -48,19 +48,13 @@ Variant management for color × size combinations.
 - `findVariant(variants, color, size)` — a unique color and size match, ignoring case and surrounding whitespace
 - `updateVariant(variants, color, size, updates)` — immutable update, returns new array
 - `getTotalVariantStock(variants)` — sum of all variant stocks
-- `decreaseVariantStock(variants, color, size, qty)` — returns updated variants array
 - `updateVariantStock(variants, color, size, stock)` — set absolute stock value
 
 ## validation.js
 
-Input validation for all entity types. Returns `{ valid: boolean, errors: object }`.
-
-- `validateProduct(data)` — name, price, category required; price must be positive number
-- `validateCategory(data)` — name required
-- `validateOrder(data)` — items, total, delivery info required
-- `validateReview(data)` — rating 1–5, comment min 10 chars
-- `validateUser(data)` — name required
-- `validateUUID(value)` — UUID format check
+- `validateProduct(data)` checks product fields before saving.
+- `validateCategory(data)` checks the category name and image.
+- `validateImageFile(file, rules)` checks the type and size for an upload.
 
 ## analytics.js
 

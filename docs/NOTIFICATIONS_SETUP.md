@@ -188,11 +188,7 @@ Customers will only receive notifications if:
 
 ### Customize Notification Messages
 
-Edit `/src/services/telegram.js` to customize notification messages:
-
-- `notifyAdminNewOrder` - Admin notification for new orders
-- `notifyUserOrderStatus` - Customer notifications for status changes
-- `notifyUserNewOrder` - Customer order confirmation
+Order payment confirmations for the customer and admin are sent by the Payme and Click webhook routes. Customer notifications for later status changes use `notifyUserOrderStatus` in `src/services/telegram.js`.
 
 ### Add More Notification Types
 
@@ -200,7 +196,6 @@ The service already includes these ready-to-use functions:
 
 - `notifyReferrerReward` - Notify when someone earns referral points
 - `notifyAdminLowStock` - Notify admin about low stock
-- `sendTestNotification` - Test if notifications work
 
 ## Environment Variables Summary
 

@@ -7,8 +7,8 @@
 | File | Contains |
 |------|----------|
 | `api/catalog.js` | `essentialDataAPI`, `categoriesAPI`, `productsAPI`, `isDefinitiveError`, `productSaveError` |
-| `api/delivery.js` | `pickupPointsAPI`, `shippingRatesAPI`, `DeliveryWriteError` |
-| `api/checkout.js` | `checkoutAPI`, `CheckoutError` and checkout request builders |
+| `api/delivery.js` | `pickupPointsAPI`, `shippingRatesAPI` |
+| `api/checkout.js` | `checkoutAPI` and checkout request builders |
 | `api/orders.js` | `ordersAPI` |
 | `api/reviews.js` | `reviewsAPI` |
 | `api/users.js` | `usersAPI` |
@@ -17,7 +17,6 @@
 | `api/walkInCustomers.js` | `walkInCustomersAPI` |
 | `api/stockNotifications.js` | `stockNotificationsAPI`, `subscriptionMatches` |
 | `api/uzumClicks.js` | `uzumClicksAPI` |
-| `api/migration.js` | `migrationAPI` |
 | `api/shared.js` | `fetchAllRows`, `PUBLIC_REVIEW_COLUMNS` |
 
 ## Order and cart amounts (server)
@@ -70,7 +69,7 @@ The browser never decides an amount that is charged. Both routes below price a c
 - `uploadProductImage(file)` → `{ url }` — uploads to `product-images` bucket
 - `uploadImage()` validates type/size first (`validateImageFile`, default ≤10 MB images incl. SVG/HEIC); `uploadCategoryImage(file)` uses stricter category rules
 - `referenceStatus(url)` → `storage_reference_status` RPC → `{ status: 'referenced'|'unreferenced'|'unknown', bucket, path }` by canonical object identity; any error → `unknown`
-- `extractOwnedStoragePath(url)` — like `extractStoragePath` but only for this project's bucket URL
+- `extractOwnedStoragePath(url)` — returns the path only for this project's bucket URL
 - `deleteImage(path)` — throws `storage_not_removed` when Storage removed nothing (missing object or refused by policy)
 - Bucket requires RLS policies — see `fix-storage-rls.sql` if uploads return 403
 

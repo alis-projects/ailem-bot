@@ -1,4 +1,4 @@
-import { loadFromLocalStorage, saveToLocalStorage } from '../utils/helpers';
+import { loadFromLocalStorage } from '../utils/helpers';
 import { callTelegram } from './telegramProxy';
 
 /**
@@ -28,7 +28,7 @@ const getAdminChatId = () => {
 /**
  * Send message via Telegram Bot API
  */
-export const sendTelegramMessage = async (chatId, message, options = {}) => {
+const sendTelegramMessage = async (chatId, message, options = {}) => {
   if (!chatId) {
     console.warn('⚠️ Chat ID not provided. Skipping notification.');
     return { success: false, error: 'Chat ID not provided' };
@@ -159,87 +159,6 @@ Savollaringiz bo'lsa, @ailem_yordam qo'llab-quvvatlash xizmatiga murojaat qiling
 };
 
 /**
- * Notify customer about their new order submission
- */
-export const notifyUserNewOrder = async (order) => {
-  const userId = order.userId;
-  const userChatId = order.userTelegramId || userId; // Use Telegram ID from user
-
-  // Skip notification if no valid Telegram chat ID (e.g., demo users or old orders)
-  const chatIdStr = String(userChatId);
-  if (!userChatId || chatIdStr.startsWith('demo-') || isNaN(Number(userChatId))) {
-    console.warn('⚠️ No valid Telegram chat ID for user. Skipping customer notification.');
-    return { success: false, error: 'No valid Telegram chat ID' };
-  }
-
-  const items = order.items
-    .map(item => `  • ${item.productName || item.name} (x${item.quantity})`)
-    .join('\n');
-
-  const isSelfPickup = order.deliveryInfo?.type === 'self_pickup';
-  const deliveryLine = isSelfPickup
-    ? `🏪 <b>O'zi olib ketish:</b> Yunusobod-19, 44 dom, Toshkent`
-    : `🚚 <b>Courier:</b> ${order.courier}\n📍 <b>Delivery:</b> ${order.deliveryInfo?.city || 'N/A'}`;
-
-  const message = `
-✅ <b>Buyurtma qabul qilindi!</b>
-
-Buyurtmangiz uchun rahmat! 🎉
-
-Buyurtma raqami: <b>#${order.id}</b>
-
-📦 <b>Mahsulotlar:</b>
-${items}
-
-💰 <b>Jami:</b> ${order.total} so'm
-${deliveryLine}
-
-⏰ Buyurtmangiz tasdiqlanishi kutilmoqda. Tasdiqlangandan so'ng xabar beramiz!
-  `.trim();
-
-  return await sendTelegramMessage(userChatId, message);
-};
-
-/**
- * Notify admin about new order
- */
-export const notifyAdminNewOrder = async (order) => {
-  const adminChatId = getAdminChatId();
-
-  if (!adminChatId) {
-    console.warn('⚠️ Admin chat ID not configured. Skipping admin notification.');
-    return { success: false, error: 'Admin chat ID not configured' };
-  }
-
-  const items = order.items
-    .map(item => `  • ${item.productName || item.name} (x${item.quantity}) - ${item.price} so'm`)
-    .join('\n');
-
-  const isSelfPickupAdmin = order.deliveryInfo?.type === 'self_pickup';
-  const deliveryLineAdmin = isSelfPickupAdmin
-    ? `🏪 <b>O'zi olib ketish</b>`
-    : `🚚 <b>Courier:</b> ${order.courier}\n📍 <b>Location:</b> ${order.deliveryInfo?.city || 'N/A'}`;
-
-  const message = `
-🔔 <b>Yangi buyurtma!</b>
-
-Buyurtma raqami: <b>#${order.id}</b>
-Mijoz: ${order.userName}
-Telefon: ${order.userPhone}
-
-📦 <b>Mahsulotlar:</b>
-${items}
-
-💰 <b>Jami:</b> ${order.total} so'm
-${deliveryLineAdmin}
-
-⏰ Iltimos, buyurtmani ko'rib chiqing va tasdiqlang.
-  `.trim();
-
-  return await sendTelegramMessage(adminChatId, message);
-};
-
-/**
  * Notify referrer about earning reward
  */
 export const notifyReferrerReward = async (referrer, pointsEarned, totalReferrals) => {
@@ -336,44 +255,6 @@ export const notifyAdminLowStockSummary = async (lowStockProducts, outOfStockPro
   message += `\nOmborni tekshirib, kerak bo'lsa to'ldiring.`;
 
   return await sendTelegramMessage(adminChatId, message.trim());
-};
-
-/**
- * Test notification (for setup)
- */
-export const sendTestNotification = async (chatId) => {
-  const message = `
-✅ <b>Test Notification</b>
-
-Your Telegram bot is configured correctly!
-You will receive order notifications here.
-
-🤖 Bot is ready to send notifications.
-  `.trim();
-
-  return await sendTelegramMessage(chatId, message);
-};
-
-/**
- * Save bot configuration to localStorage.
- * The bot token is server-only now; the first argument is ignored and kept
- * only so existing callers keep working.
- */
-export const saveBotConfig = (_botToken, adminChatId) => {
-  if (adminChatId) {
-    saveToLocalStorage('adminChatId', adminChatId);
-  }
-};
-
-/**
- * Get bot configuration (token is server-side and never exposed here)
- */
-export const getBotConfig = () => {
-  const adminChatId = getAdminChatId();
-  return {
-    adminChatId,
-    isConfigured: !!adminChatId
-  };
 };
 
 /**
