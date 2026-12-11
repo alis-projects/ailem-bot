@@ -57,7 +57,7 @@ vi.mock('../lib/supabase', async () => {
 vi.mock('../context/ToastContext', () => ({ useToast: () => m.toast }));
 vi.mock('../context/ConfirmContext', () => ({ useConfirm: () => m.confirm }));
 vi.mock('../services/stockNotifications', () => ({ notifyProductBackInStock: vi.fn() }));
-vi.mock('../utils/csvExport', () => ({ exportProducts: vi.fn() }));
+vi.mock('../utils/export', () => ({ exportProducts: vi.fn() }));
 // Rich-text editor stand-in: a plain textarea bound to value/onChange
 vi.mock('next/dynamic', () => ({
   default: () => function QuillStub({ value, onChange }) {

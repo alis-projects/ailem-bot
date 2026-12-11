@@ -1,6 +1,7 @@
 // Synthetic customers for the users export checks — made-up values only,
 // no real customer data.
-import { ordersByUser, userExportRows } from '../../utils/userStats';
+import { ordersByUser } from '../../utils/userStats';
+import { userExportRows } from '../../utils/export/userExport';
 
 export const users = [
   { id: 'u1', name: "Oʻgʻiloy Toʻxtayeva", username: 'ogiloy', telegramId: 5001, phone: '', role: 'customer', bonusPoints: 1200, referralCode: 'AB12', referredBy: null, referrals: 2, createdAt: '2026-11-20T19:30:00Z' },

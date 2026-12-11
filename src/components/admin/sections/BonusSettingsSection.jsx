@@ -1,7 +1,6 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useCallback } from 'react';
 import { Gift } from 'lucide-react';
-import { saveToLocalStorage } from '../../../utils/helpers';
-import { settingsAPI } from '../../../services/api';
+import { useAdminSetting } from '../../../hooks/useAdminSetting';
 import { useToast } from '../../../context/ToastContext';
 
 // «Bonus sozlamalari». Typing only changes the form; the percentages are
@@ -41,32 +40,10 @@ const ERROR_TEXT = { forbidden: "ruxsat yo'q", invalid: "noto'g'ri qiymat" };
 const fmt = (n) => Math.round(n).toLocaleString('ru-RU');
 
 const BonusSettingsSection = () => {
-  const [saved, setSaved] = useState(null);   // what the server has
-  const [draft, setDraft] = useState(null);   // what the form shows
-  const [loadError, setLoadError] = useState(null);
-  const [saving, setSaving] = useState(false);
+  const [draft, setDraft] = useState(null);
+  const initializeDraft = useCallback(value => setDraft(toDraft(value)), []);
+  const { saved, loading, loadError, saving, reload, save } = useAdminSetting('bonus_config', initializeDraft);
   const toast = useToast();
-
-  const load = useCallback(async () => {
-    setLoadError(null);
-    try {
-      const timeout = new Promise((_, reject) => setTimeout(() => reject(new Error('Request timeout')), 10000));
-      const settings = await Promise.race([settingsAPI.getAdminSettings(), timeout]);
-      const cfg = settings?.bonus_config;
-      const next = { purchaseBonus: Number(cfg?.purchaseBonus), referralCommission: Number(cfg?.referralCommission) };
-      if (!cfg || !Number.isFinite(next.purchaseBonus) || !Number.isFinite(next.referralCommission)) {
-        throw new Error('bonus_config missing');
-      }
-      setSaved(next);
-      setDraft(toDraft(next));
-      saveToLocalStorage('bonusConfig', next);
-    } catch (error) {
-      console.error('❌ Failed to load bonus config:', error);
-      setLoadError("Bonus sozlamalarini yuklab bo'lmadi");
-    }
-  }, []);
-
-  useEffect(() => { load(); }, [load]);
 
   if (loadError) {
     return (
@@ -75,13 +52,13 @@ const BonusSettingsSection = () => {
           <p role="alert" style={{ color: 'var(--danger)', marginBottom: 12 }}>
             {loadError}. Saqlash mumkin emas — avval qayta yuklang.
           </p>
-          <button type="button" className="a-btn" onClick={load}>Qayta yuklash</button>
+          <button type="button" className="a-btn" onClick={reload}>Qayta yuklash</button>
         </div>
       </div>
     );
   }
 
-  if (!draft) {
+  if (loading) {
     return (
       <div className="max-w-4xl">
         <div className="a-card" style={{ padding: 24, textAlign: 'center' }}>
@@ -98,25 +75,16 @@ const BonusSettingsSection = () => {
   // examples follow the form while the field is valid, otherwise the saved value
   const shown = (key) => (parsed[key].error === undefined ? parsed[key].value : saved[key]);
 
-  const save = async () => {
+  const saveBonus = async () => {
     if (!valid || !changed || saving) return;
     const next = { purchaseBonus: parsed.purchaseBonus.value, referralCommission: parsed.referralCommission.value };
-    setSaving(true);
     try {
-      const result = await settingsAPI.updateBonusConfig(next);
-      const stored = {
-        purchaseBonus: Number(result?.purchaseBonus ?? next.purchaseBonus),
-        referralCommission: Number(result?.referralCommission ?? next.referralCommission)
-      };
-      setSaved(stored);
+      const stored = await save(next);
       setDraft(toDraft(stored));
-      saveToLocalStorage('bonusConfig', stored);
       toast.success('Bonus sozlamalari saqlandi');
     } catch (error) {
       console.error('❌ Failed to save bonus config:', error);
       toast.error(`Sozlamalar saqlanmadi: ${ERROR_TEXT[error?.code] || 'server xatosi'}. Avvalgi qiymatlar amal qiladi`);
-    } finally {
-      setSaving(false);
     }
   };
 
@@ -130,7 +98,7 @@ const BonusSettingsSection = () => {
           </h3>
         </div>
 
-        <form className="grid gap-6" style={{ padding: 24 }} noValidate onSubmit={(e) => { e.preventDefault(); save(); }}>
+        <form className="grid gap-6" style={{ padding: 24 }} noValidate onSubmit={(e) => { e.preventDefault(); saveBonus(); }}>
           {FIELDS.map(f => {
             const p = parsed[f.key];
             const id = `bonus-${f.key}`;

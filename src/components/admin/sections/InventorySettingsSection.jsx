@@ -1,11 +1,10 @@
-import { useState, useEffect, useContext, useMemo } from 'react';
+import { useState, useCallback, useContext, useMemo } from 'react';
 import { Bell, Save, BarChart3, AlertCircle, AlertTriangle, RotateCw } from 'lucide-react';
 import { AdminContext } from '../../../context/AdminContext';
-import { settingsAPI } from '../../../services/api';
+import { useAdminSetting } from '../../../hooks/useAdminSetting';
 import { useToast } from '../../../context/ToastContext';
 import { getTotalVariantStock } from '../../../utils/variants';
 
-const DEFAULT_THRESHOLD = 10;
 // whole number 0–1000, else null
 export const parseThreshold = (v) => {
   const t = String(v ?? '').trim();
@@ -21,39 +20,16 @@ const InventorySettingsSection = () => {
   // differs from the saved one. Before: every blur saved (also a default 10
   // shown after a failed load, over the real value; an empty field as 0; a
   // saved 0 was shown as 10), and «Saqlash» saved twice (blur + click).
-  const [saved, setSaved] = useState(null);
   const [input, setInput] = useState('');
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState(null);
-  const [saving, setSaving] = useState(false);
+  const initializeDraft = useCallback(value => setInput(String(value)), []);
+  const { saved, loading, loadError, saving, reload, save } = useAdminSetting('inventory', initializeDraft);
   const [checking, setChecking] = useState(false);
   const [lastCheck, setLastCheck] = useState(null);
   const toast = useToast();
 
-  const loadThreshold = async () => {
-    setLoading(true);
-    setLoadError(null);
-    try {
-      const timeoutPromise = new Promise((_, reject) =>
-        setTimeout(() => reject(new Error("so'rov vaqti tugadi")), 10000)
-      );
-      const settings = await Promise.race([settingsAPI.getAdminSettings(), timeoutPromise]);
-      const v = Number(settings?.inventory?.low_stock_threshold);
-      const value = Number.isInteger(v) && v >= 0 ? v : DEFAULT_THRESHOLD;
-      setSaved(value);
-      setInput(String(value));
-    } catch (error) {
-      console.error('Failed to load inventory settings:', error);
-      setLoadError(error?.message || 'xatolik');
-    } finally {
-      setLoading(false);
-    }
-  };
-  useEffect(() => { loadThreshold(); }, []);
-
   const parsed = parseThreshold(input);
   // the list below follows the saved value until the new one is saved
-  const threshold = saved ?? DEFAULT_THRESHOLD;
+  const threshold = saved;
   const dirty = saved !== null && parsed !== saved;
 
   const saveThreshold = async () => {
@@ -63,16 +39,12 @@ const InventorySettingsSection = () => {
       return;
     }
     if (parsed === saved) return;
-    setSaving(true);
     try {
-      await settingsAPI.updateInventorySettings({ low_stock_threshold: parsed });
-      setSaved(parsed);
+      await save(parsed);
       toast.success('Kam zaxira chegarasi saqlandi');
     } catch (error) {
       console.error('Failed to save threshold:', error);
       toast.error('Saqlashda xatolik. Qayta urinib ko\'ring.');
-    } finally {
-      setSaving(false);
     }
   };
 
@@ -139,7 +111,7 @@ const InventorySettingsSection = () => {
         <div role="alert" className="a-card" style={{ padding: 24 }}>
           <p style={{ fontWeight: 650, color: 'var(--danger)' }}>Ombor sozlamalari yuklanmadi — chegarani o'zgartirib bo'lmaydi</p>
           <p className="text-sm a-muted" style={{ margin: '4px 0 12px' }}>Saqlangan qiymat ustidan standart qiymat yozilmasligi uchun tahrirlash yopildi. ({loadError})</p>
-          <button className="a-btn a-btn-primary" onClick={loadThreshold}>Qayta yuklash</button>
+          <button className="a-btn a-btn-primary" onClick={reload}>Qayta yuklash</button>
         </div>
       </div>
     );

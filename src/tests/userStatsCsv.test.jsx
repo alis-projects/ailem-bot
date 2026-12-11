@@ -1,8 +1,10 @@
 import React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, test, vi } from 'vitest';
-import { ordersByUser, customersWithOrders, usersToCSV, usersSheet, safeCell, tashkentDay, USER_EXPORT_COLUMNS, ACTIVE_TODAY_UNKNOWN } from '../utils/userStats';
-import { buildXlsx, colName, excelDate } from '../utils/xlsx';
+import { ordersByUser, customersWithOrders, ACTIVE_TODAY_UNKNOWN } from '../utils/userStats';
+import { USER_EXPORT_COLUMNS } from '../utils/export/userExport';
+import { safeCell, sheetOf, tableToCSV, tashkentDay } from '../utils/export/table';
+import { buildXlsx, colName, excelDate } from '../utils/export/xlsx';
 import { users, orders, NASTY, PHONES, IDS, synthetic } from './fixtures/syntheticUsers';
 import { readSheet, parseCSV } from './helpers/sheetRead';
 
@@ -19,7 +21,7 @@ describe('counters', () => {
 
 describe('users .xlsx (for Excel)', () => {
   const { synth, rows } = synthetic();
-  const bytes = buildXlsx(usersSheet(rows));
+  const bytes = buildXlsx(sheetOf('Foydalanuvchilar', USER_EXPORT_COLUMNS, rows));
   const { files, cells } = readSheet(bytes);
   const col = (label) => colName(USER_EXPORT_COLUMNS.findIndex(c => c.label === label));
   const at = (label, i) => cells[`${col(label)}${i + 2}`];
@@ -103,7 +105,7 @@ describe('users .xlsx (for Excel)', () => {
 
 describe('users CSV (for import into other systems)', () => {
   const { synth, rows } = synthetic();
-  const csv = usersToCSV(rows);
+  const csv = tableToCSV(USER_EXPORT_COLUMNS, rows);
   const table = parseCSV(csv);
   const header = table[0];
   const at = (label, i) => table[i + 1][header.indexOf(label)];
@@ -119,7 +121,7 @@ describe('users CSV (for import into other systems)', () => {
     NASTY.forEach((v, i) => {
       const r = users.length + i;
       expect(at('Ism', r)).toBe(safeCell(v));
-      expect(at('Telefon (profil)', r)).toBe(PHONES[i % PHONES.length]);
+      expect(at('Telefon (profil)', r)).toBe(safeCell(PHONES[i % PHONES.length]));
     });
     IDS.forEach((id, i) => expect(at('Telegram ID', users.length + i)).toBe(id));
     expect(at('Ism', users.length + NASTY.indexOf('two\nlines'))).toBe('two\nlines');
@@ -137,6 +139,10 @@ describe('users CSV (for import into other systems)', () => {
     expect(safeCell('+998901234567')).toBe('+998901234567');
     expect(safeCell(' +998 90')).toBe(' +998 90');
     expect(safeCell('0012')).toBe('0012');
+    expect(safeCell('+1+1')).toBe("'+1+1");
+    expect(safeCell('  +1*2')).toBe("'  +1*2");
+    expect(safeCell('+998901234567 / +998935550011')).toBe("'+998901234567 / +998935550011");
+    expect(safeCell('\nText')).toBe("'\nText");
   });
 });
 
@@ -145,7 +151,7 @@ const m = vi.hoisted(() => ({ toast: { success: vi.fn(), error: vi.fn() }, expor
 vi.mock('../context/ToastContext', () => ({ useToast: () => m.toast }));
 vi.mock('../context/ConfirmContext', () => ({ useConfirm: () => async () => true }));
 vi.mock('../components/admin/sections/UserBonusCard', () => ({ default: () => null }));
-vi.mock('../utils/csvExport', () => ({ exportUsers: m.exportUsers }));
+vi.mock('../utils/export', () => ({ exportUsers: m.exportUsers }));
 import { AdminContext } from '../context/AdminContext';
 import UsersSection from '../components/admin/sections/UsersSection';
 

@@ -2,9 +2,9 @@
 import React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, test, vi } from 'vitest';
-import { REVIEW_EXPORT_COLUMNS, reviewExportRows, reviewsSheet, reviewsToCSV } from '../utils/reviewExport';
-import { safeCell } from '../utils/userStats';
-import { buildXlsx, colName, excelDateTime } from '../utils/xlsx';
+import { REVIEW_EXPORT_COLUMNS, reviewExportRows } from '../utils/export/reviewExport';
+import { safeCell, sheetOf, tableToCSV } from '../utils/export/table';
+import { buildXlsx, colName, excelDateTime } from '../utils/export/xlsx';
 import { reviews, orders, NASTY } from './fixtures/syntheticReviews';
 import { readSheet, parseCSV } from './helpers/sheetRead';
 
@@ -42,7 +42,7 @@ test('missing / odd values: empty, not "null"; a non-numeric rating is empty', (
 });
 
 describe('.xlsx', () => {
-  const { files, cells } = readSheet(buildXlsx(reviewsSheet(rows)));
+  const { files, cells } = readSheet(buildXlsx(sheetOf('Sharhlar', REVIEW_EXPORT_COLUMNS, rows)));
   const at = (label, i) => cells[`${colName(REVIEW_EXPORT_COLUMNS.findIndex(c => c.label === label))}${i + 2}`];
 
   test('one sheet «Sharhlar», header row, one row per review', () => {
@@ -87,7 +87,7 @@ describe('.xlsx', () => {
 });
 
 describe('CSV (import)', () => {
-  const csv = reviewsToCSV(rows);
+  const csv = tableToCSV(REVIEW_EXPORT_COLUMNS, rows);
   const table = parseCSV(csv);
   const header = table[0];
   const at = (label, i) => table[i + 1][header.indexOf(label)];
@@ -129,7 +129,7 @@ const m = vi.hoisted(() => ({ exportReviews: vi.fn() }));
 vi.mock('../context/ToastContext', () => ({ useToast: () => ({ success: vi.fn(), error: vi.fn() }) }));
 vi.mock('../context/ConfirmContext', () => ({ useConfirm: () => async () => true }));
 vi.mock('../components/admin/shared/ReviewPhotos', () => ({ default: () => null }));
-vi.mock('../utils/csvExport', () => ({ exportReviews: m.exportReviews }));
+vi.mock('../utils/export', () => ({ exportReviews: m.exportReviews }));
 import { AdminContext } from '../context/AdminContext';
 import ReviewsSection from '../components/admin/sections/ReviewsSection';
 

@@ -4,7 +4,7 @@ import { AdminContext } from '../../../context/AdminContext';
 import { useToast } from '../../../context/ToastContext';
 import { useConfirm } from '../../../context/ConfirmContext';
 import { formatDate } from '../../../utils/helpers';
-import { exportReviews } from '../../../utils/csvExport';
+import { exportReviews } from '../../../utils/export';
 import ReviewPhotos from '../shared/ReviewPhotos';
 
 // Order linked to a review, for the admin card only (customers never get

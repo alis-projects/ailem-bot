@@ -2,7 +2,7 @@ import { useState, useContext, useMemo, useRef } from 'react';
 import { Users as UsersIcon, TrendingUp, ShoppingBag, ChevronRight, Download, UserCog, Store, Plus, Minus } from 'lucide-react';
 import { AdminContext } from '../../../context/AdminContext';
 import { formatDate } from '../../../utils/helpers';
-import { exportUsers } from '../../../utils/csvExport';
+import { exportUsers } from '../../../utils/export';
 import { useToast } from '../../../context/ToastContext';
 import { useConfirm } from '../../../context/ConfirmContext';
 import { userMatchesSearch, orderPhonesByUser } from '../../../utils/userSearch';

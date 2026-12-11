@@ -102,6 +102,19 @@ describe('«Aksiyalar»', () => {
     expect(screen.getByText("Saqlanmagan o'zgarishlar bor")).toBeTruthy();
   });
 
+  test('saving new banners also sends the timer in the same request', async () => {
+    const saleTimer = { endDate: '2026-12-31 23:59:00', enabled: true };
+    m.get.mockResolvedValue({ banners, sale_timer: saleTimer });
+    await open();
+    fireEvent.click(screen.getByText("Banner qo'shish"));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: "O'zgarishlarni saqlash" })); });
+    expect(m.adminUpdate).toHaveBeenCalledExactlyOnceWith({
+      banners: [...banners, expect.objectContaining({ title: 'Yangi banner' })],
+      sale_timer: saleTimer
+    });
+    expect(screen.queryByText("Saqlanmagan o'zgarishlar bor")).toBeNull();
+  });
+
   test('unsaved changes: leaving asks; cancelling keeps the section', async () => {
     m.get.mockResolvedValue({ banners, sale_timer: { endDate: '2026-12-31 23:59:00', enabled: true } });
     await open();
