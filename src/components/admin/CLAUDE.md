@@ -43,7 +43,7 @@ Full CRUD with:
 
 ### OrdersSection
 
-`orders/OrderTable.jsx` renders the rows and their actions. `OrderFilters` renders the filters and `useOrderFilters` supplies the filtered orders to the table, bulk actions and exports.
+`orders/OrderTable.jsx` renders the rows and their actions. `OrderFilters` renders the filters and `useOrderFilters` supplies the filtered orders to the table, bulk actions and exports. `OrderDetails` renders the selected order, including the bonus and status history loaded by `useOrderDetails`. `useBulkOrderActions` owns the visible selection for `OrderBulkControls`, and `OrderExportMenu` exports the filtered list.
 - Status flow: `pending → approved → shipped → delivered` (or `rejected`)
 - **Inventory**: auto-deduct stock on approval, restore on rejection
 - **Bonus points on approval**: award `order.subtotal × bonusRate%` (use subtotal, not total)
