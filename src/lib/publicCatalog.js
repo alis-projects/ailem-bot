@@ -149,10 +149,19 @@ export async function readPublicCatalog(supabase) {
   return { products, categories };
 }
 
-export async function readPublicProduct(supabase, id) {
-  const { data: row, error } = await supabase
-    .from('products').select(PRODUCT_COLUMNS).eq('id', id).or(VISIBLE).maybeSingle();
+async function selectVisibleProduct(supabase, id, columns, signal) {
+  const query = supabase.from('products').select(columns).eq('id', id).or(VISIBLE);
+  const { data, error } = await (signal ? query.abortSignal(signal) : query).maybeSingle();
   if (error) throw error;
+  return data;
+}
+
+export async function readPublicProductVisibility(supabase, id, signal) {
+  return Boolean(await selectVisibleProduct(supabase, id, 'id', signal));
+}
+
+export async function readPublicProduct(supabase, id) {
+  const row = await selectVisibleProduct(supabase, id, PRODUCT_COLUMNS);
   if (!row) return null;
 
   const [reviews, category] = await Promise.all([

@@ -1,7 +1,7 @@
 // «Olib ketish punktlari» / «Yetkazib berish narxlari» (admin launch review
 // 2026-11-30): writes go through admin RPCs (add-delivery-admin-rpcs.sql);
 // before, every save was refused (403) because the browser has no write access.
-import React from 'react';
+import React, { useContext } from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 
@@ -27,8 +27,8 @@ vi.mock('../context/ToastContext', () => ({ useToast: () => m.toast }));
 vi.mock('../context/ConfirmContext', () => ({ useConfirm: () => m.confirm }));
 
 import { shippingRatesAPI, pickupPointsAPI } from '../services/api';
-import { ShippingRatesProvider } from '../context/ShippingRatesContext';
-import { PickupPointsProvider } from '../context/PickupPointsContext';
+import { ShippingRatesContext, ShippingRatesProvider } from '../context/ShippingRatesContext';
+import { PickupPointsContext, PickupPointsProvider } from '../context/PickupPointsContext';
 import { PickupPointsContent, ShippingRatesContent } from '../components/admin/sections/DeliverySettingsSection';
 
 const dbRate = (o) => ({ id: o.id, courier: o.courier, state: o.state, first_kg: o.first_kg ?? 21000, additional_kg: o.additional_kg ?? 5000, payment_type: 'prepaid' });
@@ -75,7 +75,7 @@ describe('api: RPC results → Uzbek errors', () => {
 
 const renderBoth = async (ui) => {
   await act(async () => {
-    render(<ShippingRatesProvider><PickupPointsProvider>{ui}</PickupPointsProvider></ShippingRatesProvider>);
+    render(<ShippingRatesProvider admin><PickupPointsProvider admin>{ui}</PickupPointsProvider></ShippingRatesProvider>);
   });
 };
 const input = (ph) => screen.getByPlaceholderText(ph);
@@ -152,4 +152,29 @@ describe('«Olib ketish punktlari»', () => {
     expect(m.rpc.mock.calls[1][1].p_data).not.toHaveProperty('name');
     expect(m.toast.error.mock.calls[1][0]).toMatch(/^Nusxa qo'shilmadi\./);
   });
+});
+
+
+test('checkout delivery providers read public routes and preserve numeric pickup IDs', async () => {
+  const point = { id: 451, courierService: 'UzPost', state: 'Toshkent', city: 'Chilonzor' };
+  const rate = { id: 'public-rate', courier: 'UzPost', state: 'Toshkent', firstKg: 15000 };
+  const fetchPublic = vi.fn(async path => Response.json(
+    path === '/api/delivery/points' ? { points: [point] } : { rates: [rate] }));
+  vi.stubGlobal('fetch', fetchPublic);
+  let points, rates;
+  function Probe() {
+    points = useContext(PickupPointsContext);
+    rates = useContext(ShippingRatesContext);
+    return null;
+  }
+  try {
+    render(<PickupPointsProvider><ShippingRatesProvider><Probe /></ShippingRatesProvider></PickupPointsProvider>);
+    await waitFor(() => {
+      expect(points.getPickupPointsByCourierStateCity('UzPost', 'Toshkent', 'Chilonzor')).toEqual([{ ...point, active: true }]);
+      expect(rates.shippingRates).toEqual([rate]);
+    });
+    expect(fetchPublic.mock.calls.map(([path]) => path).sort()).toEqual(['/api/delivery/points', '/api/delivery/rates']);
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

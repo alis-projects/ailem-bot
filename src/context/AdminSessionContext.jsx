@@ -1,6 +1,5 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { createContext, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from '../lib/supabase';
-import { CatalogContext } from './CatalogContext';
 
 const CHECK_TIMEOUT_MS = 5000;
 const SIGN_IN_ERROR = "Kirib bo'lmadi. Qayta urinib ko'ring.";
@@ -8,13 +7,10 @@ const SIGN_IN_ERROR = "Kirib bo'lmadi. Qayta urinib ko'ring.";
 export const AdminSessionContext = createContext();
 
 export function AdminSessionProvider({ children }) {
-  const { loadCatalog } = useContext(CatalogContext);
   const [session, setSession] = useState({ userId: undefined, phase: 'checking', admin: null });
   const [signingIn, setSigningIn] = useState(false);
   const [error, setError] = useState('');
   const currentUserId = useRef(undefined);
-  const restoredSession = useRef(false);
-  const catalogAdminId = useRef(undefined);
 
   useEffect(() => {
     // INITIAL_SESSION covers both a saved session and a signed-out browser.
@@ -29,7 +25,6 @@ export function AdminSessionProvider({ children }) {
     const { data } = supabase.auth.onAuthStateChange((event, nextSession) => {
       if (event !== 'INITIAL_SESSION' && event !== 'SIGNED_IN' && event !== 'SIGNED_OUT') return;
       clearTimeout(fallback);
-      if (event === 'INITIAL_SESSION' && nextSession?.user?.id) restoredSession.current = true;
       updateUser(event === 'SIGNED_OUT' ? null : (nextSession?.user?.id ?? null));
     });
 
@@ -101,21 +96,6 @@ export function AdminSessionProvider({ children }) {
   }, []);
 
   const adminId = admin ? userId : null;
-  useEffect(() => {
-    if (!ready) return;
-    const previousId = catalogAdminId.current;
-    catalogAdminId.current = adminId;
-    // The initial catalog already uses the restored Supabase session. Reload
-    // only when the verified admin changes, including signing out to public.
-    if (previousId === undefined) {
-      // The initial catalog may have used the saved session even if the
-      // membership check never completed and the admin chose to sign out.
-      if (restoredSession.current && adminId === null) loadCatalog();
-    } else if (previousId !== adminId) {
-      loadCatalog();
-    }
-  }, [adminId, ready, loadCatalog]);
-
   const signIn = useCallback(async (email, password) => {
     setSigningIn(true);
     setError('');

@@ -5,7 +5,8 @@ info:
   description: |
     All prices and rates are in UZS. Public routes return the same data
     for guests and signed-in callers. Successful public responses may be
-    cached for up to 30 seconds. The cart quote is authoritative at checkout.
+    cached for up to 30 seconds. Requests served from the public cache do not
+    count against the per-IP rate limit. The cart quote is authoritative at checkout.
 servers:
   - url: https://www.ailem.uz
 
@@ -343,7 +344,12 @@ components:
       type: object
       required: [id, name, courierService, state, city, address, workingHours, phone]
       properties:
-        id: { type: string, format: uuid }
+        id:
+          description: Pickup point identifier. Existing deployments can use numeric IDs or UUIDs.
+          oneOf:
+            - type: integer
+            - type: string
+              format: uuid
         name: { type: string, nullable: true }
         courierService: { type: string, nullable: true }
         state: { type: string, nullable: true }

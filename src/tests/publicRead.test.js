@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { afterEach, expect, test, vi } from 'vitest';
 import { publicRead } from '../lib/http/publicRead';
+import { cachePublicRead } from '../lib/publicReadCache';
 import { readPublicSettings } from '../lib/publicStorefront';
 
 vi.mock('../lib/supabase-server', () => ({ createServerSupabaseClient: () => ({}) }));
@@ -16,7 +17,7 @@ test('public reads share a request and expire without extending the HTTP cache l
   vi.useFakeTimers();
   vi.setSystemTime(0);
   const load = vi.fn().mockResolvedValueOnce({ visible: true }).mockResolvedValueOnce(null);
-  const get = publicRead('test-cache', load);
+  const get = publicRead('test-cache', cachePublicRead(load));
   const [first, second] = await Promise.all([get(request), get(request)]);
   expect(load).toHaveBeenCalledTimes(1);
   expect(await first.json()).toEqual(await second.json());
@@ -36,13 +37,26 @@ test('public reads share a request and expire without extending the HTTP cache l
 test('a failed public refresh returns no-store and the next request can retry', async () => {
   vi.spyOn(console, 'error').mockImplementation(() => {});
   const load = vi.fn().mockRejectedValueOnce(new Error('temporary')).mockResolvedValueOnce({ categories: [] });
-  const get = publicRead('test-failed-refresh', load);
+  const get = publicRead('test-failed-refresh', cachePublicRead(load));
   const failed = await get(request);
   expect(failed.status).toBe(503);
   expect(failed.headers.get('Cache-Control')).toBe('no-store');
   expect(await failed.json()).toEqual({ error: 'UNAVAILABLE' });
   expect(await (await get(request)).json()).toEqual({ categories: [] });
   expect(load).toHaveBeenCalledTimes(2);
+});
+
+test('the per-IP limit counts database reads but allows cached responses from a shared IP', async () => {
+  const load = vi.fn(async (_supabase, key) => ({ key }));
+  const get = publicRead('test-shared-ip', cachePublicRead(load), ({ key }) => key);
+  for (let key = 0; key < 120; key++) {
+    expect((await get(request, { key })).status).toBe(200);
+  }
+  const uncached = await get(request, { key: 'uncached' });
+  expect(uncached.status).toBe(429);
+  expect(uncached.headers.get('Cache-Control')).toBe('no-store');
+  expect((await get(request, { key: 0 })).status).toBe(200);
+  expect(load).toHaveBeenCalledTimes(120);
 });
 
 test('public settings preserve a zero purchase bonus and exclude disabled and internal settings', async () => {

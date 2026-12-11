@@ -19,39 +19,12 @@ export const pickupPointsAPI = {
     };
   },
 
-  // Get all active pickup points
-  async getAll() {
-    const { data, error } = await supabase
-      .from('pickup_points')
-      .select('*')
-      .eq('active', true)
-      .order('courier_service');
-
-    if (error) throw error;
-
-    return (data || []).map(point => this._mapPickupPointFromDB(point));
-  },
-
   // Get all pickup points (including inactive - for admin)
   async getAllIncludingInactive() {
     const { data, error } = await supabase
       .from('pickup_points')
       .select('*')
       .order('courier_service');
-
-    if (error) throw error;
-
-    return (data || []).map(point => this._mapPickupPointFromDB(point));
-  },
-
-  // Get pickup points by courier service
-  async getByCourier(courierService) {
-    const { data, error } = await supabase
-      .from('pickup_points')
-      .select('*')
-      .eq('courier_service', courierService)
-      .eq('active', true)
-      .order('city');
 
     if (error) throw error;
 

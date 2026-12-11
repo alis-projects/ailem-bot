@@ -2,27 +2,18 @@
 
 Global providers are composed in `src/components/Providers.jsx`, mounted in `app/layout.jsx`.
 
-## Provider Order (Providers.jsx)
+## Provider Order
 
-```
-ErrorBoundary
-  ToastProvider
-    ConfirmProvider
-      UserProvider
-        CatalogProvider
-          AdminSessionProvider
-            PickupPointsProvider
-              ShippingRatesProvider
-                CartProvider
-                  {children}
-                  <GlobalEffects />
-```
+The root layout mounts `ErrorBoundary → ToastProvider → ConfirmProvider → UserProvider → CartProvider` and `GlobalEffects`.
+
+- The shop layout mounts `StorefrontCatalogProvider`. Checkout mounts delivery providers when the page opens.
+- The admin layout mounts `AdminSessionProvider`. Its admin catalog and delivery state are scoped to the verified admin ID. `AdminDataProvider` and `AdminProvider` expose those datasets to the panel.
 
 ## CatalogContext
 
-Products, categories, reviews and catalog loading state. The storefront reads it directly. The catalog loads through `get_essential_data` in one DB call and merges the customer's own reviews asynchronously. `lightweight=true` omits `description`, `images` and `a_plus_content`. The product page fetches them on demand via `productsAPI.getById()`.
+The storefront gets products and categories in one request to `GET /api/catalog` and requests only the signed-in customer's own reviews from `/api/me/reviews`. Product detail and the home page's server render share the public API readers and payload adapter.
 
-`refreshCatalog()` quietly refreshes products and categories after an uncertain write. The explicit full reload uses `loadCatalog({ lightweight: false })`. Both operations share a sequence so only the newest response can update the catalog. The admin panel keeps its sections mounted while refreshing.
+The admin catalog continues to use `get_essential_data` with the admin session. `refreshCatalog()` quietly refreshes after an uncertain write. An explicit full reload uses `loadCatalog({ lightweight: false })`. Both operations share a sequence so an older result cannot replace a newer result. Forms stay mounted during a refresh.
 
 ## AdminDataContext and AdminContext
 
@@ -35,7 +26,7 @@ Key methods:
 
 ## AdminSessionContext
 
-Owns the Supabase admin login and logout, saved-session restoration and verification against `admin_users`. The admin login screen and the compatibility bridge read it. The provider refreshes the catalog when the verified identity changes after initialization. Customer login still uses `UserContext` and the separate Telegram session.
+Owns the Supabase admin login and logout, saved-session restoration and verification against `admin_users`. The admin login screen and the admin layout read it. The layout mounts a fresh admin catalog when a different admin is verified. Customer login still uses `UserContext` and the separate Telegram session.
 
 A successful lookup with no matching `admin_users` row ends the unauthorized session. An unavailable or timed-out lookup keeps the saved session and blocks the admin panel until the membership check succeeds. The admin can retry or sign out from the error screen.
 

@@ -9,24 +9,11 @@ export const metadata = {
 };
 
 export default async function HomePage() {
-  let ssrProducts = [];
-  let ssrCategories = [];
-  let ssrBanners = [];
-  let ssrSaleTimer = null;
-
-  try {
-    const [essentialData, appSettings] = await Promise.all([
-      getEssentialData({ lightweight: true }),
-      getAppSettings(),
-    ]);
-
-    ssrProducts = essentialData.products.filter((product) => product.visible !== false && isProductAvailable(product));
-    ssrCategories = essentialData.categories.filter(c => c.visible !== false);
-    ssrBanners = appSettings.banners || [];
-    ssrSaleTimer = appSettings.sale_timer;
-  } catch (error) {
-    // Fall back to client-side fetching
-  }
+  const [catalog, settings] = await Promise.allSettled([getEssentialData(), getAppSettings()]);
+  const ssrProducts = catalog.status === 'fulfilled'
+    ? catalog.value.products.filter(isProductAvailable) : [];
+  const ssrCategories = catalog.status === 'fulfilled' ? catalog.value.categories : [];
+  const ssrSettings = settings.status === 'fulfilled' ? settings.value : null;
 
   // Take top 12 products for featured section
   const featuredProducts = ssrProducts.slice(0, 12);
@@ -90,8 +77,7 @@ export default async function HomePage() {
       <HomePageClient
         ssrProducts={featuredProducts}
         ssrCategories={ssrCategories}
-        ssrBanners={ssrBanners}
-        ssrSaleTimer={ssrSaleTimer}
+        ssrSettings={ssrSettings}
       />
     </>
   );

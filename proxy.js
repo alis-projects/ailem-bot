@@ -1,34 +1,22 @@
 import { NextResponse } from 'next/server';
+import { UUID_RE } from './src/lib/http/request';
+import { readProductVisibility } from './src/lib/storefrontData';
 
 const CANONICAL_HOST = 'www.ailem.uz';
 const PRODUCT_PATH = /^\/product\/([^/]+)\/?$/;
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-// Is this product visible to customers? Asked with the PUBLIC anon key, so
-// the database's RLS decides (policy products_select_visible_or_admin:
-// hidden products are returned only to admins). true / false, or null when
-// it cannot be determined (not configured, network error) — then the page
-// itself still refuses a hidden product, only the HTTP status stays 200.
+// The same public product reader supplies page metadata and the API.
 async function productIsPublic(id) {
-  if (!UUID_RE.test(id)) return false;
-  const base = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-  if (!base || !key) return null;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 2500);
+  let decoded;
   try {
-    const res = await fetch(`${base}/rest/v1/products?id=eq.${id}&select=id`, {
-      headers: { apikey: key, Authorization: `Bearer ${key}` },
-      cache: 'no-store',
-      signal: controller.signal,
-    });
-    if (!res.ok) return null;
-    const rows = await res.json();
-    return Array.isArray(rows) ? rows.length > 0 : null;
+    decoded = decodeURIComponent(id);
+  } catch {
+    return false;
+  }
+  if (!UUID_RE.test(decoded)) return false;
+  try {
+    return await readProductVisibility(decoded.toLowerCase(), AbortSignal.timeout(2500));
   } catch {
     return null;
-  } finally {
-    clearTimeout(timer);
   }
 }
 
@@ -63,7 +51,7 @@ export async function proxy(request) {
   // only render the "not found" UI, not change the status.) Rewriting to a
   // path with no route makes Next answer 404 with app/not-found.jsx.
   const productMatch = nextUrl.pathname.match(PRODUCT_PATH);
-  if (productMatch && (await productIsPublic(decodeURIComponent(productMatch[1]))) === false) {
+  if (productMatch && (await productIsPublic(productMatch[1])) === false) {
     const url = nextUrl.clone();
     url.pathname = '/_product-not-found';
     url.search = '';

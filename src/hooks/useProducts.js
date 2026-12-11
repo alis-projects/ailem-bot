@@ -133,11 +133,6 @@ export const useProducts = () => {
     return filtered;
   }, [products, searchQuery, selectedCategory, selectedPriceRange, selectedMaterial, selectedColor, selectedSize, sortBy]);
 
-  const getProductById = (id) => {
-    // Handle both numeric IDs (legacy) and UUID strings (Supabase)
-    return products.find(product => product.id === id || product.id === parseInt(id));
-  };
-
   // Use the existing storefront ranking for everyone: in-stock items with
   // the merchandising badge, otherwise the newest in-stock catalog items.
   const featuredProducts = useMemo(() => {
@@ -165,7 +160,6 @@ export const useProducts = () => {
     setSelectedSize,
     sortBy,
     setSortBy,
-    getProductById,
     getFeaturedProducts,
     featuredProducts
   };

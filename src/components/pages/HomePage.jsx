@@ -8,19 +8,19 @@ import ProductCard from '../product/ProductCard';
 import SkeletonCard from '../common/SkeletonCard';
 import CountdownTimer from '../common/CountdownTimer';
 import Carousel from '../common/Carousel';
-import { settingsAPI } from '../../services/api';
+import { storefrontAPI } from '../../services/storefront';
 import { loadFromLocalStorage, saveToLocalStorage, parseSaleEnd } from '../../utils/helpers';
 import { useProducts } from '../../hooks/useProducts';
 
-const HomePage = ({ onNavigate, ssrProducts, ssrCategories, ssrBanners, ssrSaleTimer }) => {
+const HomePage = ({ onNavigate, ssrProducts, ssrCategories, ssrSettings }) => {
   const { categories, loading } = useContext(CatalogContext);
   const { toggleFavorite, isFavorite } = useContext(UserContext);
   const { addToCart } = useContext(CartContext);
   const { featuredProducts } = useProducts();
 
   // Use SSR data as fallback while client-side data loads
-  const displayCategories = (categories && categories.length > 0) ? categories : (ssrCategories || []);
-  const displayProducts = featuredProducts.length > 0 ? featuredProducts : (ssrProducts || []);
+  const displayCategories = loading ? (ssrCategories || []) : categories;
+  const displayProducts = loading ? (ssrProducts || []) : featuredProducts;
 
   // Quick add to cart: if product has variants, navigate to product page; otherwise add directly
   const handleQuickAddToCart = useCallback((product) => {
@@ -34,52 +34,32 @@ const HomePage = ({ onNavigate, ssrProducts, ssrCategories, ssrBanners, ssrSaleT
     }
   }, [onNavigate, addToCart]);
 
-  // Load cached settings immediately for instant display
-  // IMPORTANT: ALL hooks must be called before any conditional returns!
-  const [banners, setBanners] = useState(() => {
-    // Use SSR data first, then localStorage cache
-    if (ssrBanners && ssrBanners.length > 0) return ssrBanners;
-    const cached = loadFromLocalStorage('cachedBanners');
-    if (cached) {
-      return Array.isArray(cached) ? cached : [cached];
-    }
-    const oldBanner = loadFromLocalStorage('cachedSaleBanner');
-    return oldBanner ? [oldBanner] : [];
-  });
-  const [saleTimer, setSaleTimer] = useState(() => {
-    if (ssrSaleTimer) return ssrSaleTimer;
-    const cached = loadFromLocalStorage('cachedSaleTimer');
-    return cached || null;
-  });
+  const [fallbackSettings, setFallbackSettings] = useState(null);
 
-  // Load fresh settings from Supabase in background
+  // SSR settings include an authoritative empty list or disabled timer.
+  // Fetch in the browser only when SSR could not get the public settings.
   useEffect(() => {
-    const loadSettings = async () => {
-      try {
-        const settings = await settingsAPI.getSettings();
+    if (ssrSettings) return;
+    const controller = new AbortController();
+    const cachedBanners = loadFromLocalStorage('cachedBanners');
+    const legacyBanner = loadFromLocalStorage('cachedSaleBanner');
+    setFallbackSettings({
+      banners: Array.isArray(cachedBanners) ? cachedBanners : legacyBanner ? [legacyBanner] : [],
+      saleTimer: loadFromLocalStorage('cachedSaleTimer') || null
+    });
 
-        // Handle both array (new) and single banner (old) format
-        if (settings.banners) {
-          // New array format
-          setBanners(settings.banners);
-          saveToLocalStorage('cachedBanners', settings.banners);
-        } else if (settings.sale_banner) {
-          // Old single banner format - convert to array
-          setBanners([settings.sale_banner]);
-          saveToLocalStorage('cachedBanners', [settings.sale_banner]);
-        }
-        
-        if (settings.sale_timer) {
-          setSaleTimer(settings.sale_timer);
-          saveToLocalStorage('cachedSaleTimer', settings.sale_timer);
-        }
-      } catch (error) {
-        console.error('Failed to load settings from Supabase:', error);
-        // Keep using cached values, don't override with defaults
-      }
-    };
-    loadSettings();
-  }, []);
+    storefrontAPI.getSettings(controller.signal).then(settings => {
+      if (controller.signal.aborted) return;
+      setFallbackSettings(settings);
+      saveToLocalStorage('cachedBanners', settings.banners);
+      saveToLocalStorage('cachedSaleTimer', settings.saleTimer);
+    }).catch(error => {
+      if (!controller.signal.aborted) console.error('Failed to load storefront settings:', error);
+    });
+    return () => controller.abort();
+  }, [ssrSettings]);
+
+  const { banners = [], saleTimer = null } = ssrSettings || fallbackSettings || {};
 
   // Tashkent wall clock (parseSaleEnd); unreadable → no countdown
   const saleEndDate = saleTimer && Number.isFinite(parseSaleEnd(saleTimer.endDate)) ? new Date(parseSaleEnd(saleTimer.endDate)) : null;

@@ -5,9 +5,8 @@ import React, { useContext } from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { AdminContext } from '../context/AdminContext';
-import { AdminSessionProvider } from '../context/AdminSessionContext';
 import AdminLayout from '../../app/admin/layout';
-import { CatalogContext, CatalogProvider } from '../context/CatalogContext';
+import { CatalogContext, StorefrontCatalogProvider } from '../context/CatalogContext';
 import Panel from '../components/pages/DesktopAdminPanel';
 import { useProducts } from '../hooks/useProducts';
 import CategoryNavBar from '../components/layout/CategoryNavBar';
@@ -17,7 +16,7 @@ const BASE = 'https://proj.supabase.co';
 const OWN = `${BASE}/storage/v1/object/public/product-images/`;
 
 const m = vi.hoisted(() => ({
-  api: Object.fromEntries(['essentialDataAPI', 'categoriesAPI', 'productsAPI', 'ordersAPI', 'reviewsAPI', 'usersAPI', 'storageAPI', 'settingsAPI'].map(k => [k, {}])),
+  api: Object.fromEntries(['essentialDataAPI', 'categoriesAPI', 'productsAPI', 'ordersAPI', 'reviewsAPI', 'usersAPI', 'storageAPI', 'settingsAPI', 'pickupPointsAPI', 'shippingRatesAPI'].map(k => [k, {}])),
   from: vi.fn(), rpc: vi.fn(), confirm: vi.fn(), audit: vi.fn(),
   toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() }
 }));
@@ -27,7 +26,10 @@ vi.mock('../services/api', async (importOriginal) => ({
   extractOwnedStoragePath: u => (u && u.startsWith('https://proj.supabase.co/storage/v1/object/public/product-images/')
     ? u.slice('https://proj.supabase.co/storage/v1/object/public/product-images/'.length) : null)
 }));
-vi.mock('../lib/supabase', () => ({ supabase: { from: m.from, rpc: m.rpc, auth: { getSession: vi.fn().mockResolvedValue({ data: { session: null } }), onAuthStateChange: vi.fn().mockReturnValue({ data: { subscription: { unsubscribe: vi.fn() } } }) } } }));
+vi.mock('../lib/supabase', () => ({ supabase: { from: m.from, rpc: m.rpc, auth: { getSession: vi.fn().mockResolvedValue({ data: { session: null } }), onAuthStateChange: vi.fn(cb => {
+  queueMicrotask(() => cb('INITIAL_SESSION', { user: { id: 'admin-test' } }));
+  return { data: { subscription: { unsubscribe: vi.fn() } } };
+}) } } }));
 vi.mock('@supabase/supabase-js', () => ({ createClient: () => ({ from: m.from }) }));
 vi.mock('../services/auditLog', () => ({
   logAuditAction: m.audit,
@@ -47,6 +49,15 @@ const ownPath = (url) => (url?.startsWith(OWN) ? url.slice(OWN.length) : null);
 const deferred = () => { let resolve, reject; const promise = new Promise((a, b) => { resolve = a; reject = b; }); return { promise, resolve, reject }; };
 function Probe() { latest = useContext(AdminContext); return null; }
 function ShopProbe() { shop = useProducts(); return null; }
+async function storefront({ productRows = products, categoryRows = cats } = {}) {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({
+    products: productRows.map(product => ({ ...product, variants: [] })),
+    categories: categoryRows.filter(category => category.visible !== false)
+  })));
+  render(<StorefrontCatalogProvider><ShopProbe /></StorefrontCatalogProvider>);
+  await waitFor(() => expect(shop.allProducts.length).toBe(productRows.length));
+}
+
 const field = () => screen.getByLabelText(/Kategoriya nomi/);
 const imageField = () => screen.getByLabelText('Rasm URL manzili');
 const form = () => field().closest('form');
@@ -67,7 +78,7 @@ async function ui(overrides = {}) {
 }
 // Sidebar navigation is async (sections may veto leaving)
 const goTo = async (name) => { await act(async () => { fireEvent.click(screen.getByRole('button', { name })); }); };
-async function provider() { render(<CatalogProvider><AdminSessionProvider><AdminLayout><Probe /><ShopProbe /></AdminLayout></AdminSessionProvider></CatalogProvider>); await waitFor(() => expect(latest.loading).toBe(false)); }
+async function provider() { render(<AdminLayout><Probe /></AdminLayout>); await waitFor(() => { expect(m.api.essentialDataAPI.getAll).toHaveBeenCalled(); expect(latest.loading).toBe(false); }); }
 
 beforeEach(() => {
   vi.clearAllMocks(); localStorage.clear(); window.history.replaceState({}, '', '/admin');
@@ -78,6 +89,14 @@ beforeEach(() => {
     { id: 'c2', name: 'Audit B', image: `${OWN}categories/b.svg`, visible: false, sort_order: 2, created_at: '2026-01-02' }
   ];
   products = [{ id: 1, name: 'Product A', category: 'Audit A', visible: true, stock: 2, price: 100 }];
+  m.from.mockImplementation((table) => {
+    if (table !== 'admin_users') throw new Error('Unexpected table: ' + table);
+    return { select: () => ({ eq: () => ({ abortSignal: () => ({
+      maybeSingle: async () => ({ data: { user_id: 'admin-test' }, error: null })
+    }) }) }) };
+  });
+  m.api.pickupPointsAPI.getAllIncludingInactive = vi.fn().mockResolvedValue([]);
+  m.api.shippingRatesAPI.getAll = vi.fn().mockResolvedValue([]);
   m.confirm.mockResolvedValue(true);
   m.api.essentialDataAPI.getAll = vi.fn().mockImplementation(async () => ({ products, categories: cats, reviews: [] }));
   m.api.ordersAPI.getAll = vi.fn().mockResolvedValue([]); m.api.usersAPI.getAll = vi.fn().mockResolvedValue([]);
@@ -110,6 +129,7 @@ beforeEach(() => {
   }));
   m.api.storageAPI.uploadCategoryImage = vi.fn().mockResolvedValue({ url: `${OWN}categories/new.png` });
 });
+afterEach(() => vi.unstubAllGlobals());
 afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); });
 
 describe('CAT-01 product membership', () => {
@@ -119,6 +139,7 @@ describe('CAT-01 product membership', () => {
     expect(m.api.categoriesAPI.save).toHaveBeenCalledTimes(1);
     expect(m.api.categoriesAPI.save).toHaveBeenCalledWith({ opId: expect.any(String), id: 'c1', name: 'Renamed', image: cats[0].image, expectedName: 'Audit A' });
     expect(latest.products[0].category).toBe('Renamed');
+    await storefront({ productRows: latest.products, categoryRows: latest.categories });
     await act(async () => shop.setSelectedCategory('Renamed'));
     expect(shop.products.map(p => p.id)).toEqual([1]);
   });
@@ -495,14 +516,14 @@ describe('CAT-10 audit logging', () => {
 describe('CAT-11 stale shop selection', () => {
   test('a removed persisted category falls back to All', async () => {
     localStorage.setItem('selectedCategory', JSON.stringify('Removed category'));
-    await provider();
+    await storefront();
     await waitFor(() => expect(shop.selectedCategory).not.toBe('Removed category'));
     expect(shop.products.map(p => p.id)).toEqual([1]);
   });
 
   test('a valid persisted category is kept', async () => {
     localStorage.setItem('selectedCategory', JSON.stringify('Audit A'));
-    await provider();
+    await storefront();
     expect(shop.selectedCategory).toBe('Audit A');
     expect(shop.products.map(p => p.id)).toEqual([1]);
   });

@@ -3,7 +3,7 @@
 import { useAppNavigate } from '../../hooks/useAppNavigate';
 import ProductPage from './ProductPage';
 
-export default function ProductPageClient({ productId }) {
+export default function ProductPageClient({ product }) {
   const onNavigate = useAppNavigate();
-  return <ProductPage productId={productId} onNavigate={onNavigate} />;
+  return <ProductPage product={product} onNavigate={onNavigate} />;
 }

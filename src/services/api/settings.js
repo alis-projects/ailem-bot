@@ -5,28 +5,6 @@ import { supabase } from '../../lib/supabase';
 // ============================================
 
 export const settingsAPI = {
-  // Storefront settings (banners, sale banner, countdown). Customers may read
-  // only these columns (secure-app-settings.sql); bonus percentages and the
-  // inventory threshold are admin-only and come from getAdminSettings().
-  async getSettings() {
-    const { data, error } = await supabase
-      .from('app_settings')
-      .select('id, banners, sale_banner, sale_timer')
-      .eq('id', 1)
-      .single();
-
-    // A failed read throws: callers keep what they already show (HomePage
-    // keeps its cached banners). It used to return an English «Summer Sale»
-    // banner and an expired timer, which the home page then cached.
-    if (error) throw error;
-
-    return {
-      banners: data.banners || (data.sale_banner ? [data.sale_banner] : []),
-      sale_banner: data.sale_banner,
-      sale_timer: data.sale_timer
-    };
-  },
-
   // Admin: every setting (server checks admin rights: admin_get_settings).
   // Throws on refusal — the caller must not fall back to defaults and then
   // save them over the real values.

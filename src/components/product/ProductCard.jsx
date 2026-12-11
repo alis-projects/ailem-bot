@@ -10,7 +10,9 @@ const ProductCard = memo(({ product, onView, isFavorite, onToggleFavorite, onQui
   const discount = calculateDiscountPercentage(product.originalPrice, product.price);
 
   // rating and count from the approved reviews (same rule as «Ommabop» and recommendations)
-  const { rating: ratingValue, count: approvedReviewsCount } = approvedReviewStats(product.reviews);
+  const { rating: ratingValue, count: approvedReviewsCount } = Array.isArray(product.reviews)
+    ? approvedReviewStats(product.reviews)
+    : { rating: product.rating || 0, count: product.reviewCount || 0 };
   const averageRating = formatRating(ratingValue);
 
   // Out of stock: no variant (or, without variants, the product) has stock

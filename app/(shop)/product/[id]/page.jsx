@@ -37,5 +37,5 @@ export default async function ProductPage({ params }) {
   const { id } = await params;
   const product = await getProductById(id);
   if (!product) notFound();
-  return <ProductPageClient productId={id} />;
+  return <ProductPageClient product={product} />;
 }

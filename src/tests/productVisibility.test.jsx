@@ -3,17 +3,14 @@
 // productVisibility.localdb.test.js).
 import React from 'react';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { beforeEach, describe, expect, test, vi } from 'vitest';
 
-const m = vi.hoisted(() => ({ cart: [], products: [], remove: vi.fn(), single: null }));
+const m = vi.hoisted(() => ({ cart: [], products: [], remove: vi.fn(), readProductPage: vi.fn(), readProductVisibility: vi.fn() }));
 vi.mock('../hooks/useCart', () => ({ useCart: () => ({ cartItems: m.cart, updateQuantity: vi.fn(), removeFromCart: m.remove, getCartTotal: () => 0 }) }));
 vi.mock('../hooks/useProducts', () => ({ useProducts: () => ({ featuredProducts: [] }) }));
 vi.mock('../lib/supabase', () => ({ supabase: {} }));
-vi.mock('../lib/supabase-server', () => ({
-  createServerSupabaseClient: () => ({
-    from: () => ({ select: () => ({ eq: () => ({ maybeSingle: () => Promise.resolve(m.single) }) }) })
-  })
-}));
+vi.mock('../lib/storefrontData', () => ({ readProductPage: m.readProductPage, readProductVisibility: m.readProductVisibility }));
+
 
 import { CatalogContext } from '../context/CatalogContext';
 import { UserContext } from '../context/UserContext';
@@ -93,26 +90,22 @@ describe('CartPage', () => {
 });
 
 describe('server product lookup (SSR page and metadata)', () => {
-  test('hidden or missing -> null; visible or NULL visibility -> product; a database error is thrown, not "not found"', async () => {
-    m.single = { data: { id: A, name: 'X', visible: false, variants: [] }, error: null };
-    expect(await getProductById(A)).toBeNull();
-    m.single = { data: null, error: null };
+  test('uses the public API data, adapts it for the web and preserves server errors', async () => {
+    m.readProductPage.mockReset().mockResolvedValueOnce(null).mockResolvedValueOnce({
+      product: { id: D, name: 'Y', category: 'C', originalPrice: 200, variants: [{ variantId: 'v' }] }
+    }).mockRejectedValueOnce(new Error('connection refused'));
     expect(await getProductById(H)).toBeNull();
-    m.single = { data: { id: D, name: 'Y', visible: null, variants: [], categories: { name: 'C' } }, error: null };
-    expect(await getProductById(D)).toMatchObject({ id: D, category: 'C' });
-    m.single = { data: null, error: { message: 'connection refused' } };
-    await expect(getProductById('00000000-0000-4000-8000-0000000000ee')).rejects.toMatchObject({ message: 'connection refused' });
+    expect(await getProductById(D)).toMatchObject({
+      id: D, category_name: 'C', original_price: 200, variants: [{ variant_id: 'v' }]
+    });
+    await expect(getProductById('00000000-0000-4000-8000-0000000000ee')).rejects.toThrow('connection refused');
     expect(await getProductById('not-a-uuid')).toBeNull();
+    expect(m.readProductPage).toHaveBeenCalledTimes(3);
   });
 });
 
 describe('proxy: product pages', () => {
-  const realFetch = global.fetch;
-  beforeEach(() => {
-    process.env.NEXT_PUBLIC_SUPABASE_URL = 'https://db.example';
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = 'anon-key';
-  });
-  afterEach(() => { global.fetch = realFetch; });
+  beforeEach(() => { m.readProductVisibility.mockReset(); });
   const req = (path) => {
     const url = new URL(`https://www.ailem.uz${path}`);
     url.clone = () => new URL(url.href);
@@ -120,33 +113,27 @@ describe('proxy: product pages', () => {
   };
   const rewritten = (res) => res.headers.get('x-middleware-rewrite');
 
-  test('hidden or missing product (RLS returns no row with the anon key) -> rewrite to a 404 path', async () => {
-    global.fetch = vi.fn(() => Promise.resolve({ ok: true, json: () => Promise.resolve([]) }));
-    const res = await proxy(req(`/product/${H}`));
-    expect(rewritten(res)).toContain('/_product-not-found');
-    const [url, init] = global.fetch.mock.calls[0];
-    expect(url).toBe(`https://db.example/rest/v1/products?id=eq.${H}&select=id`);
-    expect(init.headers).toMatchObject({ apikey: 'anon-key', Authorization: 'Bearer anon-key' });
+  test('hidden or missing product -> rewrite to a 404 path via the public visibility rule', async () => {
+    m.readProductVisibility.mockResolvedValue(false);
+    expect(rewritten(await proxy(req(`/product/${H}`)))).toContain('/_product-not-found');
+    expect(m.readProductVisibility).toHaveBeenCalledWith(H, expect.anything());
   });
 
-  test('visible product -> page renders; malformed id -> 404 without a database call', async () => {
-    global.fetch = vi.fn(() => Promise.resolve({ ok: true, json: () => Promise.resolve([{ id: A }]) }));
+  test('visible product renders; malformed ID is a 404 without a database call', async () => {
+    m.readProductVisibility.mockResolvedValue(true);
     expect(rewritten(await proxy(req(`/product/${A}`)))).toBeNull();
-    global.fetch = vi.fn();
+    m.readProductVisibility.mockClear();
     expect(rewritten(await proxy(req('/product/abc')))).toContain('/_product-not-found');
-    expect(global.fetch).not.toHaveBeenCalled();
+    expect(m.readProductVisibility).not.toHaveBeenCalled();
   });
 
-  test('database unreachable or error -> no rewrite (the page still refuses hidden products itself)', async () => {
-    global.fetch = vi.fn(() => Promise.reject(new Error('network')));
-    expect(rewritten(await proxy(req(`/product/${A}`)))).toBeNull();
-    global.fetch = vi.fn(() => Promise.resolve({ ok: false, json: () => Promise.resolve({}) }));
+  test('a database failure is not rewritten as a missing product', async () => {
+    m.readProductVisibility.mockRejectedValue(new Error('network'));
     expect(rewritten(await proxy(req(`/product/${A}`)))).toBeNull();
   });
 
   test('other pages are not checked', async () => {
-    global.fetch = vi.fn();
-    await proxy(req('/shop'));
-    expect(global.fetch).not.toHaveBeenCalled();
+    expect(rewritten(await proxy(req('/shop')))).toBeNull();
+    expect(m.readProductVisibility).not.toHaveBeenCalled();
   });
 });

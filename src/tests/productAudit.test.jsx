@@ -15,9 +15,15 @@ const m = vi.hoisted(() => ({
 }));
 vi.mock('../lib/supabase', () => ({
   supabase: {
+    from: () => ({ select: () => ({ eq: () => ({ abortSignal: () => ({
+      maybeSingle: async () => ({ data: { user_id: 'admin-1' }, error: null })
+    }) }) }) }),
     auth: {
       getSession: () => Promise.resolve({ data: { session: { user: { id: 'admin-1' } } } }),
-      onAuthStateChange: () => ({ data: { subscription: { unsubscribe: () => {} } } })
+      onAuthStateChange: cb => {
+        queueMicrotask(() => cb('INITIAL_SESSION', { user: { id: 'admin-1' } }));
+        return { data: { subscription: { unsubscribe: () => {} } } };
+      }
     }
   }
 }));
@@ -28,6 +34,8 @@ vi.mock('../services/api', async (importOriginal) => ({
   essentialDataAPI: { getAll: () => Promise.resolve({ products: m.products, categories: [], reviews: [] }) },
   ordersAPI: { getAll: () => Promise.resolve([]) },
   usersAPI: { getAll: () => Promise.resolve([]) },
+  pickupPointsAPI: { getAllIncludingInactive: () => Promise.resolve([]) },
+  shippingRatesAPI: { getAll: () => Promise.resolve([]) },
   isDefinitiveError: (await importOriginal()).isDefinitiveError
 }));
 vi.mock('../services/auditLog', async (importOriginal) => ({
@@ -42,9 +50,7 @@ vi.mock('../utils/storageCleanup', () => ({
 }));
 
 import { AdminContext } from '../context/AdminContext';
-import { AdminSessionProvider } from '../context/AdminSessionContext';
 import AdminLayout from '../../app/admin/layout';
-import { CatalogProvider } from '../context/CatalogContext';
 import { AUDIT_ACTIONS } from '../services/auditLog';
 import { productChanges, productSnapshot } from '../utils/productAudit';
 
@@ -66,7 +72,7 @@ const light = (r) => { const { description, images, a_plus_content, aPlusContent
 let ctx;
 function Probe() { ctx = useContext(AdminContext); return null; }
 async function setup() {
-  render(<CatalogProvider><AdminSessionProvider><AdminLayout><Probe /></AdminLayout></AdminSessionProvider></CatalogProvider>);
+  render(<AdminLayout><Probe /></AdminLayout>);
   await waitFor(() => expect(ctx.products.length).toBe(m.products.length));
 }
 const entries = () => m.log.mock.calls.map(c => c[0]);

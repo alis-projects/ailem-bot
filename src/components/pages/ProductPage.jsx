@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useEffect } from 'react';
 import ProductDetails from '../product/ProductDetails';
 import ReviewSection from '../product/ReviewSection';
 import RelatedProducts from '../product/RelatedProducts';
@@ -6,32 +6,11 @@ import { useProducts } from '../../hooks/useProducts';
 import { useToast } from '../../context/ToastContext';
 import { useCart } from '../../hooks/useCart';
 import { useBackButton } from '../../hooks/useBackButton';
-import { productsAPI } from '../../services/api';
 
-const ProductPage = ({ productId, onNavigate }) => {
-  const { getProductById, selectedCategory } = useProducts();
+const ProductPage = ({ product, onNavigate }) => {
+  const { selectedCategory } = useProducts();
   const { addToCart } = useCart();
   const toast = useToast();
-  const baseProduct = getProductById(productId);
-  const [fullProduct, setFullProduct] = useState(null);
-
-  // Fetch full product data (description, images, a_plus_content) on mount
-  useEffect(() => {
-    if (!productId) return;
-    let cancelled = false;
-
-    productsAPI.getById(productId).then(data => {
-      if (!cancelled) setFullProduct(data);
-    }).catch(err => {
-      console.error('Failed to load full product:', err);
-    });
-
-    return () => { cancelled = true; };
-  }, [productId]);
-
-  // Merge: use full product when loaded, fall back to lightweight base
-  const product = fullProduct || baseProduct;
-
   // Dynamic title for SEO
   useEffect(() => {
     if (product?.name) {
