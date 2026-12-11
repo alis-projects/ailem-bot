@@ -1,4 +1,4 @@
 import { publicRead } from '../../../src/lib/http/publicRead';
-import { readPublicCatalog } from '../../../src/lib/publicCatalog';
+import { readCatalog } from '../../../src/lib/storefrontData';
 
-export const GET = publicRead('catalog', readPublicCatalog);
+export const GET = publicRead('catalog', readCatalog);

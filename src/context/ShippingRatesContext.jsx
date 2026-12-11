@@ -1,36 +1,41 @@
-import { createContext, useState, useEffect } from 'react';
+import { createContext, useState, useEffect, useCallback } from 'react';
 import { shippingRatesAPI } from '../services/api';
+import { storefrontAPI } from '../services/storefront';
 import { findPickupPointRate } from '../utils/deliveryCharge';
 
 export const ShippingRatesContext = createContext();
 
-export const ShippingRatesProvider = ({ children }) => {
+export const ShippingRatesProvider = ({ children, admin = false, enabled = true }) => {
   const [shippingRates, setShippingRates] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(enabled);
   const [loadError, setLoadError] = useState(false);
 
   // Writes: admin RPCs (add-delivery-admin-rpcs.sql) — validated and written
   // to «Audit tarixi» in the same transaction. State updates are functional,
   // so several adds in a row (one per region) all stay in the list.
 
-  // Load shipping rates from database on mount
-  useEffect(() => {
-    loadShippingRates();
-  }, []);
-
-  const loadShippingRates = async () => {
+  const loadShippingRates = useCallback(async (signal) => {
     setLoading(true);
     setLoadError(false);
     try {
-      const rates = await shippingRatesAPI.getAll();
-      setShippingRates(rates);
+      const rates = admin ? await shippingRatesAPI.getAll() : await storefrontAPI.getRates(signal);
+      if (!signal?.aborted) setShippingRates(rates);
     } catch (error) {
-      console.error('Failed to load shipping rates:', error);
-      setLoadError(true);
+      if (!signal?.aborted) {
+        console.error('Failed to load shipping rates:', error);
+        setLoadError(true);
+      }
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) setLoading(false);
     }
-  };
+  }, [admin]);
+
+  useEffect(() => {
+    if (!enabled) return;
+    const controller = new AbortController();
+    loadShippingRates(controller.signal);
+    return () => controller.abort();
+  }, [enabled, loadShippingRates]);
 
   const addShippingRate = async (rateData) => {
     const newRate = await shippingRatesAPI.create(rateData);
@@ -67,7 +72,7 @@ export const ShippingRatesProvider = ({ children }) => {
         deleteShippingRate,
         getRatesByCourier,
         getRate: (courier, state) => findPickupPointRate(shippingRates, courier, state),
-        loadShippingRates
+        loadShippingRates: () => loadShippingRates()
       }}
     >
       {children}

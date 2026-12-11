@@ -1,4 +1,4 @@
 import { publicRead } from '../../../../src/lib/http/publicRead';
-import { readPublicPoints } from '../../../../src/lib/publicStorefront';
+import { readPoints } from '../../../../src/lib/storefrontData';
 
-export const GET = publicRead('delivery-points', readPublicPoints);
+export const GET = publicRead('delivery-points', readPoints);

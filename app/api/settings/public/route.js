@@ -1,4 +1,4 @@
 import { publicRead } from '../../../../src/lib/http/publicRead';
-import { readPublicSettings } from '../../../../src/lib/publicStorefront';
+import { readSettings } from '../../../../src/lib/storefrontData';
 
-export const GET = publicRead('public-settings', readPublicSettings);
+export const GET = publicRead('public-settings', readSettings);

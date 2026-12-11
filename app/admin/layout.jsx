@@ -1,10 +1,5 @@
-import { AdminDataProvider } from '../../src/context/AdminDataContext';
-import { AdminProvider } from '../../src/context/AdminContext';
+import AdminProviders from '../../src/components/admin/AdminProviders';
 
 export default function AdminLayout({ children }) {
-  return (
-    <AdminDataProvider>
-      <AdminProvider><div>{children}</div></AdminProvider>
-    </AdminDataProvider>
-  );
+  return <AdminProviders><div>{children}</div></AdminProviders>;
 }

@@ -95,3 +95,11 @@ test('product card shows the approved-review numbers, not the stored ones', () =
   expect(container.textContent).toContain('(2)');
   expect(container.textContent).not.toContain('99');
 });
+
+test('product card uses the public catalog aggregate without loading individual reviews', () => {
+  globalThis.IntersectionObserver ??= class { observe() {} unobserve() {} disconnect() {} };
+  const product = { id: 'public', name: 'Product', price: 1000, rating: 4.5, reviewCount: 2, stock: 5 };
+  const { container } = render(<ProductCard product={product} onView={() => {}} isFavorite={false} onToggleFavorite={() => {}} />);
+  expect(container.textContent).toContain('4.5');
+  expect(container.textContent).toContain('(2)');
+});

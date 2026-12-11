@@ -1,37 +1,36 @@
-import { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import { createContext, useState, useEffect, useCallback } from 'react';
 import { pickupPointsAPI } from '../services/api';
-import { AdminSessionContext } from './AdminSessionContext';
+import { storefrontAPI } from '../services/storefront';
 
 export const PickupPointsContext = createContext();
 
-export const PickupPointsProvider = ({ children }) => {
-  const adminId = useContext(AdminSessionContext)?.adminId;
+export const PickupPointsProvider = ({ children, admin = false, enabled = true }) => {
   const [pickupPoints, setPickupPoints] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(enabled);
 
   // Writes: admin RPCs (add-delivery-admin-rpcs.sql) — validated and written
   // to «Audit tarixi» in the same transaction. State updates are functional.
 
   useEffect(() => {
-    let cancelled = false;
+    if (!enabled) return;
+    const controller = new AbortController();
 
     async function loadPickupPoints() {
       setLoading(true);
       try {
-        const data = adminId ? await pickupPointsAPI.getAllIncludingInactive() : await pickupPointsAPI.getAll();
-        if (!cancelled) setPickupPoints(data);
+        const data = admin ? await pickupPointsAPI.getAllIncludingInactive() : await storefrontAPI.getPoints(controller.signal);
+        if (!controller.signal.aborted) setPickupPoints(data);
       } catch (err) {
         console.error('Failed to load pickup points:', err);
-        if (!cancelled) setPickupPoints([]);
+        if (!controller.signal.aborted) setPickupPoints([]);
       } finally {
-        if (!cancelled) setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       }
     }
 
-    if (!adminId) setPickupPoints(previous => previous.filter(point => point.active));
     loadPickupPoints();
-    return () => { cancelled = true; };
-  }, [adminId]);
+    return () => controller.abort();
+  }, [admin, enabled]);
 
   // → the saved point (with hasRate)
   const addPickupPoint = async (pickupPoint) => {
