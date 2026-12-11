@@ -7,12 +7,16 @@ import { AdminContext } from '../../../context/AdminContext';
 import { useToast } from '../../../context/ToastContext';
 import { useConfirm } from '../../../context/ConfirmContext';
 import { formatPrice, formatDate, getStatusLabel } from '../../../utils/helpers';
-import { inTashkentDayRange, orderMatchesSearch } from '../../../utils/orderFilters';
 import { NO_DATA, paymentInfo, deliveryInfo, bonusSummary, orderTimeline, rejectRefusalMessage } from '../../../utils/orderCard';
 import { exportOrders, exportOrderItems } from '../../../utils/export';
 import { notifyReferrerReward } from '../../../services/telegram';
-import { printShippingLabel, printMultipleLabels } from '../../../utils/shippingLabel';
-import { printPackingSlip, printMultiplePackingSlips } from '../../../utils/packingSlip';
+import { printMultipleLabels } from '../../../utils/shippingLabel';
+import { printMultiplePackingSlips } from '../../../utils/packingSlip';
+
+import { OrderSearchFilters, OrderTypeFilters } from './orders/OrderFilters';
+import OrderTable from './orders/OrderTable';
+import { useOrderFilters } from './orders/useOrderFilters';
+import { needsPaymeReview, pillClass } from './orders/orderStatusDisplay';
 
 // an order item the refund / return could not put back into stock
 // (fix-refund-stock-report.sql)
@@ -27,8 +31,8 @@ const OrdersSection = ({ onImageClick, focusOrderId = null, onFocusOrderHandled 
   const { orders, approveOrder, rejectOrder, updateOrderStatus, loadAllData, confirmReturn, getBonusRecords, getOrderEvents } = useContext(AdminContext);
   const toast = useToast();
   const confirm = useConfirm();
-  const [statusFilter, setStatusFilter] = useState('all');
-  const [sourceFilter, setSourceFilter] = useState('all'); // 'all', 'online', 'cash'
+  const filters = useOrderFilters(orders);
+  const { statusFilter, filteredOrders } = filters;
   const [selectedOrder, setSelectedOrder] = useState(null);
   // opened from another section (customer card): show that order's card
   useEffect(() => {
@@ -69,43 +73,6 @@ const OrdersSection = ({ onImageClick, focusOrderId = null, onFocusOrderHandled 
   const [isRefreshing, setIsRefreshing] = useState(false);
   // Bulk operation loading state
   const [bulkProgress, setBulkProgress] = useState({ isProcessing: false, current: 0, total: 0, action: '' });
-  // Date range filter
-  const [dateFrom, setDateFrom] = useState('');
-  const [dateTo, setDateTo] = useState('');
-  // Search: order number, customer name, phone (works together with the filters)
-  const [searchQuery, setSearchQuery] = useState('');
-
-  const filteredOrders = useMemo(() => {
-    return orders.filter(order => {
-      // Status filter
-      const matchesStatus = statusFilter === 'all' || order.status === statusFilter;
-
-      // Source filter (online vs cash)
-      const isCashOrder = order.paymentMethod === 'cash';
-      const matchesSource = sourceFilter === 'all' ||
-        (sourceFilter === 'cash' && isCashOrder) ||
-        (sourceFilter === 'online' && !isCashOrder);
-
-      // Date filter: whole Tashkent calendar days, inclusive (audit finding 6)
-      const matchesDate = inTashkentDayRange(order.createdAt || order.date, dateFrom, dateTo);
-
-      return matchesStatus && matchesSource && matchesDate && orderMatchesSearch(order, searchQuery);
-    });
-  }, [orders, statusFilter, sourceFilter, dateFrom, dateTo, searchQuery]);
-
-  // Count orders by source
-  const cashOrdersCount = orders.filter(o => o.paymentMethod === 'cash').length;
-  const onlineOrdersCount = orders.filter(o => o.paymentMethod !== 'cash').length;
-
-  const pillClass = (status) => {
-    const s = String(status).toLowerCase();
-    if (s === 'approved' || s === 'delivered' || s === 'completed') return 'a-pill-ok';
-    if (s === 'pending') return 'a-pill-warn';
-    if (s === 'rejected') return 'a-pill-danger';
-    if (s === 'return_pending') return 'a-pill-warn';
-    return 'a-pill-info';
-  };
-
   // Readable reason when the database refused an approval (nothing changed)
   const approveErrorMessage = (error) => {
     if (error?.code === 'insufficient_stock') {
@@ -119,11 +86,6 @@ const OrdersSection = ({ onImageClick, focusOrderId = null, onFocusOrderHandled 
     }
     return 'Buyurtmani tasdiqlashda xatolik. Qayta urinib ko\'ring.';
   };
-
-  // An already processed order cannot be rejected until a return flow exists
-  // Payme transaction open far past Payme's timeout: reconcile manually in
-  // the Payme merchant cabinet (see reconcile_payment_reservations)
-  const needsPaymeReview = (order) => order.status === 'pending' && !!order.paymeReviewRequiredAt;
 
   // Refused «Rad etish»: say why and what to do (Payme Business cabinet for a
   // Payme payment, not available yet for cash / manual, refund status if one
@@ -443,96 +405,12 @@ const OrdersSection = ({ onImageClick, focusOrderId = null, onFocusOrderHandled 
             </div>
           </div>
 
-          <select
-            className="a-input"
-            style={{ width: 'auto' }}
-            value={sourceFilter}
-            onChange={(e) => setSourceFilter(e.target.value)}
-          >
-            <option value="all">Barcha buyurtmalar ({orders.length})</option>
-            <option value="online">Onlayn ({onlineOrdersCount})</option>
-            <option value="cash">Naqd/POS ({cashOrdersCount})</option>
-          </select>
-
-          <select
-            className="a-input"
-            style={{ width: 'auto' }}
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-          >
-            <option value="all">Barcha holatlar</option>
-            <option value="pending">Kutilmoqda ({orders.filter(o => o.status === 'pending').length})</option>
-            <option value="approved">Tasdiqlangan ({orders.filter(o => o.status === 'approved').length})</option>
-            <option value="shipped">Jo'natilgan ({orders.filter(o => o.status === 'shipped').length})</option>
-            <option value="delivered">Yetkazilgan ({orders.filter(o => o.status === 'delivered').length})</option>
-            <option value="completed">Bajarilgan ({orders.filter(o => o.status === 'completed').length})</option>
-            <option value="rejected">Rad etilgan ({orders.filter(o => o.status === 'rejected').length})</option>
-            <option value="return_pending">Qaytarish kutilmoqda ({orders.filter(o => o.status === 'return_pending').length})</option>
-            <option value="refunded">Qaytarilgan ({orders.filter(o => o.status === 'refunded').length})</option>
-          </select>
+          <OrderTypeFilters orders={orders} filters={filters} />
         </div>
       </div>
 
       <div className="p-4 space-y-4" style={{ borderBottom: '1px solid var(--border)' }}>
-        {/* Search */}
-        <div className="flex flex-wrap items-center gap-3">
-          <input
-            type="search"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Qidirish: buyurtma raqami, ism yoki telefon"
-            aria-label="Buyurtmalarni qidirish"
-            className="a-input"
-            style={{ minWidth: 280, flex: '1 1 280px', maxWidth: 420 }}
-          />
-          {searchQuery && (
-            <button
-              onClick={() => setSearchQuery('')}
-              className="a-btn"
-              style={{ padding: '4px 9px', fontSize: 11 }}
-            >
-              Qidiruvni tozalash
-            </button>
-          )}
-        </div>
-
-        {/* Date Range Filter */}
-        <div className="flex flex-wrap items-center gap-3">
-          <span className="text-sm font-medium a-muted" title="Toshkent vaqti bo'yicha butun kunlar">Sana oralig'i (Toshkent vaqti):</span>
-          <div className="flex items-center gap-2">
-            <input
-              type="date"
-              value={dateFrom}
-              onChange={(e) => setDateFrom(e.target.value)}
-              aria-label="Sanadan"
-              className="a-input"
-              style={{ width: 'auto' }}
-              placeholder="Dan"
-            />
-            <span className="a-faint">-</span>
-            <input
-              type="date"
-              value={dateTo}
-              onChange={(e) => setDateTo(e.target.value)}
-              aria-label="Sanagacha"
-              className="a-input"
-              style={{ width: 'auto' }}
-              placeholder="Gacha"
-            />
-          </div>
-          {(dateFrom || dateTo) && (
-            <button
-              onClick={() => { setDateFrom(''); setDateTo(''); }}
-              className="a-btn"
-              style={{ padding: '4px 9px', fontSize: 11 }}
-            >
-              Sanalarni tozalash
-            </button>
-          )}
-          <span className="ml-auto text-sm a-faint" data-testid="orders-count">
-            {orders.length} tadan {filteredOrders.length} ta ko'rsatilmoqda
-          </span>
-        </div>
+        <OrderSearchFilters orders={orders} filters={filters} />
 
         {/* Bulk Operation Progress */}
         {bulkProgress.isProcessing && (
@@ -616,162 +494,12 @@ const OrdersSection = ({ onImageClick, focusOrderId = null, onFocusOrderHandled 
         )}
       </div>
 
-      <div className="overflow-x-auto">
-        <table className="a-table">
-          <thead>
-            <tr>
-              <th>
-                <input
-                  type="checkbox"
-                  checked={filteredOrders.length > 0 && visibleSelected.length === filteredOrders.length}
-                  onChange={handleSelectAll}
-                  className="w-4 h-4 rounded"
-                  style={{ accentColor: 'var(--accent)' }}
-                />
-              </th>
-              <th>Buyurtma ID</th>
-              <th>Mijoz</th>
-              <th>Sana</th>
-              <th>Jami</th>
-              <th>Holat</th>
-              <th>Amallar</th>
-            </tr>
-          </thead>
-          <tbody>
-            {filteredOrders.length === 0 ? (
-              <tr>
-                <td colSpan="7" className="text-center a-faint" style={{ padding: '48px 24px' }}>
-                  Tanlangan filtr uchun buyurtma topilmadi
-                </td>
-              </tr>
-            ) : (
-              filteredOrders.map((order) => (
-                <tr key={order.id} style={selectedOrders.includes(order.id) ? { background: 'var(--accent-weak)' } : undefined}>
-                  <td>
-                    <input
-                      type="checkbox"
-                      checked={selectedOrders.includes(order.id)}
-                      onChange={() => handleSelectOrder(order.id)}
-                      className="w-4 h-4 rounded"
-                      style={{ accentColor: 'var(--accent)' }}
-                    />
-                  </td>
-                  <td className="a-num" style={{ fontWeight: 500, color: 'var(--text)' }}>
-                    <div className="flex items-center gap-2">
-                      #{order.id}
-                      {order.paymentMethod === 'cash' && (
-                        <span className="a-pill a-pill-ok">
-                          POS
-                        </span>
-                      )}
-                      {needsPaymeReview(order) && (
-                        <span className="a-pill a-pill-danger" title={order.paymeReviewReason || ''}>
-                          Payme: tekshiring
-                        </span>
-                      )}
-                    </div>
-                  </td>
-                  <td style={{ color: 'var(--text)' }}>{order.userName}</td>
-                  <td className="a-muted">{formatDate(order.createdAt || order.date)}</td>
-                  <td className="a-num" style={{ fontWeight: 500, color: 'var(--text)' }}>{formatPrice(order.total)}</td>
-                  <td>
-                    <span className={`a-pill ${pillClass(order.status)}`}>
-                      {getStatusLabel(order.status)}
-                    </span>
-                    {order.refund?.needs_reconciliation && (
-                      <span className="a-pill a-pill-danger ml-1">Sverka talab qilinadi</span>
-                    )}
-                  </td>
-                  <td>
-                    <div className="flex gap-2 flex-wrap items-center">
-                      <button
-                        onClick={() => setSelectedOrder(order)}
-                        className="font-medium whitespace-nowrap"
-                        style={{ color: 'var(--accent-ink)' }}
-                      >
-                        Ko'rish
-                      </button>
-                      {order.status === 'pending' && (
-                        <>
-                          <button
-                            onClick={() => handleApprove(order.id)}
-                            className="font-medium whitespace-nowrap"
-                            style={{ color: 'var(--ok)' }}
-                          >
-                            Tasdiqlash
-                          </button>
-                          <button
-                            onClick={() => handleReject(order.id)}
-                            className="font-medium whitespace-nowrap"
-                            style={{ color: 'var(--danger)' }}
-                          >
-                            Rad etish
-                          </button>
-                        </>
-                      )}
-                      {order.status === 'approved' && (
-                        <>
-                          <button
-                            onClick={() => printPackingSlip(order)}
-                            className="font-medium whitespace-nowrap flex items-center gap-1"
-                            style={{ color: 'var(--warn)' }}
-                          >
-                            <Package className="w-4 h-4" />
-                            Qadoqlash
-                          </button>
-                          <button
-                            onClick={() => printShippingLabel(order)}
-                            className="font-medium whitespace-nowrap flex items-center gap-1"
-                            style={{ color: 'var(--ok)' }}
-                          >
-                            <Printer className="w-4 h-4" />
-                            Yorliq
-                          </button>
-                          <button
-                            onClick={() => handleMarkShipped(order.id)}
-                            className="font-medium whitespace-nowrap"
-                            style={{ color: 'var(--accent-ink)' }}
-                          >
-                            Jo'natildi
-                          </button>
-                        </>
-                      )}
-                      {order.status === 'return_pending' && (
-                        <button
-                          onClick={() => handleConfirmReturn(order.id)}
-                          className="font-medium whitespace-nowrap"
-                          style={{ color: 'var(--warn)' }}
-                        >
-                          Qabul qilindi
-                        </button>
-                      )}
-                      {order.status === 'shipped' && (
-                        <>
-                          <button
-                            onClick={() => printShippingLabel(order)}
-                            className="font-medium whitespace-nowrap flex items-center gap-1"
-                            style={{ color: 'var(--ok)' }}
-                          >
-                            <Printer className="w-4 h-4" />
-                            Yorliq
-                          </button>
-                          <button
-                            onClick={() => handleMarkDelivered(order.id)}
-                            className="font-medium whitespace-nowrap"
-                            style={{ color: 'var(--info)' }}
-                          >
-                            Yetkazildi
-                          </button>
-                        </>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-              ))
-            )}
-          </tbody>
-        </table>
-      </div>
+      <OrderTable
+        filteredOrders={filteredOrders}
+        selection={{ selectedOrders, visibleSelected, handleSelectAll, handleSelectOrder }}
+        actions={{ handleApprove, handleReject, handleMarkShipped, handleMarkDelivered, handleConfirmReturn }}
+        onOpenOrder={setSelectedOrder}
+      />
 
       {/* Order Details Modal */}
       {selectedOrder && (

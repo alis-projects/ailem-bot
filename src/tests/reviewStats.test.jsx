@@ -3,6 +3,7 @@
 import React from 'react';
 import { render } from '@testing-library/react';
 import { describe, expect, test } from 'vitest';
+import ProductCard from '../components/product/ProductCard';
 import { approvedReviewStats, withReviewStats, applyModeration, formatRating } from '../utils/reviewStats';
 import { getBestSellerProducts, getSameCategoryProducts } from '../utils/recommendations';
 
@@ -87,9 +88,8 @@ test('featured products come from the current public catalog, with badges first'
   expect(featured.map(product => product.id)).toEqual(['newest']);
 });
 
-test('product card shows the approved-review numbers, not the stored ones', async () => {
+test('product card shows the approved-review numbers, not the stored ones', () => {
   globalThis.IntersectionObserver ??= class { observe() {} unobserve() {} disconnect() {} };
-  const { default: ProductCard } = await import('../components/product/ProductCard');
   const { container } = render(<ProductCard product={{ ...withReviewStats(B), rating: 1, reviewCount: 99, image: '', variants: [], stock: 5 }} onView={() => {}} isFavorite={false} onToggleFavorite={() => {}} />);
   expect(container.textContent).toContain('4.5');
   expect(container.textContent).toContain('(2)');
