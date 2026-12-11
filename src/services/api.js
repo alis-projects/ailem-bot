@@ -9,4 +9,3 @@ export { extractOwnedStoragePath, storageAPI } from './api/storage';
 export { settingsAPI } from './api/settings';
 export { subscriptionMatches, stockNotificationsAPI } from './api/stockNotifications';
 export { walkInCustomersAPI } from './api/walkInCustomers';
-export { uzumClicksAPI } from './api/uzumClicks';

@@ -1,6 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Copy, Edit, Eye, EyeOff, Search, Send, Trash2 } from 'lucide-react';
-import { uzumClicksAPI } from '../../../../services/api';
 import { formatPrice } from '../../../../utils/helpers';
 import { getTotalVariantStock } from '../../../../utils/variants';
 
@@ -10,13 +9,6 @@ export default function ProductTable({
   const [searchQuery, setSearchQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('');
   const [stockFilter, setStockFilter] = useState('');
-  const [uzumStats, setUzumStats] = useState({});
-
-  // Load UZUM click stats
-  useEffect(() => {
-    uzumClicksAPI.getStats().then(setUzumStats).catch(() => {});
-  }, []);
-
   // Filtered products based on search and filters
   const filteredProducts = useMemo(() => {
     if (!products || !Array.isArray(products)) {
@@ -131,7 +123,6 @@ export default function ProductTable({
                 <th>Narxi</th>
                 <th>Ombor</th>
                 <th>Holat</th>
-                <th>UZUM</th>
                 <th>Amallar</th>
               </tr>
             </thead>
@@ -180,15 +171,6 @@ export default function ProductTable({
                     <span className={`a-pill ${product.visible === false ? 'a-pill-danger' : 'a-pill-ok'}`}>
                       {product.visible === false ? 'Yashirin' : 'Ko‘rinadi'}
                     </span>
-                  </td>
-                  <td className="text-sm">
-                    {product.uzumUrl ? (
-                      <span className="a-pill" style={{ color: '#7B68EE', background: 'rgba(123,104,238,.14)' }}>
-                        {uzumStats[product.id]?.count || 0} klik
-                      </span>
-                    ) : (
-                      <span className="a-faint">—</span>
-                    )}
                   </td>
                   <td className="text-sm">
                     <div className="flex gap-2">

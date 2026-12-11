@@ -61,10 +61,10 @@ const row = (over = {}) => {
     category_name: 'Choyshablar', image: 'a.jpg', images: ['a.jpg', 'b.jpg'], stock: 5, weight: 1.2,
     badge: null, material: 'Paxta', colors: ['Oq'], sizes: ['Katta'], tags: ['choyshab'],
     variants: [{ variant_id: 'v1', color: 'Oq', size: 'Katta', stock: 5, price: 0, barcode: '111', volume_pricing: null }],
-    volume_pricing: [{ min_qty: 5, max_qty: null, price: 90000 }], barcode: '4700', uzum_url: null,
+    volume_pricing: [{ min_qty: 5, max_qty: null, price: 90000 }], barcode: '4700',
     a_plus_content: null, visible: true, updated_at: 'T1', ...over
   };
-  return { ...r, category: r.category_name, originalPrice: r.original_price, uzumUrl: r.uzum_url, aPlusContent: r.a_plus_content };
+  return { ...r, category: r.category_name, originalPrice: r.original_price, aPlusContent: r.a_plus_content };
 };
 // What the admin catalog holds: get_essential_data(lightweight) without description/images/A+
 const light = (r) => { const { description, images, a_plus_content, aPlusContent, ...rest } = r; return rest; };

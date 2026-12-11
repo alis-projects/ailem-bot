@@ -5,6 +5,11 @@ import { sortCategories } from '../../utils/categories';
 import { withReviewStats } from '../../utils/reviewStats';
 import { PUBLIC_REVIEW_COLUMNS } from './shared';
 
+// Older database RPCs still return this legacy column.
+function withoutMarketplaceLink({ uzum_url, ...product }) {
+  return product;
+}
+
 // ============================================
 // COMBINED RPC — single round-trip for essential data
 // ============================================
@@ -21,13 +26,12 @@ export const essentialDataAPI = {
 
     // Map products to match app field names
     const products = (data.products || []).map(product => ({
-      ...product,
+      ...withoutMarketplaceLink(product),
       category: product.category_name,
       originalPrice: product.original_price,
       reviewCount: product.review_count,
       variants: product.variants || [],
       ...(product.a_plus_content !== undefined && { aPlusContent: product.a_plus_content }),
-      ...(product.uzum_url !== undefined && { uzumUrl: product.uzum_url }),
     }));
 
     // Map reviews to match app field names
@@ -311,13 +315,12 @@ export const productsAPI = {
       const productReviews = reviews?.filter(r => r.product_id === product.id) || [];
 
       return withReviewStats({
-        ...product,
+        ...withoutMarketplaceLink(product),
         category: product.category_name,
         originalPrice: product.original_price,
         reviewCount: product.review_count,
         variants: product.variants || [],
         ...(product.a_plus_content !== undefined && { aPlusContent: product.a_plus_content }),
-        ...(product.uzum_url !== undefined && { uzumUrl: product.uzum_url }),
         reviews: productReviews.map(r => ({
           id: r.id,
           userName: r.user_name,
@@ -356,11 +359,10 @@ export const productsAPI = {
     // Map database fields to match app expectations
     // (rating / reviewCount from the approved reviews below)
     return withReviewStats({
-      ...data,
+      ...withoutMarketplaceLink(data),
       category: data.category_name,
       originalPrice: data.original_price,
       aPlusContent: data.a_plus_content,
-      uzumUrl: data.uzum_url,
       variants: data.variants || [],
       reviews: (reviews || []).map(r => ({
         id: r.id,
@@ -399,7 +401,6 @@ export const productsAPI = {
       tags: product.tags || [],
       variants: product.variants || [],
       barcode: product.barcode || null,
-      uzum_url: product.uzumUrl || null,
       a_plus_content: product.aPlusContent || null,
       rating: 0,
       review_count: 0
@@ -414,12 +415,11 @@ export const productsAPI = {
 
     // Map database fields back to match app expectations
     return {
-      ...data,
+      ...withoutMarketplaceLink(data),
       category: data.category_name,
       originalPrice: data.original_price,
       reviewCount: data.review_count,
       variants: data.variants || [],
-      uzumUrl: data.uzum_url,
       aPlusContent: data.a_plus_content,
       reviews: []
     };
@@ -448,7 +448,6 @@ export const productsAPI = {
     if (updates.variants !== undefined) dbUpdates.variants = updates.variants;
     if (updates.volume_pricing !== undefined) dbUpdates.volume_pricing = updates.volume_pricing;
     if (updates.barcode !== undefined) dbUpdates.barcode = updates.barcode;
-    if (updates.uzumUrl !== undefined) dbUpdates.uzum_url = updates.uzumUrl;
     if (updates.aPlusContent !== undefined) dbUpdates.a_plus_content = updates.aPlusContent;
 
     // Wrap in try-catch with manual timeout tracking
@@ -489,11 +488,10 @@ export const productsAPI = {
       // from the approved reviews, like getAll / getById (products.rating /
       // review_count are not kept up to date: a save showed 0 stars).
       return withReviewStats({
-        ...data,
+        ...withoutMarketplaceLink(data),
         category: data.category_name,
         originalPrice: data.original_price,
         variants: data.variants || [],
-        uzumUrl: data.uzum_url,
         aPlusContent: data.a_plus_content,
         reviews: (reviews || []).map(r => ({
           id: r.id,
@@ -531,12 +529,11 @@ export const productsAPI = {
 
     // Map database fields back to app format
     return {
-      ...data,
+      ...withoutMarketplaceLink(data),
       category: data.category_name,
       originalPrice: data.original_price,
       reviewCount: data.review_count,
       variants: data.variants || [],
-      uzumUrl: data.uzum_url,
       aPlusContent: data.a_plus_content
     };
   },

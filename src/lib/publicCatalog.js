@@ -4,7 +4,7 @@ import { jsonNum } from './referralRate';
 
 const VISIBLE = 'visible.is.null,visible.eq.true';
 const CATEGORY_COLUMNS = 'id, name, image, visible, sort_order, created_at';
-const PRODUCT_COLUMNS = 'id, name, price, original_price, image, stock, weight, category_name, material, colors, sizes, tags, badge, variants, uzum_url, created_at, description, images, a_plus_content';
+const PRODUCT_COLUMNS = 'id, name, price, original_price, image, stock, weight, category_name, material, colors, sizes, tags, badge, variants, created_at, description, images, a_plus_content';
 const REVIEW_COLUMNS = 'id, user_name, rating, comment, images, verified, created_at, approved';
 
 const array = value => Array.isArray(value) ? value : [];
@@ -48,7 +48,6 @@ function publicProduct(row, reviews, category) {
     colors: strings(row.colors),
     sizes: strings(row.sizes),
     tags: strings(row.tags),
-    uzumUrl: row.uzum_url ?? null,
     createdAt: row.created_at ?? null,
     variants: array(row.variants).filter(isRecord).map(publicVariant),
     rating,

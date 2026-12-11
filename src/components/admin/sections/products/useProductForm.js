@@ -166,7 +166,6 @@ export function useProductForm({ products, orders, addProduct, updateProduct, co
         // Keep saved variant fields verbatim, including legacy bulk prices.
         variants: formData.variants || [],
         barcode: formData.barcode || null,
-        uzumUrl: formData.uzumUrl || null,
         aPlusContent: formData.aPlusContent || null
       };
 

@@ -1,7 +1,6 @@
-import { Star, Heart, ShoppingCart, ExternalLink } from 'lucide-react';
+import { Star, Heart, ShoppingCart } from 'lucide-react';
 import { t } from "../../utils/translation-fallback";
 import { formatPrice, calculateDiscountPercentage, getColorHex } from '../../utils/helpers';
-import { uzumClicksAPI } from '../../services/api';
 import { isProductAvailable } from '../../utils/variants';
 import { memo, useRef, useState, useEffect } from 'react';
 import { approvedReviewStats, formatRating } from '../../utils/reviewStats';
@@ -156,23 +155,6 @@ const ProductCard = memo(({ product, onView, isFavorite, onToggleFavorite, onQui
             >
               <ShoppingCart className="w-5 h-5" />
             </button>
-          )}
-
-          {/* UZUM Marketplace Link */}
-          {product.uzumUrl && (
-            <a
-              href={product.uzumUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              onClick={(e) => {
-                e.stopPropagation();
-                uzumClicksAPI.track(product.id);
-              }}
-              className="flex-1 flex items-center justify-center gap-1 bg-[#5B4FC4] text-white py-2 rounded-lg text-sm font-semibold hover:bg-[#4C3FB0] transition-colors"
-            >
-              <ExternalLink className="w-4 h-4" />
-              <span>UZUM</span>
-            </a>
           )}
         </div>
       </div>

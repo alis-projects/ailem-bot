@@ -232,7 +232,7 @@ components:
         sortOrder: { type: integer, nullable: true }
     ProductSummary:
       type: object
-      required: [id, name, category, price, originalPrice, image, stock, weight, badge, material, colors, sizes, tags, uzumUrl, createdAt, variants, rating, reviewCount]
+      required: [id, name, category, price, originalPrice, image, stock, weight, badge, material, colors, sizes, tags, createdAt, variants, rating, reviewCount]
       properties:
         id: { type: string, format: uuid }
         name: { type: string }
@@ -247,7 +247,6 @@ components:
         colors: { type: array, items: { type: string } }
         sizes: { type: array, items: { type: string } }
         tags: { type: array, items: { type: string } }
-        uzumUrl: { type: string, nullable: true }
         createdAt: { type: string, format: date-time, nullable: true }
         variants:
           type: array

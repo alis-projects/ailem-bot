@@ -16,7 +16,6 @@
 | `api/storage.js` | `storageAPI` and storage path helpers |
 | `api/walkInCustomers.js` | `walkInCustomersAPI` |
 | `api/stockNotifications.js` | `stockNotificationsAPI`, `subscriptionMatches` |
-| `api/uzumClicks.js` | `uzumClicksAPI` |
 | `api/shared.js` | `fetchAllRows`, `PUBLIC_REVIEW_COLUMNS` |
 
 ## Order and cart amounts (server)

@@ -279,18 +279,6 @@ export default function ProductForm({ categories, form }) {
           <p className="a-faint text-xs mt-1">Kassir skaneri uchun mahsulot shtrix-kodi</p>
         </div>
 
-        <div>
-          <label className="a-muted" style={{ display: 'block', fontSize: 12.5, fontWeight: 500, marginBottom: 8 }}>UZUM havola</label>
-          <input
-            type="url"
-            value={formData.uzumUrl}
-            onChange={(e) => setFormData(prev => ({ ...prev, uzumUrl: e.target.value }))}
-            className="a-input"
-            placeholder="https://uzum.uz/uz/product/..."
-          />
-          <p className="a-faint text-xs mt-1">UZUM marketplace sahifasi havolasi</p>
-        </div>
-
         <ProductVariantsEditor formData={formData} setFormData={setFormData} formErrors={formErrors} editingProduct={editingProduct} actions={variantActions} />
 
         <ProductGallery gallery={gallery} error={formErrors.images} />

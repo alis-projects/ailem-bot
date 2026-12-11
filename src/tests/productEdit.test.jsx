@@ -83,7 +83,7 @@ const dbRow = (over = {}) => ({
   id: 'p1', name: 'Choyshab', description: DESC, price: 100000, original_price: null,
   category_name: 'Choyshablar', image: IMG1, images: [IMG1, IMG2], stock: 5, weight: 1.2,
   badge: null, material: 'Paxta', colors: [], sizes: [], tags: ['choyshab'], variants: [],
-  volume_pricing: null, barcode: null, uzum_url: null, a_plus_content: APLUS, visible: true,
+  volume_pricing: null, barcode: null, a_plus_content: APLUS, visible: true,
   ...over
 });
 
@@ -91,7 +91,7 @@ const dbRow = (over = {}) => ({
 // omits description, images and a_plus_content.
 const lightweight = (row) => {
   const { description, images, a_plus_content, ...rest } = row;
-  return { ...rest, category: row.category_name, originalPrice: row.original_price, uzumUrl: row.uzum_url, variants: row.variants || [] };
+  return { ...rest, category: row.category_name, originalPrice: row.original_price, variants: row.variants || [] };
 };
 
 function renderSection() {
@@ -225,7 +225,10 @@ describe('Admin product edit keeps fields that were not changed', () => {
     expect(m.db.products.get('p1').stock).toBe(5);
   });
 
-  test('changing only stock keeps description, both images and A+ content in the database', async () => {
+  test('changing only stock keeps existing product data including its retired marketplace link', async () => {
+    const legacyUrl = 'https://example.test/legacy-marketplace';
+    m.db.products.set('p1', dbRow({ uzum_url: legacyUrl }));
+    expect(await productsAPI.getById('p1')).not.toHaveProperty('uzum_url');
     const ctx = renderSection();
     fireEvent.click(editButtonFor('Choyshab'));
 
@@ -246,6 +249,8 @@ describe('Admin product edit keeps fields that were not changed', () => {
     expect(row.a_plus_content).toEqual(APLUS);
     expect(row.material).toBe('Paxta');
     expect(row.weight).toBe(1.2);
+    expect(row.uzum_url).toBe(legacyUrl);
+    expect(ctx.updateProduct.mock.calls[0][1]).not.toHaveProperty('uzumUrl');
   });
 
   test('journal write fails (the whole RPC is rolled back): product unchanged, the form keeps the edits and the photo list; retry saves once', async () => {

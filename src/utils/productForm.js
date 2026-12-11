@@ -21,7 +21,6 @@ export const emptyProductForm = () => ({
   sizes: '',
   tags: '',
   barcode: '',
-  uzumUrl: '',
   inStock: true,
   variants: [],
   aPlusContent: null
@@ -68,7 +67,6 @@ export const productToForm = (product, { copy = false } = {}) => {
     sizes: axisText(product.sizes, product.variants, 'size'),
     tags: product.tags ? product.tags.join(', ') : '',
     barcode: copy ? '' : (product.barcode || ''),
-    uzumUrl: product.uzumUrl || '',
     inStock: product.inStock !== false,
     variants,
     aPlusContent: product.aPlusContent || product.a_plus_content || null
