@@ -59,6 +59,7 @@ describe.skipIf(!enabled)('storefront read routes on local Supabase', () => {
       category_name: product.visible ? categoryHidden.name : categoryVisible.name,
       description: '<p>test description</p>',
       barcode: 'private-product-barcode',
+      uzum_url: 'https://example.test/retired-marketplace-link',
       variants: [{
         color: 'Oq', size: '50x70', price: '98000', stock: 5,
         barcode: 'private-variant-barcode', sku: 'internal sku', volume_pricing: []
@@ -120,7 +121,7 @@ describe.skipIf(!enabled)('storefront read routes on local Supabase', () => {
     expect(catalog.categories).toContainEqual(expect.objectContaining({ id: categoryVisible.id }));
     expect((await (await getCategories(request())).json()).categories).toEqual(catalog.categories);
     expect(JSON.stringify(catalog)).not.toContain(categoryHidden.name);
-    expect(JSON.stringify(catalog)).not.toMatch(/barcode|volume_pricing/);
+    expect(JSON.stringify(catalog)).not.toMatch(/barcode|volume_pricing|uzumUrl|uzum_url/);
 
     const detail = await getProduct(request(), productContext(productVisible.id.toUpperCase()));
     expect(detail.status).toBe(200);
@@ -130,7 +131,7 @@ describe.skipIf(!enabled)('storefront read routes on local Supabase', () => {
       aPlusContent: { modules: [{ type: 'text', content: 'visible' }] }
     });
     expect(product.reviews).toEqual([expect.objectContaining({ rating: 5, comment: 'approved test' })]);
-    expect(JSON.stringify(product)).not.toMatch(/barcode|volume_pricing|order_id|user_id/);
+    expect(JSON.stringify(product)).not.toMatch(/barcode|volume_pricing|order_id|user_id|uzumUrl|uzum_url/);
 
     for (const missing of [productHidden.id, id(), 'invalid']) {
       const response = await getProduct(request({ Authorization: 'Bearer invalid' }), productContext(missing));

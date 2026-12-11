@@ -77,7 +77,7 @@ const dbRow = (over = {}) => ({
   id: 'p1', name: 'Choyshab', description: DESC, price: 100000, original_price: null,
   category_name: 'Choyshablar', image: IMG1, images: [IMG1, IMG2], stock: 5, weight: 1.2,
   badge: null, material: 'Paxta', colors: [], sizes: [], tags: ['choyshab'], variants: [],
-  volume_pricing: null, barcode: null, uzum_url: null, a_plus_content: APLUS, visible: true,
+  volume_pricing: null, barcode: null, a_plus_content: APLUS, visible: true,
   ...over
 });
 
@@ -85,7 +85,7 @@ const dbRow = (over = {}) => ({
 // omits description, images and a_plus_content.
 const lightweight = (row) => {
   const { description, images, a_plus_content, ...rest } = row;
-  return { ...rest, category: row.category_name, originalPrice: row.original_price, uzumUrl: row.uzum_url, variants: row.variants || [] };
+  return { ...rest, category: row.category_name, originalPrice: row.original_price, variants: row.variants || [] };
 };
 
 function renderSection() {

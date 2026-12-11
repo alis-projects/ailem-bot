@@ -7,12 +7,12 @@
 const PRODUCT_AUDIT_FIELDS = [
   'name', 'description', 'price', 'original_price', 'category_name', 'image', 'images',
   'stock', 'weight', 'badge', 'material', 'colors', 'sizes', 'tags', 'variants',
-  'volume_pricing', 'barcode', 'uzum_url', 'a_plus_content', 'visible'
+  'volume_pricing', 'barcode', 'a_plus_content', 'visible'
 ];
 
 // The app maps some columns to camelCase; accept both shapes
 const FROM_APP = {
-  original_price: 'originalPrice', category_name: 'category', uzum_url: 'uzumUrl',
+  original_price: 'originalPrice', category_name: 'category',
   a_plus_content: 'aPlusContent', image: 'imageUrl'
 };
 
