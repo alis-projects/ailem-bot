@@ -29,7 +29,6 @@ import { generateVariants, updateVariantStock, updateVariantImage, updateVariant
 import { storageAPI } from '../../../services/api';
 import { useAdminSetting } from '../../../hooks/useAdminSetting';
 import { notifyUserOrderStatus, notifyReferrerReward, notifyAdminLowStock } from '../../../services/telegram';
-import { notifyProductBackInStock } from '../../../services/stockNotifications';
 import { printShippingLabel, printMultipleLabels } from '../../../utils/shippingLabel';
 import { printPackingSlip, printMultiplePackingSlips } from '../../../utils/packingSlip';
 import { supabase } from '../../../lib/supabase';

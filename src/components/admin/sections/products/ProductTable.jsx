@@ -1,10 +1,10 @@
 import { useMemo, useState } from 'react';
-import { Copy, Edit, Eye, EyeOff, Search, Send, Trash2 } from 'lucide-react';
+import { Copy, Edit, Eye, EyeOff, Search, Trash2 } from 'lucide-react';
 import { formatPrice } from '../../../../utils/helpers';
 import { getTotalVariantStock } from '../../../../utils/variants';
 
 export default function ProductTable({
-  products, categories, onToggleVisibility, onNotifyNewProduct, onEdit, onDuplicate, onDelete
+  products, categories, onToggleVisibility, onEdit, onDuplicate, onDelete
 }) {
   const [searchQuery, setSearchQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('');
@@ -180,20 +180,6 @@ export default function ProductTable({
                         title={product.visible === false ? 'Ko\'rsatish' : 'Yashirish'}
                       >
                         {product.visible === false ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                      </button>
-                      <button
-                        onClick={() => onNotifyNewProduct(product, true)}
-                        style={{ color: '#9F8FEE' }}
-                        title="Test yuborish (faqat o'zim)"
-                      >
-                        <Send className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        onClick={() => onNotifyNewProduct(product)}
-                        style={{ color: '#7B68EE' }}
-                        title="Hammaga yuborish"
-                      >
-                        <Send className="w-4 h-4" />
                       </button>
                       <button
                         onClick={() => onEdit(product)}

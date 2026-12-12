@@ -7,7 +7,6 @@ import { ownVariantPrice, effectiveVariantPrice, getVariantPrice, getVariantPric
 import { priceOrder, SELF_PICKUP_COURIER } from '../lib/orderPricing';
 import { formatPrice } from '../utils/helpers';
 
-vi.mock('../services/api', () => ({ stockNotificationsAPI: { isSubscribed: vi.fn().mockResolvedValue(false) } }));
 vi.mock('../context/ToastContext', () => ({ useToast: () => ({ success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() }) }));
 vi.mock('./../components/product/APlusContent', () => ({ default: () => null }));
 

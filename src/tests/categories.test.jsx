@@ -36,7 +36,6 @@ vi.mock('../services/auditLog', () => ({
   AUDIT_ACTIONS: { CATEGORY_CREATE: 'category.create', CATEGORY_UPDATE: 'category.update', CATEGORY_DELETE: 'category.delete', CATEGORY_VISIBILITY: 'category.visibility', CATEGORY_REORDER: 'category.reorder' }
 }));
 vi.mock('../services/telegram', () => ({ notifyUserOrderStatus: vi.fn(), notifyReferrerReward: vi.fn(), notifyAdminLowStock: vi.fn() }));
-vi.mock('../services/stockNotifications', () => ({ notifyProductBackInStock: vi.fn() }));
 vi.mock('../context/ToastContext', () => ({ useToast: () => m.toast }));
 vi.mock('../context/ConfirmContext', () => ({ useConfirm: () => m.confirm }));
 vi.mock('next/dynamic', () => ({ default: () => () => null }));

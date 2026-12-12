@@ -23,7 +23,7 @@ Quick stats: total revenue, pending orders, total users, recent activity.
 
 ### ProductsSection
 Full CRUD with:
-- `products/ProductTable.jsx` owns the filters, click counts and row actions. `products/useProductNotifications.js` sends Telegram notifications.
+- `products/ProductTable.jsx` owns the filters and row actions.
 - `products/useProductForm.js` owns the draft, save, copy and exit guards. `ProductForm` renders the fields and delegates variants and gallery to their own components and hooks.
 - **Unsaved edits**: switching sections, signing out or using browser Back offers to save, discard or stay. The section stays open if the save fails or a save or gallery upload is still in progress. Reloading or closing the tab with unsaved work triggers the browser's native warning.
 - **Variants**: color + size combinations; each variant has independent `stock`, `price`, `image`, `sku`, `barcode`, `weight`
@@ -33,11 +33,6 @@ Full CRUD with:
 - **Visibility toggle**: Eye/EyeOff — green = visible, gray = hidden
   - Button order: Visibility | Edit | Duplicate | Delete
   - Toast: `"Mahsulot ko'rsatildi"` / `"Mahsulot yashirildi"`
-- **New Product Notification** (Telegram):
-  - Small Send icon: **test mode** — sends to admin only (chat ID from localStorage `admin_telegram_chat_id`, default `8370090674`)
-  - Regular Send icon: **full mode** — sends to all users with confirmation showing count
-  - Uses `sendTelegramPhoto()` + `notifyAllUsersNewProduct()` from `telegram.js`
-  - 50ms delay per message (Telegram rate limit ~30 msgs/sec)
 - **Storage cleanup on delete**: removes all images from Supabase Storage (non-blocking, `Promise.allSettled`)
 - CSV export, barcode support
 
@@ -72,7 +67,7 @@ POS customer records (cash/walk-in sales). Search, SMS campaign export.
 Revenue metrics, 7-day chart, order breakdown by status, month-over-month growth.
 
 ### StockRequestsSection
-Back-in-stock requests — notify waiting users via Telegram.
+Read-only list of saved back-in-stock requests.
 
 ### BonusSettingsSection
 Configure referral commission % and purchase bonus % (stored in `settings` table as `bonus_config`).
