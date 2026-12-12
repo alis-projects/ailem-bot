@@ -23,6 +23,25 @@ const normalizeFavorites = (value) => {
   return Array.from(unique);
 };
 
+async function mergeGuestFavorites(account) {
+  const saved = normalizeFavorites(account.favorites);
+  const guest = normalizeFavorites(loadFromLocalStorage('favorites', [])).slice(0, 500);
+  if (!guest.length) return saved;
+
+  try {
+    const merged = await usersAPI.mergeGuestFavorites(guest);
+    if (merged?.id !== account.id) return saved;
+    const submitted = new Set(guest);
+    const remaining = normalizeFavorites(loadFromLocalStorage('favorites', [])).filter(id => !submitted.has(id));
+    if (remaining.length) saveToLocalStorage('favorites', remaining);
+    else removeFromLocalStorage('favorites');
+    return normalizeFavorites(merged.favorites);
+  } catch (error) {
+    console.error('Failed to merge guest favorites:', error);
+    return saved;
+  }
+}
+
 export const UserProvider = ({ children }) => {
   const [user, setUser] = useState(null);
   const [favorites, setFavorites] = useState([]); // Start empty, load from Supabase
@@ -60,10 +79,10 @@ export const UserProvider = ({ children }) => {
         // cookie) — customers never read `users` directly.
         try {
           const dbUser = await usersAPI.getSelf();
-          if (dbUser) {
-            const dbFavorites = normalizeFavorites(dbUser.favorites || []);
+          if (dbUser?.id === cachedUser.id) {
+            const dbFavorites = await mergeGuestFavorites(dbUser);
+            if (loadFromLocalStorage('cachedUser')?.id !== cachedUser.id) return;
             setFavorites(dbFavorites);
-            removeFromLocalStorage('favorites');
 
             // Update cached user with latest data from DB
             const updatedUser = {
@@ -157,13 +176,10 @@ export const UserProvider = ({ children }) => {
         isGuest: false
       };
 
+      const dbFavorites = await mergeGuestFavorites(appUser);
       setUser(loggedInUser);
       saveToLocalStorage('cachedUser', loggedInUser);
-
-      // Load favorites from server response or fetch from DB
-      const dbFavorites = normalizeFavorites(appUser.favorites || []);
       setFavorites(dbFavorites);
-      removeFromLocalStorage('favorites');
 
       // Merge guest cart with server cart
       if (guestCart.length > 0) {
@@ -203,7 +219,6 @@ export const UserProvider = ({ children }) => {
     // End the server-verified session too (httpOnly cookie)
     fetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
     removeFromLocalStorage('cachedUser');
-    removeFromLocalStorage('favorites');
     removeFromLocalStorage('cart');
 
     const guestUser = {
@@ -219,7 +234,7 @@ export const UserProvider = ({ children }) => {
     };
 
     setUser(guestUser);
-    setFavorites([]);
+    setFavorites(normalizeFavorites(loadFromLocalStorage('favorites', [])));
   }, []);
 
   const setReferredBy = useCallback(async (referralCode) => {
@@ -252,7 +267,6 @@ export const UserProvider = ({ children }) => {
         usersAPI.updateFavorites(currentUser.id, updatedFavorites)
           .catch(err => {
             console.error('Failed to sync favorites to Supabase:', err);
-            saveToLocalStorage('favorites', updatedFavorites);
           });
       } else {
         saveToLocalStorage('favorites', updatedFavorites);

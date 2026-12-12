@@ -14,10 +14,10 @@ const MAX_JSON_BYTES = 64 * 1024;
 const PHONE_RE = /^\+?\d{7,15}$/;
 
 
-// Validate the patch; only these four fields, nothing else is accepted.
+// Validate the allowed customer profile changes.
 export function validatePatch(body) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) return { error: 'BAD_REQUEST' };
-  const allowed = ['cart', 'favorites', 'phone', 'referredBy'];
+  const allowed = ['cart', 'favorites', 'guestFavorites', 'phone', 'referredBy'];
   const keys = Object.keys(body);
   if (!keys.length || keys.some(k => !allowed.includes(k))) return { error: 'BAD_REQUEST' };
   const out = {};
@@ -27,11 +27,13 @@ export function validatePatch(body) {
     if (JSON.stringify(body.cart).length > MAX_JSON_BYTES) return { error: 'BAD_CART' };
     out.cart = body.cart;
   }
-  if ('favorites' in body) {
-    const f = body.favorites;
+  if ('favorites' in body && 'guestFavorites' in body) return { error: 'BAD_FAVORITES' };
+  for (const field of ['favorites', 'guestFavorites']) {
+    if (!(field in body)) continue;
+    const f = body[field];
     if (!Array.isArray(f) || f.length > MAX_FAVORITES) return { error: 'BAD_FAVORITES' };
     if (f.some(x => !((typeof x === 'string' && x.length > 0 && x.length <= 64) || Number.isInteger(x)))) return { error: 'BAD_FAVORITES' };
-    out.favorites = [...new Set(f.map(String))];
+    out[field] = [...new Set(f.map(String))];
   }
   if ('phone' in body) {
     const p = typeof body.phone === 'string' ? body.phone.replace(/[\s()-]/g, '') : '';

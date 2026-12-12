@@ -99,6 +99,10 @@ export const usersAPI = {
   },
 
   // The signed-in customer's own favorites / cart (through /api/me)
+  async mergeGuestFavorites(guestFavorites) {
+    return this.updateSelf({ guestFavorites });
+  },
+
   async updateFavorites(_userId, favorites) {
     return this.updateSelf({ favorites });
   },

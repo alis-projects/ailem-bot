@@ -92,7 +92,7 @@ describe.skipIf(!enabled)('users protection (local)', () => {
   });
 
   test('S2 self-registered outsider: sees no users, cannot change bonus, admin RPCs refuse', async () => {
-    const r = await outsider.from('users').select('id', { count: 'exact', head: true });
+    const r = await outsider.from('users').select('id', { count: 'exact' }).limit(1);
     expect(r.count).toBe(0);
     const updateBonus = await outsider.from('users').update({ bonus_points: 777777 }).eq('id', A);
     expect(updateBonus.error, 'direct bonus update').toMatchObject({ code: '42501' });
@@ -166,6 +166,27 @@ describe.skipIf(!enabled)('users protection (local)', () => {
     expect((await call('/api/me', { cookie: cookieA })).json.user.referred_by).toBeNull();
     // a forged cookie is a stranger
     expect((await call('/api/me', { cookie: cookieA.replace(/.$/, c => (c === 'A' ? 'B' : 'A')) })).status).toBe(401);
+  });
+
+  test('guest favorites extend the saved list with visible existing products only', async () => {
+    expect((await anon.rpc('merge_customer_guest_favorites', { p_user_id: B, p_favorites: [productId] })).error?.code).toBe('42501');
+    const { data: product } = await service.from('products').select('category_name,image').eq('id', productId).single();
+    const { data: hidden, error } = await service.from('products').insert({
+      ...product, name: `${tag} hidden`, price: 1000, stock: 1, visible: false, variants: []
+    }).select('id').single();
+    expect(error).toBeNull();
+    try {
+      const missing = crypto.randomUUID();
+      const existing = crypto.randomUUID();
+      expect((await call('/api/me', { method: 'PATCH', cookie: cookieB, body: { favorites: [existing] } })).status).toBe(200);
+      const body = { guestFavorites: [hidden.id, productId, existing, missing, productId] };
+      const merged = await call('/api/me', { method: 'PATCH', cookie: cookieB, body });
+      expect(merged.status).toBe(200);
+      expect(merged.json.user.favorites).toEqual([existing, productId]);
+      expect((await call('/api/me', { method: 'PATCH', cookie: cookieB, body })).json.user.favorites).toEqual([existing, productId]);
+    } finally {
+      await service.from('products').delete().eq('id', hidden.id);
+    }
   });
 
   test('S5 orders: own list by session; status by ref — full for the owner, no delivery details for others', async () => {
