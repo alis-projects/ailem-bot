@@ -4,12 +4,14 @@ import {
   CheckCircle, Clock, Truck, Users as UsersIcon, Gift, AlertTriangle
 } from 'lucide-react';
 import { AdminContext } from '../../../context/AdminContext';
+import { useAdminSetting } from '../../../hooks/useAdminSetting';
 import { formatPrice } from '../../../utils/helpers';
 import { calculateAnalytics, getRevenueChartData } from '../../../utils/analytics';
 
 const AnalyticsSection = () => {
   const { orders, users, products } = useContext(AdminContext);
-  const analytics = calculateAnalytics(orders, users, products);
+  const { saved: threshold } = useAdminSetting('inventory');
+  const analytics = calculateAnalytics(orders, users, products, { lowStockThreshold: threshold ?? undefined });
   const chartData = getRevenueChartData(orders);
 
   return (
@@ -253,12 +255,12 @@ const AnalyticsSection = () => {
               <div className="space-y-2">
                 {analytics.outOfStockProducts > 0 && (
                   <p className="a-muted">
-                    <strong style={{ color: 'var(--text)' }}>{analytics.outOfStockProducts}</strong> ta mahsulot tugagan
+                    <strong style={{ color: 'var(--text)' }}>{analytics.outOfStockProducts}</strong> ta pozitsiya tugagan
                   </p>
                 )}
                 {analytics.lowStockProducts > 0 && (
                   <p className="a-muted">
-                    <strong style={{ color: 'var(--text)' }}>{analytics.lowStockProducts}</strong> ta mahsulot kam qoldi (≤ {analytics.lowStockThreshold} dona)
+                    <strong style={{ color: 'var(--text)' }}>{analytics.lowStockProducts}</strong> ta pozitsiya kam qoldi (≤ {analytics.lowStockThreshold} dona)
                   </p>
                 )}
               </div>

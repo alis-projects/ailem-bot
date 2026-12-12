@@ -1,6 +1,8 @@
 import { useMemo, useState } from 'react';
 import { Copy, Edit, Eye, EyeOff, Search, Trash2 } from 'lucide-react';
 import { formatPrice } from '../../../../utils/helpers';
+import { useAdminSetting } from '../../../../hooks/useAdminSetting';
+import { DEFAULT_LOW_STOCK_THRESHOLD, inventoryPositions } from '../../../../utils/inventory';
 import { getTotalVariantStock } from '../../../../utils/variants';
 
 export default function ProductTable({
@@ -9,6 +11,8 @@ export default function ProductTable({
   const [searchQuery, setSearchQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('');
   const [stockFilter, setStockFilter] = useState('');
+  const { saved } = useAdminSetting('inventory');
+  const threshold = saved ?? DEFAULT_LOW_STOCK_THRESHOLD;
   // Filtered products based on search and filters
   const filteredProducts = useMemo(() => {
     if (!products || !Array.isArray(products)) {
@@ -24,19 +28,16 @@ export default function ProductTable({
 
       let matchesStock = true;
       if (stockFilter) {
-        const stock = product.variants && product.variants.length > 0
-          ? getTotalVariantStock(product.variants)
-          : (product.stock || 0);
-
+        const positions = inventoryPositions(product);
         switch (stockFilter) {
           case 'in_stock':
-            matchesStock = stock > 10;
+            matchesStock = positions.every(({ stock }) => stock > threshold);
             break;
           case 'low_stock':
-            matchesStock = stock > 0 && stock <= 10;
+            matchesStock = positions.some(({ stock }) => stock > 0 && stock <= threshold);
             break;
           case 'out_of_stock':
-            matchesStock = stock === 0;
+            matchesStock = positions.some(({ stock }) => stock <= 0);
             break;
           default:
             matchesStock = true;
@@ -45,7 +46,7 @@ export default function ProductTable({
 
       return matchesSearch && matchesCategory && matchesStock;
     });
-  }, [products, searchQuery, categoryFilter, stockFilter]);
+  }, [products, searchQuery, categoryFilter, stockFilter, threshold]);
 
   return (
     <>

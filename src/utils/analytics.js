@@ -6,7 +6,7 @@
  * Revenue counts orders the shop has (approved, shipped, delivered and POS
  * «completed»); refunded / rejected / pending never count.
  */
-import { getTotalVariantStock } from './variants';
+import { DEFAULT_LOW_STOCK_THRESHOLD, inventoryStatus } from './inventory';
 
 const TASHKENT_OFFSET_MS = 5 * 60 * 60 * 1000;
 const REVENUE_STATUSES = ['approved', 'shipped', 'delivered', 'completed'];
@@ -29,12 +29,6 @@ export function tashkentPeriods(now = new Date()) {
 }
 const orderTime = (order) => new Date(order.createdAt || order.created_at || order.date);
 
-// stock of a product: its variants' total when it has variants (the form
-// keeps products.stock at 0 for them), else products.stock
-export const productStock = (p) => (Array.isArray(p?.variants) && p.variants.length > 0
-  ? getTotalVariantStock(p.variants)
-  : (Number(p?.stock) || 0));
-
 /**
  * Calculate sales analytics from orders
  * @param {Array} orders - Array of all orders
@@ -42,7 +36,7 @@ export const productStock = (p) => (Array.isArray(p?.variants) && p.variants.len
  * @param {Array} products - Array of all products
  * @returns {Object} Analytics data
  */
-export const calculateAnalytics = (orders = [], users = [], products = [], { now = new Date(), lowStockThreshold = 10 } = {}) => {
+export const calculateAnalytics = (orders = [], users = [], products = [], { now = new Date(), lowStockThreshold = DEFAULT_LOW_STOCK_THRESHOLD } = {}) => {
   // Filter out demo/test orders if needed
   // POS sales have no userId — they are real orders too
   const realOrders = orders.filter(order => !String(order.userId || '').startsWith('demo-'));
@@ -178,9 +172,7 @@ export const calculateAnalytics = (orders = [], users = [], products = [], { now
 
   // Product metrics
   const totalProducts = products.length;
-  // variant products by their variants' stock; «kam qoldi» excludes «tugagan»
-  const lowStockProducts = products.filter(p => { const s = productStock(p); return s > 0 && s <= lowStockThreshold; });
-  const outOfStockProducts = products.filter(p => productStock(p) <= 0);
+  const { lowStock: lowStockProducts, outOfStock: outOfStockProducts } = inventoryStatus(products, lowStockThreshold);
 
   // Growth: this month so far vs the WHOLE previous month (its last day was
   // left out before: the range ended at 00:00 of that day)

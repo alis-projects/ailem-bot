@@ -1,6 +1,6 @@
 // Dashboard / «Tahlil» numbers (admin launch review 2026-11-30)
 import { describe, expect, test, vi } from 'vitest';
-import { calculateAnalytics, getRevenueChartData, tashkentPeriods, productStock } from '../utils/analytics';
+import { calculateAnalytics, getRevenueChartData, tashkentPeriods } from '../utils/analytics';
 import { fetchAllRows } from '../services/api';
 
 vi.mock('../lib/supabase', () => ({ supabase: {} }));
@@ -46,9 +46,8 @@ describe('calculateAnalytics', () => {
       { id: 'c', stock: 50 },
       { id: 'd', stock: 0 }                                            // out
     ];
-    expect(productStock(products[0])).toBe(7);
     const s = calculateAnalytics([], [], products, { now: NOW, lowStockThreshold: 10 });
-    expect([s.lowStockProducts, s.outOfStockProducts]).toEqual([1, 2]);
+    expect([s.lowStockProducts, s.outOfStockProducts]).toEqual([2, 2]);
   });
   test('unknown product name is Uzbek', () => {
     const r = calculateAnalytics([o('2026-12-02T03:00:00Z', 1, 'delivered', { items: [{ productId: 'zz', quantity: 1, price: 1 }] })], [], [], { now: NOW });
