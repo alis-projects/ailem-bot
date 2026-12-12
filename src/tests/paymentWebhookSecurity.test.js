@@ -124,14 +124,12 @@ test.each(['Payme', 'Click'])('%s escapes notification data and keeps Telegram H
     items: [{ productId: '12', productName: 'Choyshab <1>', quantity: 1, price: 10 }],
     courier: 'Yetkazish & olish', delivery_info: { address: '<address>' }, total: 10,
   };
-  const query = {
-    select: () => query, eq: () => query,
-    single: async () => ({ data: { name: 'Choyshab <1>', stock: 1 } }),
-  };
-  db.from.mockReturnValue(query);
+
   db.rpc.mockResolvedValueOnce({ data: {
     result: provider === 'Payme' ? 'performed' : 'completed', order, perform_time: 2000,
-  } });
+  } }).mockResolvedValueOnce({ data: [
+    { id: 1, product_name: 'Choyshab <1>', variant_label: 'Oq / M', kind: 'low', stock: 1 }
+  ] });
 
   const responsePromise = provider === 'Payme'
     ? paymeCall(basic('Paycom', paymeKey), 'PerformTransaction')
@@ -152,8 +150,9 @@ test.each(['Payme', 'Click'])('%s escapes notification data and keeps Telegram H
     .toContain('Choyshab &lt;1&gt;');
   expect(notifications.find(({ text }) => text.includes('Yangi buyurtma'))?.text)
     .toContain('Manzil:</b> &lt;address&gt;');
-  expect(notifications.find(({ text }) => text.includes('Stock Alert'))?.text)
-    .toContain('<b>Choyshab &lt;1&gt;</b>');
+  expect(db.rpc).toHaveBeenLastCalledWith('claim_inventory_alerts');
+  expect(notifications.find(({ text }) => text.includes('Kam zaxira'))?.text)
+    .toContain('<b>Choyshab &lt;1&gt; — Oq / M</b>');
   expect(notifications.find(({ chat_id }) => chat_id === '11')?.text)
     .toContain('Yetkazish &amp; olish');
 });

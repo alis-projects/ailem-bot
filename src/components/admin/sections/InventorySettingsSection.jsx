@@ -3,7 +3,7 @@ import { Bell, Save, BarChart3, AlertCircle, AlertTriangle, RotateCw } from 'luc
 import { AdminContext } from '../../../context/AdminContext';
 import { useAdminSetting } from '../../../hooks/useAdminSetting';
 import { useToast } from '../../../context/ToastContext';
-import { getTotalVariantStock } from '../../../utils/variants';
+import { inventoryStatus } from '../../../utils/inventory';
 
 // whole number 0–1000, else null
 export const parseThreshold = (v) => {
@@ -51,21 +51,7 @@ const InventorySettingsSection = () => {
   const checkInventory = async () => {
     setChecking(true);
     try {
-      const lowStockProducts = [];
-      const outOfStockProducts = [];
-
-      products.forEach(product => {
-        const hasVariants = product.variants && product.variants.length > 0;
-        const stock = hasVariants
-          ? getTotalVariantStock(product.variants)
-          : (product.stock || 0);
-
-        if (stock === 0) {
-          outOfStockProducts.push({ ...product, stock });
-        } else if (stock <= threshold && stock > 0) {
-          lowStockProducts.push({ ...product, stock });
-        }
-      });
+      const { lowStock: lowStockProducts, outOfStock: outOfStockProducts } = stockStatus;
 
       const { notifyAdminLowStockSummary } = await import('../../../services/telegram');
       const result = await notifyAdminLowStockSummary(lowStockProducts, outOfStockProducts);
@@ -85,25 +71,7 @@ const InventorySettingsSection = () => {
     }
   };
 
-  const inventoryStatus = useMemo(() => {
-    const lowStock = [];
-    const outOfStock = [];
-
-    products.forEach(product => {
-      const hasVariants = product.variants && product.variants.length > 0;
-      const stock = hasVariants
-        ? getTotalVariantStock(product.variants)
-        : (product.stock || 0);
-
-      if (stock === 0) {
-        outOfStock.push({ ...product, stock });
-      } else if (stock <= threshold && stock > 0) {
-        lowStock.push({ ...product, stock });
-      }
-    });
-
-    return { lowStock, outOfStock };
-  }, [products, threshold]);
+  const stockStatus = useMemo(() => inventoryStatus(products, threshold), [products, threshold]);
 
   if (!loading && loadError) {
     return (
@@ -186,7 +154,7 @@ const InventorySettingsSection = () => {
               <span className="text-sm" style={{ fontWeight: 500, color: 'var(--danger)' }}>Tugagan</span>
               <AlertCircle className="w-5 h-5" style={{ color: 'var(--danger)' }} />
             </div>
-            <p className="text-3xl mt-2 a-num" style={{ fontWeight: 700, color: 'var(--danger)' }}>{inventoryStatus.outOfStock.length}</p>
+            <p className="text-3xl mt-2 a-num" style={{ fontWeight: 700, color: 'var(--danger)' }}>{stockStatus.outOfStock.length}</p>
             <p className="text-xs mt-1 a-muted">mahsulot mavjud emas</p>
           </div>
 
@@ -195,7 +163,7 @@ const InventorySettingsSection = () => {
               <span className="text-sm" style={{ fontWeight: 500, color: 'var(--warn)' }}>Kam qolgan</span>
               <AlertTriangle className="w-5 h-5" style={{ color: 'var(--warn)' }} />
             </div>
-            <p className="text-3xl mt-2 a-num" style={{ fontWeight: 700, color: 'var(--warn)' }}>{inventoryStatus.lowStock.length}</p>
+            <p className="text-3xl mt-2 a-num" style={{ fontWeight: 700, color: 'var(--warn)' }}>{stockStatus.lowStock.length}</p>
             <p className="text-xs mt-1 a-muted">≤ {threshold} dona qolgan</p>
           </div>
         </div>
@@ -226,18 +194,18 @@ const InventorySettingsSection = () => {
         )}
       </div>
 
-      {(inventoryStatus.outOfStock.length > 0 || inventoryStatus.lowStock.length > 0) && (
+      {(stockStatus.outOfStock.length > 0 || stockStatus.lowStock.length > 0) && (
         <div className="a-card" style={{ padding: 24 }}>
           <h4 className="text-lg mb-4" style={{ fontWeight: 700, color: 'var(--text)' }}>E'tibor talab qiladigan mahsulotlar</h4>
 
-          {inventoryStatus.outOfStock.length > 0 && (
+          {stockStatus.outOfStock.length > 0 && (
             <div className="mb-6">
               <h5 className="text-md mb-2 flex items-center gap-2" style={{ fontWeight: 600, color: 'var(--danger)' }}>
                 <AlertCircle className="w-4 h-4" />
-                Tugagan ({inventoryStatus.outOfStock.length})
+                Tugagan ({stockStatus.outOfStock.length})
               </h5>
               <div className="space-y-2">
-                {inventoryStatus.outOfStock.map(product => (
+                {stockStatus.outOfStock.map(product => (
                   <div key={product.id} style={{ padding: 12, background: 'var(--danger-weak)', border: '1px solid var(--border)', borderRadius: 'var(--a-r-sm)' }} className="flex justify-between items-center">
                     <span style={{ fontWeight: 500, color: 'var(--text)' }}>{product.name}</span>
                     <span className="text-sm a-num" style={{ fontWeight: 700, color: 'var(--danger)' }}>0 dona</span>
@@ -247,14 +215,14 @@ const InventorySettingsSection = () => {
             </div>
           )}
 
-          {inventoryStatus.lowStock.length > 0 && (
+          {stockStatus.lowStock.length > 0 && (
             <div>
               <h5 className="text-md mb-2 flex items-center gap-2" style={{ fontWeight: 600, color: 'var(--warn)' }}>
                 <AlertTriangle className="w-4 h-4" />
-                Kam qolgan ({inventoryStatus.lowStock.length})
+                Kam qolgan ({stockStatus.lowStock.length})
               </h5>
               <div className="space-y-2">
-                {inventoryStatus.lowStock.map(product => (
+                {stockStatus.lowStock.map(product => (
                   <div key={product.id} style={{ padding: 12, background: 'var(--warn-weak)', border: '1px solid var(--border)', borderRadius: 'var(--a-r-sm)' }} className="flex justify-between items-center">
                     <span style={{ fontWeight: 500, color: 'var(--text)' }}>{product.name}</span>
                     <span className="text-sm a-num" style={{ fontWeight: 700, color: 'var(--warn)' }}>{product.stock} dona</span>

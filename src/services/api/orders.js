@@ -212,6 +212,20 @@ export const ordersAPI = {
   async approveAsAdmin(ref) {
     const { data, error } = await supabase.rpc('admin_approve_order', { p_ref: String(ref) });
     if (error) throw error;
+    if (data?.result === 'approved') {
+      try {
+        const { data: sessionData } = await supabase.auth.getSession();
+        const token = sessionData?.session?.access_token;
+        if (token) {
+          const response = await fetch('/api/admin/inventory-alerts', {
+            method: 'POST', headers: { Authorization: `Bearer ${token}` }
+          });
+          if (!response.ok) console.error('Inventory alert dispatch failed:', response.status);
+        }
+      } catch (error) {
+        console.error('Inventory alert dispatch failed:', error);
+      }
+    }
     return data;
   },
 

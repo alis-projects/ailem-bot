@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { settingsAPI } from '../services/api';
+import { DEFAULT_LOW_STOCK_THRESHOLD } from '../utils/inventory';
 import { saveToLocalStorage } from '../utils/helpers';
 
 const bonusConfig = (value) => ({
@@ -32,8 +33,9 @@ const SETTINGS = {
   inventory: {
     timeoutMessage: "so'rov vaqti tugadi",
     read(row) {
-      const value = Number(row?.inventory?.low_stock_threshold);
-      return Number.isInteger(value) && value >= 0 ? value : 10;
+      const raw = row?.inventory?.low_stock_threshold;
+      const value = raw == null || String(raw).trim() === '' ? NaN : Number(raw);
+      return Number.isInteger(value) && value >= 0 && value <= 1000 ? value : DEFAULT_LOW_STOCK_THRESHOLD;
     },
     async write(value) {
       await settingsAPI.updateInventorySettings({ low_stock_threshold: value });
@@ -83,7 +85,7 @@ export function useAdminSetting(key, initializeDraft) {
         const value = setting.read(row);
         setting.cache?.(value);
         setSaved(value);
-        initializeDraft(value);
+        initializeDraft?.(value);
       })
       .catch(error => {
         if (currentRequest !== request.current) return;

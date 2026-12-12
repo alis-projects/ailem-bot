@@ -6,6 +6,7 @@ import { NextResponse } from 'next/server';
 import { createServerSupabaseClient } from '../../../src/lib/supabase-server';
 import { rateLimit } from '../../../src/lib/rate-limit';
 import { timingSafeEqualText } from '../../../src/lib/timingSafeEqualText';
+import { sendInventoryAlerts } from '../_lib/inventoryAlerts';
 import { escapeTelegramHtml } from '../../../src/lib/telegramNotify';
 
 // Server-only service-role client: this trusted webhook updates orders,
@@ -42,52 +43,6 @@ async function sendTelegramNotification(chatId, message) {
   } catch (error) {
     console.error('Telegram notification error:', error);
   }
-}
-
-async function checkLowStockAndAlert(order) {
-  try {
-    const { data: settings } = await getSupabase()
-      .from('app_settings')
-      .select('inventory')
-      .eq('id', 1)
-      .single();
-
-    const threshold = settings?.inventory?.low_stock_threshold || 10;
-
-    for (const item of order.items) {
-      const { data: product } = await getSupabase()
-        .from('products')
-        .select('*')
-        .eq('id', item.productId)
-        .single();
-
-      if (!product) continue;
-
-      const hasVariants = product.variants && product.variants.length > 0;
-      const currentStock = hasVariants
-        ? product.variants.reduce((sum, v) => sum + (v.stock || 0), 0)
-        : product.stock || 0;
-
-      if (currentStock === 0) {
-        await sendLowStockAlert(product, currentStock, true);
-      } else if (currentStock <= threshold) {
-        await sendLowStockAlert(product, currentStock, false);
-      }
-    }
-  } catch (error) {
-    console.error('Failed to check low stock:', error);
-  }
-}
-
-async function sendLowStockAlert(product, stock, isOutOfStock) {
-  const { adminChatId: ADMIN_CHAT_ID } = getTelegramConfig();
-  if (!ADMIN_CHAT_ID) return;
-
-  const message = isOutOfStock
-    ? `🚨 <b>OUT OF STOCK ALERT</b>\n\nProduct: <b>${escapeTelegramHtml(product.name)}</b>\nCurrent Stock: <b>${stock} units</b>\n\n❌ This product is now unavailable to customers!\n\nPlease restock immediately to continue selling.`
-    : `⚠️ <b>Low Stock Alert</b>\n\nProduct: <b>${escapeTelegramHtml(product.name)}</b>\nCurrent Stock: <b>${stock} units</b>\nStatus: Running low\n\nPlease consider restocking soon to avoid stockouts.`;
-
-  await sendTelegramNotification(ADMIN_CHAT_ID, message);
 }
 
 function getCourierName(order) {
@@ -290,6 +245,7 @@ async function createTransaction(params, requestId) {
   switch (data.result) {
     case 'created':
     case 'existing':
+      await sendInventoryAlerts(getSupabase());
       return NextResponse.json({
         jsonrpc: '2.0',
         id: requestId,
@@ -386,7 +342,7 @@ async function performTransaction(params, requestId) {
   const courierName = getCourierName(order);
 
   await Promise.all([
-    checkLowStockAndAlert(order).catch((e) => console.error('Low stock check failed:', e)),
+    sendInventoryAlerts(getSupabase()),
     (async () => {
       const userChatId = order.user_telegram_id;
       if (userChatId && !String(userChatId).startsWith('demo-')) {
