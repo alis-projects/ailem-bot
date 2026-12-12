@@ -237,7 +237,9 @@ describe.skipIf(!enabled)('local stack: server-priced, session-bound customer or
     expect(r).toMatchObject({ status: 'approved', bonus_reservation: 'spent', bonus_reserved: 15000 });
     // the 15 000 stay spent; only the purchase bonus was added, once
     const credited = (await balance(buyerId)) - before;
-    expect(credited).toBe(Math.round(Number(r.subtotal || r.total) * purchasePct / 100));
+    const earned = Math.round(125000 * purchasePct / 100); // 140 000 goods − 15 000 discount
+    expect(credited).toBe(earned);
+    expect(r.bonus_earned).toBe(earned);
     reservedSpent.push(bonusOrder.orderNumber);
   });
 
@@ -271,7 +273,7 @@ describe.skipIf(!enabled)('local stack: server-priced, session-bound customer or
     const r = await row(concurrentOrder.orderNumber);
     expect(r).toMatchObject({ status: 'approved', bonus_reservation: 'spent', bonus_reserved: 20000 });
     expect(r.fulfilled_at).not.toBeNull();
-    expect((await balance(buyerId)) - before).toBe(Math.round(Number(r.subtotal || r.total) * purchasePct / 100));
+    expect((await balance(buyerId)) - before).toBe(Math.round(80000 * purchasePct / 100));
   });
 
   test('cancel, admin reject and expiry release an unpaid reservation exactly once', async () => {
@@ -337,7 +339,7 @@ describe.skipIf(!enabled)('local stack: server-priced, session-bound customer or
       if (r.status === 'approved') {
         expect(r).toMatchObject({ bonus_reservation: 'spent', payme_state: 2 });
         expect(r.fulfilled_at).not.toBeNull();
-        expect(bal).toBe(startBalance + Math.round(Number(r.subtotal) * purchasePct / 100));
+        expect(bal).toBe(startBalance + Math.round((100000 - points) * purchasePct / 100));
       } else {
         expect(r.status).toBe('rejected');
         expect(r.bonus_reservation).toBe('released');

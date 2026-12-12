@@ -103,7 +103,7 @@ describe.skipIf(!enabled)('Payme refund of a paid order (local)', () => {
     const o = await paid(2, true);
     expect(o.used).toBe(20000);
     const before = await snapshot(o.n);
-    const earned = pct(o.subtotal, cfg.purchase);
+    const earned = pct(180000, cfg.purchase);
     const comm = pct(o.subtotal, cfg.commission);
     expect(before.order).toMatchObject({ status: 'approved', payme_state: 2, bonus_earned: earned, referral_commission: comm, referrer_user_id: referrerId });
     expect(before.buyer).toBe(earned);                        // 20 000 spent, earned credited

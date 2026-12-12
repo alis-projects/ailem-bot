@@ -5,55 +5,17 @@ The app has a comprehensive bonus points system that rewards users for purchases
 
 ## Purchase Bonus System
 
-### How It Works
-When an order is approved (payment successful), the buyer automatically receives bonus points.
+### Calculation
 
-### Configuration
-- **Default Rate**: 3% of order total (changed from 10%)
-- **Configurable**: Can be changed in Admin Panel → Settings → Bonus Config
-- **Storage**: Stored in `app_settings.bonus_config.purchaseBonus` in Supabase
+Once an order is fulfilled, the buyer earns the configured percentage of the amount paid for goods. The percentage applies to the merchandise subtotal after the bonus discount. Delivery is excluded.
 
-### Calculation Example
-```javascript
-Order Total: 50,000 UZS
-Bonus Rate: 3%
-Bonus Points Awarded: 1,500 points
+| Merchandise | Bonus discount | Delivery | Amount due | Earned at 3% |
+| ---: | ---: | ---: | ---: | ---: |
+| 200,000 UZS | 15,000 UZS | 12,000 UZS | 197,000 UZS | 5,550 points |
 
-Order Total: 100,000 UZS
-Bonus Rate: 3%
-Bonus Points Awarded: 3,000 points
-```
+The rate is stored in `app_settings.bonus_config.purchaseBonus` and is editable in «Bonus sozlamalari». An explicit 0% disables purchase rewards. If the rate is missing, the server uses 1%.
 
-### Implementation Flow
-1. User completes payment (Payme or Click)
-2. Payment webhook receives confirmation
-3. Order status updated to `approved`
-4. **Bonus points automatically awarded** via `awardBonusPoints()` function
-5. User's `bonus_points` column updated in database
-6. Telegram notification sent to user
-
-### Code Location
-- **Calculation**: `src/utils/helpers.js` → `calculateBonusPoints()`
-- **Awarding**: `api/payme-webhook.js` → `awardBonusPoints()` (line 13-79)
-- **Awarding**: `api/click-webhook.js` → `awardBonusPoints()` (similar implementation)
-
-### Key Code
-```javascript
-// In payment webhook after order approved
-async function awardBonusPoints(order) {
-  // Get bonus config from database (default 3%)
-  const purchaseBonusPercentage = settings?.bonus_config?.purchaseBonus || 3;
-  
-  // Calculate points
-  const purchaseBonusPoints = Math.round((order.total * purchaseBonusPercentage) / 100);
-  
-  // Add to user's account
-  await supabase
-    .from('users')
-    .update({ bonus_points: currentBonus + purchaseBonusPoints })
-    .eq('id', userId);
-}
-```
+`payment_internal.fulfill_order` rounds the reward to whole points and credits it in the transaction that fulfils the order. It records the earned amount in `orders.bonus_earned` so refunds reverse the amount originally awarded.
 
 ## Referral Bonus System
 

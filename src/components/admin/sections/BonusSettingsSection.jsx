@@ -18,7 +18,7 @@ const FIELDS = [
   {
     key: 'purchaseBonus',
     title: '💰 Xarid bonusi foizi',
-    hint: 'Barcha foydalanuvchilarga bonus ball sifatida beriladigan xarid summasining foizi',
+    hint: "Mahsulotlar uchun pul bilan to'langan summaning foizi",
     off: "Xarid bonusi o'chirilgan: xarid uchun bonus ball berilmaydi"
   }
 ];
@@ -129,7 +129,7 @@ const BonusSettingsSection = () => {
                 </p>
                 <div className="mt-2" style={{ padding: 12, background: 'var(--surface)', borderRadius: 'var(--a-r-sm)', border: '1px solid var(--border)' }}>
                   <p className="text-sm a-muted" style={{ margin: 0 }}>
-                    <strong>Misol:</strong> 100 000 so'mlik {isCommission ? 'buyurtmada taklif qilgan shaxs' : 'xarid uchun'}{' '}
+                    <strong>Misol:</strong> 100 000 so'mlik {isCommission ? 'buyurtmada taklif qilgan shaxs' : "mahsulotlar pul bilan to'langanda"}{' '}
                     <span style={{ fontWeight: 700, color: isCommission ? 'var(--info)' : 'var(--ok)' }}>
                       {fmt(100000 * shown(f.key) / 100)} {isCommission ? "so'm" : 'ball'}
                     </span>{' '}
@@ -158,7 +158,7 @@ const BonusSettingsSection = () => {
             <h4 className="text-base mb-3" style={{ fontWeight: 700, color: 'var(--text)' }}>ℹ️ Qanday ishlaydi</h4>
             <ul className="text-sm space-y-2 a-muted">
               <li><strong>Taklif komissiyasi:</strong> taklif qilingan foydalanuvchining birinchi buyurtmasi tasdiqlanganda taklif qilgan shaxs buyurtma summasining saqlangan foizini oladi.</li>
-              <li><strong>Xarid bonusi:</strong> to'lov tasdiqlanganda xaridor xarid summasining saqlangan foizini bonus ball sifatida oladi.</li>
+              <li><strong>Xarid bonusi:</strong> {"to'lov tasdiqlanganda bonus mahsulotlar uchun pul bilan to'langan summadan hisoblanadi."}</li>
               <li><strong>0%</strong> — tegishli bonus o'chirilgan, hech narsa hisoblanmaydi.</li>
               <li>Yangi foizlar «Saqlash» bosilgandan keyingi to'lovlarga ta'sir qiladi; avval hisoblangan bonuslar o'zgarmaydi.</li>
             </ul>

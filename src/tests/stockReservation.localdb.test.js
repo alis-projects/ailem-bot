@@ -350,7 +350,7 @@ describe.skipIf(!enabled)('local stack: stock is checked at checkout and reserve
       expect(r).toMatchObject({ status: 'approved', stock_reservation: 'consumed', bonus_reservation: 'spent' });
       expect(r.fulfilled_at).not.toBeNull();
       expect((await stockOf(id)).stock).toBe(0);
-      expect(await balance()).toBe(Math.round(50000 * purchase.pct / 100)); // reserved 10 000 spent, purchase bonus credited once
+      expect(await balance()).toBe(Math.round(40000 * purchase.pct / 100));
       expect((await perform(o)).result.state).toBe(2);   // Payme retry
       await reconcile();                                  // approved orders are not touched
       expect((await stockOf(id)).stock).toBe(0);
