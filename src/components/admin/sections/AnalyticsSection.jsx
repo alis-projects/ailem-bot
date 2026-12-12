@@ -6,23 +6,32 @@ import {
 import { AdminContext } from '../../../context/AdminContext';
 import { useAdminSetting } from '../../../hooks/useAdminSetting';
 import { formatPrice } from '../../../utils/helpers';
-import { calculateAnalytics, getRevenueChartData } from '../../../utils/analytics';
+import { useAdminAnalytics } from '../../../hooks/useAdminAnalytics';
 
 const AnalyticsSection = () => {
   const { orders, users, products } = useContext(AdminContext);
   const { saved: threshold } = useAdminSetting('inventory');
-  const analytics = calculateAnalytics(orders, users, products, { lowStockThreshold: threshold ?? undefined });
-  const chartData = getRevenueChartData(orders);
+  const { analytics, loading, error } = useAdminAnalytics(orders, users, products, {
+    lowStockThreshold: threshold ?? undefined, includeBonus: true
+  });
+  const { chartData, monthTotals } = analytics;
+  const chartMax = Math.max(0, ...chartData.map(day => Math.abs(day.revenue)));
+  const reportReady = !loading && !error;
 
   return (
     <div className="space-y-6">
       {/* Revenue Overview */}
       <div>
-        <h3 className="a-muted" style={{ fontSize: 16, fontWeight: 650, marginBottom: 16 }}>Daromad umumiy ko'rinishi</h3>
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+        <h3 className="a-muted" style={{ fontSize: 16, fontWeight: 650, marginBottom: 16 }}>To'lov sanasi bo'yicha tushum</h3>
+        {loading && <p role="status" className="a-muted">Hisobot yuklanmoqda…</p>}
+        {error && <p role="alert" className="a-muted">To'lov yoki bonus tarixini yuklab bo'lmadi.</p>}
+        {reportReady && analytics.missingPaymentDates > 0 && (
+          <p className="a-muted">To'lov sanasi yozilmagan {analytics.missingPaymentDates} ta eski buyurtma tushumga kiritilmadi.</p>
+        )}
+        {reportReady && <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
           <div className="a-kpi">
             <div className="flex items-center justify-between">
-              <p className="a-muted" style={{ fontSize: 12.5, fontWeight: 500 }}>Umumiy daromad</p>
+              <p className="a-muted" style={{ fontSize: 12.5, fontWeight: 500 }}>Umumiy sof tushum</p>
               <div className="a-kpi-ico text-green-500" style={{ background: 'color-mix(in srgb, currentColor 13%, transparent)' }}>
                 <DollarSign className="w-4 h-4" />
               </div>
@@ -73,16 +82,34 @@ const AnalyticsSection = () => {
             <p className="a-kpi-val">{formatPrice(analytics.avgOrderValue)}</p>
             <p className="a-faint" style={{ fontSize: 13, marginTop: 8 }}>Har bir buyurtma uchun</p>
           </div>
-        </div>
+        </div>}
       </div>
 
+      {reportReady && <section className="a-card">
+        <div className="a-card-h"><h3>Bu oy tafsilotlari</h3></div>
+        <dl className="space-y-2" style={{ padding: 16 }}>
+          {[
+            ["Mahsulotlar uchun to'lov", formatPrice(monthTotals.goods)],
+            ["Oldindan to'langan yetkazish", formatPrice(monthTotals.shipping)],
+            ["Qaytarilgan to'lovlar", formatPrice(-monthTotals.refunds)],
+            ["Sof tushum", formatPrice(monthTotals.revenue)],
+            ["Sarflangan bonus", `${monthTotals.spent.toLocaleString('uz-UZ')} ball`],
+            ["Hisobga qo'shilgan bonus", `${monthTotals.earned.toLocaleString('uz-UZ')} ball`]
+          ].map(([label, value]) => (
+            <div key={label} className="flex justify-between gap-4">
+              <dt className="a-muted">{label}</dt>
+              <dd className="a-num">{value}</dd>
+            </div>
+          ))}
+        </dl>
+      </section>}
+
       {/* Revenue Chart */}
-      <div className="a-card">
-        <div className="a-card-h"><h3>So'nggi 7 kunlik daromad</h3></div>
+      {reportReady && <div className="a-card">
+        <div className="a-card-h"><h3>So'nggi 7 kunlik sof tushum</h3></div>
         <div className="space-y-4" style={{ padding: 16 }}>
           {chartData.map((day, index) => {
-            const maxRevenue = Math.max(...chartData.map(d => d.revenue));
-            const percentage = maxRevenue > 0 ? (day.revenue / maxRevenue) * 100 : 0;
+            const percentage = chartMax > 0 ? (Math.abs(day.revenue) / chartMax) * 100 : 0;
 
             return (
               <div key={index} className="space-y-1">
@@ -93,7 +120,7 @@ const AnalyticsSection = () => {
                 <div className="rounded-full h-3" style={{ width: '100%', background: 'var(--accent-weak)' }}>
                   <div
                     className="h-3 rounded-full transition-all"
-                    style={{ width: `${percentage}%`, background: 'linear-gradient(to right, var(--accent), var(--accent-ink))' }}
+                    style={{ width: `${percentage}%`, background: day.revenue < 0 ? 'var(--danger)' : 'var(--accent)' }}
                   ></div>
                 </div>
                 <p className="a-faint" style={{ fontSize: 12 }}>{day.orders} buyurtma</p>
@@ -101,7 +128,7 @@ const AnalyticsSection = () => {
             );
           })}
         </div>
-      </div>
+      </div>}
 
       {/* Order & Customer Metrics */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -113,7 +140,7 @@ const AnalyticsSection = () => {
                 <div className="w-10 h-10 rounded-lg flex items-center justify-center text-green-600" style={{ background: 'color-mix(in srgb, currentColor 13%, transparent)' }}>
                   <CheckCircle className="w-5 h-5" />
                 </div>
-                <span className="a-muted" title="Tasdiqlangan, jo'natilgan, yetkazilgan va kassa savdolari (qaytarilganlarsiz)">Daromadga kirgan</span>
+                <span className="a-muted" title="To'lov yoki qo'lda tasdiqlash sanasi yozilgan buyurtmalar">Daromadga kirgan</span>
               </div>
               <span className="a-num" style={{ fontSize: 20, fontWeight: 700, color: 'var(--text)' }}>{analytics.totalOrders}</span>
             </div>
@@ -168,7 +195,7 @@ const AnalyticsSection = () => {
                 <div className="w-10 h-10 rounded-lg flex items-center justify-center text-teal-600" style={{ background: 'color-mix(in srgb, currentColor 13%, transparent)' }}>
                   <TrendingUp className="w-5 h-5" />
                 </div>
-                <span className="a-muted">Konversiya darajasi</span>
+                <span className="a-muted" title="Buyurtma bergan mijozlar ichida to‘lov qilgan yoki buyurtmasi tasdiqlanganlar ulushi">Konversiya darajasi</span>
               </div>
               <span className="a-num" style={{ fontSize: 20, fontWeight: 700, color: 'var(--text)' }}>{analytics.conversionRate.toFixed(1)}%</span>
             </div>

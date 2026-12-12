@@ -24,7 +24,6 @@ import { useToast } from '../../../context/ToastContext';
 import { useConfirm } from '../../../context/ConfirmContext';
 import { useAdminExitGuard, useBrowserExitGuard } from '../exitGuard';
 import { formatPrice, formatDate, loadFromLocalStorage, saveToLocalStorage } from '../../../utils/helpers';
-import { calculateAnalytics, getRevenueChartData } from '../../../utils/analytics';
 import { generateVariants, updateVariantStock, updateVariantImage, updateVariantPrice, getTotalVariantStock, getLowStockVariants, getOutOfStockVariants } from '../../../utils/variants';
 import { storageAPI } from '../../../services/api';
 import { useAdminSetting } from '../../../hooks/useAdminSetting';

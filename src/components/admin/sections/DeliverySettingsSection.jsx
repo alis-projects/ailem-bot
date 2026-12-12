@@ -24,7 +24,6 @@ import { findPickupPointRate } from '../../../utils/deliveryCharge';
 import { useToast } from '../../../context/ToastContext';
 import { useConfirm } from '../../../context/ConfirmContext';
 import { formatPrice, formatDate, loadFromLocalStorage, saveToLocalStorage } from '../../../utils/helpers';
-import { calculateAnalytics, getRevenueChartData } from '../../../utils/analytics';
 import { generateVariants, updateVariantStock, updateVariantImage, updateVariantPrice, getTotalVariantStock, getLowStockVariants, getOutOfStockVariants } from '../../../utils/variants';
 import { settingsAPI, storageAPI, usersAPI } from '../../../services/api';
 import { notifyUserOrderStatus, notifyReferrerReward, notifyAdminLowStock } from '../../../services/telegram';
