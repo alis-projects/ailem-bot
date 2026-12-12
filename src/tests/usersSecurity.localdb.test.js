@@ -207,7 +207,7 @@ describe.skipIf(!enabled)('users protection (local)', () => {
     // A pending checkout does not count as a first purchase.
     expect((await attachA()).json.referralAttached).toBe(true);
     // Reset just the fixture's referral to exercise the same buyer after payment.
-    expect((await service.from('users').update({ referred_by: null }).eq('id', A)).error).toBeNull();
+    expect((await service.from('users').update({ referred_by: null }).eq('id', A).select('id').single()).error).toBeNull();
     const complete = await admin.rpc('admin_approve_order', { p_ref: ref });
     expect(complete.error).toBeNull();
     expect(complete.data.result).toBe('approved');
