@@ -5,6 +5,8 @@ import { POST as payme } from '../../app/api/payme-webhook/route';
 import { POST as click } from '../../app/api/click-webhook/route';
 
 const db = vi.hoisted(() => ({ rpc: vi.fn(), from: vi.fn() }));
+const afterResponse = vi.hoisted(() => vi.fn());
+vi.mock('next/server', async importOriginal => ({ ...await importOriginal(), after: afterResponse }));
 vi.mock('../lib/supabase-server', () => ({ createServerSupabaseClient: () => db }));
 vi.mock('../lib/rate-limit', () => ({ rateLimit: () => ({ success: true }) }));
 
@@ -40,6 +42,7 @@ beforeEach(() => {
   vi.stubEnv('NEXT_PUBLIC_ADMIN_CHAT_ID', '9');
   db.from.mockReset();
   db.rpc.mockReset();
+  afterResponse.mockReset();
 });
 
 afterEach(() => {
@@ -97,6 +100,27 @@ describe('Payme authorization', () => {
   });
 });
 
+test.each(['created', 'existing'])('Payme returns the %s transaction before claiming inventory alerts', async (result) => {
+  db.rpc
+    .mockResolvedValueOnce({ data: { result, create_time: 1000, state: 1 } })
+    .mockResolvedValueOnce({ data: [] });
+
+  const response = await post(payme, {
+    jsonrpc: '2.0', id: 12, method: 'CreateTransaction',
+    params: { id: 'tx', time: 1000, amount: 1000, account: { order_id: '12' } },
+  }, { authorization: basic('Paycom', paymeKey) });
+
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual({
+    jsonrpc: '2.0', id: 12, result: { create_time: 1000, transaction: 'tx', state: 1 },
+  });
+  expect(db.rpc.mock.calls.map(([name]) => name)).toEqual(['payme_create_transaction']);
+  expect(afterResponse).toHaveBeenCalledTimes(1);
+
+  await afterResponse.mock.calls[0][0]();
+  expect(db.rpc).toHaveBeenLastCalledWith('claim_inventory_alerts');
+});
+
 describe('Click signatures', () => {
   test('accepts a correctly signed prepare request', async () => {
     const query = { select: () => query, eq: () => query, single: async () => ({ data: null }) };
@@ -138,8 +162,14 @@ test.each(['Payme', 'Click'])('%s escapes notification data and keeps Telegram H
   const response = await responsePromise;
   const reply = await response.json();
   expect(response.status).toBe(200);
-  if (provider === 'Payme') expect(reply).toMatchObject({ jsonrpc: '2.0', id: 12, result: { state: 2 } });
-  else expect(reply).toMatchObject({ error: 0, error_note: 'Success', merchant_prepare_id: 99 });
+  if (provider === 'Payme') {
+    expect(reply).toMatchObject({ jsonrpc: '2.0', id: 12, result: { state: 2 } });
+    expect(db.rpc.mock.calls.map(([name]) => name)).toEqual(['payme_perform_transaction']);
+    expect(afterResponse).toHaveBeenCalledTimes(1);
+    await afterResponse.mock.calls[0][0]();
+  } else {
+    expect(reply).toMatchObject({ error: 0, error_note: 'Success', merchant_prepare_id: 99 });
+  }
 
   const notifications = send.mock.calls.map(([, request]) => JSON.parse(request.body));
   expect(notifications).toHaveLength(3);
