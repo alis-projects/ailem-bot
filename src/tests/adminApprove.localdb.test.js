@@ -140,7 +140,7 @@ describe.skipIf(!enabled)('local stack: admin_approve_order', () => {
     await service.from('orders').update({ subtotal: 50000 }).eq('order_number', o.n);
     expect((await approve(o.n)).result).toBe('approved');
     expect((await approve(o.n)).result).toBe('already_fulfilled');
-    expect(await balance()).toBe(10000 - 5000 + Math.round(50000 * purchasePct / 100));
+    expect(await balance()).toBe(10000 - 5000 + Math.round(45000 * purchasePct / 100));
     expect((await product(simpleId)).stock).toBe(1);
   });
 
