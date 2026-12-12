@@ -67,6 +67,7 @@ const adminSections = [
   },
   {
     id: 'walk-in-customers',
+    hiddenInMenu: true,
     label: "Do'kondagi mijozlar",
     Icon: Users,
     Component: WalkInCustomersSection,

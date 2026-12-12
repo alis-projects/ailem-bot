@@ -53,7 +53,7 @@ export default function AdminShell({
 
         {/* Navigation */}
         <nav className="flex-1 p-2 space-y-0.5" style={{ overflowY: 'auto' }}>
-          {adminSections.map(({ id, label, Icon, badge, count }) => {
+          {adminSections.filter(item => !item.hiddenInMenu).map(({ id, label, Icon, badge, count }) => {
             const isActive = section.id === id;
             const badgeValue = badge ? stats[badge] : null;
             const countValue = count ? stats[count] : null;

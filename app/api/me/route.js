@@ -41,7 +41,7 @@ export async function GET(request) {
 }
 
 const updateProfile = withCustomer(async (_request, { supabase, customer, patch }) => {
-  const { referred_by: referralCode, ...profileFields } = patch;
+  const { referred_by: referralCode, guestFavorites, ...profileFields } = patch;
   let referralAttached;
   if (referralCode !== undefined) {
     const { data, error } = await supabase.rpc('attach_customer_referral', {
@@ -50,6 +50,13 @@ const updateProfile = withCustomer(async (_request, { supabase, customer, patch 
     });
     if (error) throw error;
     referralAttached = data === true;
+  }
+  if (guestFavorites?.length) {
+    const { error } = await supabase.rpc('merge_customer_guest_favorites', {
+      p_user_id: customer.id,
+      p_favorites: guestFavorites
+    });
+    if (error) throw error;
   }
   if (Object.keys(profileFields).length) {
     const { error } = await supabase.from('users').update(profileFields).eq('id', customer.id);
