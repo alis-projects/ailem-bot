@@ -2,7 +2,7 @@
 // JSON-RPC 2.0 Protocol
 // https://developer.help.paycom.uz/protokol-merchant-api
 
-import { NextResponse } from 'next/server';
+import { after, NextResponse } from 'next/server';
 import { createServerSupabaseClient } from '../../../src/lib/supabase-server';
 import { rateLimit } from '../../../src/lib/rate-limit';
 import { timingSafeEqualText } from '../../../src/lib/timingSafeEqualText';
@@ -245,7 +245,7 @@ async function createTransaction(params, requestId) {
   switch (data.result) {
     case 'created':
     case 'existing':
-      await sendInventoryAlerts(getSupabase());
+      after(() => sendInventoryAlerts(getSupabase()));
       return NextResponse.json({
         jsonrpc: '2.0',
         id: requestId,
@@ -341,8 +341,8 @@ async function performTransaction(params, requestId) {
   const order = data.order;
   const courierName = getCourierName(order);
 
+  after(() => sendInventoryAlerts(getSupabase()));
   await Promise.all([
-    sendInventoryAlerts(getSupabase()),
     (async () => {
       const userChatId = order.user_telegram_id;
       if (userChatId && !String(userChatId).startsWith('demo-')) {
