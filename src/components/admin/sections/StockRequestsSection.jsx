@@ -192,8 +192,8 @@ const StockRequestsSection = () => {
           <div className="a-muted" style={{ fontSize: 13 }}>
             <p style={{ fontWeight: 600, marginBottom: 4 }}>Qanday ishlaydi:</p>
             <ul className="list-disc list-inside space-y-1">
-              <li>Mijozlar tugagan mahsulotlarda "Kelganda xabar berish" tugmasini bosadi</li>
-              <li>Mahsulotni zaxiraga qo'shganingizda barcha kutayotgan mijozlar Telegram orqali avtomatik xabardor qilinadi</li>
+              <li>Bu ro&apos;yxatda avval saqlangan so&apos;rovlar ko&apos;rsatiladi. Mahsulot sahifasidan yangi so&apos;rov yuborib bo&apos;lmaydi.</li>
+              <li>Zaxira to&apos;ldirilganda mijozlarga xabar yuborilmaydi.</li>
               <li>Qaysi mahsulotni birinchi zaxiraga qo'shishni belgilash uchun ushbu ro'yxatdan foydalaning</li>
             </ul>
           </div>
