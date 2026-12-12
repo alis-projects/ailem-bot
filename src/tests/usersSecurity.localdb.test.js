@@ -171,21 +171,25 @@ describe.skipIf(!enabled)('users protection (local)', () => {
   test('guest favorites extend the saved list with visible existing products only', async () => {
     expect((await anon.rpc('merge_customer_guest_favorites', { p_user_id: B, p_favorites: [productId] })).error?.code).toBe('42501');
     const { data: product } = await service.from('products').select('category_name,image').eq('id', productId).single();
-    const { data: hidden, error } = await service.from('products').insert({
-      ...product, name: `${tag} hidden`, price: 1000, stock: 1, visible: false, variants: []
-    }).select('id').single();
+    const fixture = { ...product, price: 1000, stock: 1, variants: [] };
+    const { data: visibilityFixtures, error } = await service.from('products').insert([
+      { ...fixture, name: `${tag} hidden`, visible: false },
+      { ...fixture, name: `${tag} legacy visibility`, visible: null },
+    ]).select('id,visible');
     expect(error).toBeNull();
     try {
+      const hidden = visibilityFixtures.find(row => row.visible === false);
+      const legacy = visibilityFixtures.find(row => row.visible === null);
       const missing = crypto.randomUUID();
       const existing = crypto.randomUUID();
       expect((await call('/api/me', { method: 'PATCH', cookie: cookieB, body: { favorites: [existing] } })).status).toBe(200);
-      const body = { guestFavorites: [hidden.id, productId, existing, missing, productId] };
+      const body = { guestFavorites: [hidden.id, productId, existing, missing, legacy.id, productId] };
       const merged = await call('/api/me', { method: 'PATCH', cookie: cookieB, body });
       expect(merged.status).toBe(200);
-      expect(merged.json.user.favorites).toEqual([existing, productId]);
-      expect((await call('/api/me', { method: 'PATCH', cookie: cookieB, body })).json.user.favorites).toEqual([existing, productId]);
+      expect(merged.json.user.favorites).toEqual([existing, productId, legacy.id]);
+      expect((await call('/api/me', { method: 'PATCH', cookie: cookieB, body })).json.user.favorites).toEqual([existing, productId, legacy.id]);
     } finally {
-      await service.from('products').delete().eq('id', hidden.id);
+      await service.from('products').delete().in('id', visibilityFixtures.map(row => row.id));
     }
   });
 

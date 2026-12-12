@@ -6,7 +6,7 @@ BEGIN
   IF EXISTS (
     SELECT 1 FROM pg_proc
     WHERE oid = to_regprocedure('public.merge_customer_guest_favorites(uuid,text[])')
-      AND md5(prosrc) <> '642337878c69035cd15686c7e8a019ca'
+      AND md5(prosrc) <> 'd04d71f8d61f61e28dc23c7156cd036e'
   ) THEN
     RAISE EXCEPTION 'Unexpected existing guest favorites function';
   END IF;
@@ -32,7 +32,7 @@ AS $function$
       WHEN guest.id ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
       THEN guest.id::uuid
     END
-    WHERE product.visible IS TRUE
+    WHERE product.visible IS DISTINCT FROM false
       AND NOT (product.id::text = ANY(COALESCE(array_remove(customer.favorites, NULL), '{}'::text[])))
     GROUP BY product.id ORDER BY min(guest.position)
     LIMIT GREATEST(0, 500 - COALESCE(cardinality(customer.favorites), 0))
