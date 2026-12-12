@@ -268,6 +268,16 @@ export const ordersAPI = {
     return { history: history || [], debts: debts.map(d => ({ ...d, orderNumber: numbers[d.order_id] || d.order_id })), historyStart };
   },
 
+  async getAnalyticsEvidence({ includeBonus }) {
+    const [approvals, bonusHistory] = await Promise.all([
+      fetchAllRows(() => supabase.from('order_status_events').select('order_id, at')
+        .eq('to_status', 'approved').order('id')),
+      includeBonus ? fetchAllRows(() => supabase.from('bonus_history').select('order_id, kind, amount, created_at')
+        .in('kind', ['bonus_reserved', 'earned']).order('id')) : []
+    ]);
+    return { approvals, bonusHistory };
+  },
+
   // Recorded status changes of one order (order_status_events) — admins only
   async getStatusEvents(orderDbId) {
     const { data, error } = await supabase

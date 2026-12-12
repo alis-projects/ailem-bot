@@ -2,16 +2,13 @@ import { useContext } from 'react';
 import { DollarSign, Clock, Package, Star, Plus, CheckCircle } from 'lucide-react';
 import { AdminContext } from '../../../context/AdminContext';
 import { formatPrice, getStatusLabel } from '../../../utils/helpers';
-import { calculateAnalytics } from '../../../utils/analytics';
+import { useAdminAnalytics } from '../../../hooks/useAdminAnalytics';
 import { StatCard } from '../shared';
 
 const DashboardSection = ({ onNavigate }) => {
   const { products, orders, reviews, users } = useContext(AdminContext);
 
-  // Single source of truth: reuse the same revenue/order logic as AnalyticsSection
-  // (previously the Dashboard omitted 'delivered' orders and under-reported revenue)
-  const analytics = calculateAnalytics(orders, users, products);
-  const totalRevenue = analytics.totalRevenue;
+  const { analytics, loading, error } = useAdminAnalytics(orders, users, products);
   const pendingOrders = analytics.pendingOrdersCount;
   const pendingReviews = reviews?.filter(r => !r.approved).length || 0;
 
@@ -28,8 +25,8 @@ const DashboardSection = ({ onNavigate }) => {
       {/* Quick Stats */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
         <StatCard
-          title="Umumiy daromad"
-          value={formatPrice(totalRevenue)}
+          title="Umumiy sof tushum"
+          value={loading || error ? "—" : formatPrice(analytics.totalRevenue)}
           icon={DollarSign}
           color="text-green-600"
           bgColor="bg-green-50"

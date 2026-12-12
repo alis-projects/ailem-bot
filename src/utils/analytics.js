@@ -3,13 +3,13 @@
  *
  * Days, weeks (Monday first) and months are Tashkent calendar periods
  * (UTC+5, no daylight saving), whatever the admin's computer clock zone is.
- * Revenue counts orders the shop has (approved, shipped, delivered and POS
- * «completed»); refunded / rejected / pending never count.
+ * Revenue follows recorded payment/approval and refund events.
  */
 import { DEFAULT_LOW_STOCK_THRESHOLD, inventoryStatus } from './inventory';
+import { paymentInfo } from './orderCard';
 
 const TASHKENT_OFFSET_MS = 5 * 60 * 60 * 1000;
-const REVENUE_STATUSES = ['approved', 'shipped', 'delivered', 'completed'];
+const PAID_STATUSES = new Set(['approved', 'shipped', 'delivered', 'completed', 'return_pending', 'refunded']);
 
 // the instant a Tashkent calendar day starts (y, m 0-based, d may overflow)
 const tashkentStart = (y, m, d) => new Date(Date.UTC(y, m, d) - TASHKENT_OFFSET_MS);
@@ -28,6 +28,83 @@ export function tashkentPeriods(now = new Date()) {
   };
 }
 const orderTime = (order) => new Date(order.createdAt || order.created_at || order.date);
+const rowId = (order) => order.dbId || order.id;
+const amount = (value) => Math.max(0, Number(value) || 0);
+
+function timestamp(value) {
+  if (value == null || value === '' || Number(value) === 0) return null;
+  const time = new Date(/^\d+$/.test(String(value)) ? Number(value) : value).getTime();
+  return Number.isFinite(time) ? time : null;
+}
+
+function paymentActivity(orders, approvals, bonusHistory) {
+  const approvedAt = new Map();
+  for (const event of approvals) {
+    const at = timestamp(event.at);
+    if (at != null && (!approvedAt.has(event.order_id) || at < approvedAt.get(event.order_id))) {
+      approvedAt.set(event.order_id, at);
+    }
+  }
+  const payments = [];
+  const refunds = [];
+  const bonuses = [];
+  const ordersById = new Map();
+  let missingPaymentDates = 0;
+  for (const order of orders) {
+    const id = rowId(order);
+    if (id) ordersById.set(id, order);
+    if (!PAID_STATUSES.has(order.status)) continue;
+
+    const providerPayment = paymentInfo(order);
+    const confirmedAt = providerPayment.paidBy === 'Click' && Number(order.click_error ?? 0) !== 0
+      ? null : providerPayment.paidAt;
+    const cashSale = order.status === 'completed' && (order.paymentMethod || order.payment_method) === 'cash';
+    const paidAt = confirmedAt ?? timestamp(order.fulfilled_at) ?? approvedAt.get(id)
+      ?? (cashSale ? timestamp(order.createdAt || order.created_at) : null);
+    const total = amount(order.total);
+    if (paidAt == null) {
+      missingPaymentDates++;
+    } else {
+      const shipping = order.shipping_payment_type === 'postpaid' ? 0 : Math.min(amount(order.deliveryFee ?? order.delivery_fee), total);
+      payments.push({ order, at: paidAt, goods: total - shipping, shipping });
+    }
+
+    const refundedAt = timestamp(order.refundedAt || order.refunded_at)
+      ?? (Number(order.payme_state) === -2 ? timestamp(order.payme_cancel_time) : null);
+    if (refundedAt != null) refunds.push({ at: refundedAt, amount: total });
+  }
+  const paidAtByOrder = new Map(payments.map(({ order, at }) => [rowId(order), at]));
+  for (const entry of bonusHistory) {
+    const order = ordersById.get(entry.order_id);
+    if (!order) continue;
+    if (entry.kind === 'earned') {
+      const at = timestamp(entry.created_at);
+      if (at != null) bonuses.push({ at, earned: amount(entry.amount) });
+    } else if (entry.kind === 'bonus_reserved' && (order.bonus_reservation === 'spent' || amount(order.refund?.bonus_returned) > 0)) {
+      const at = paidAtByOrder.get(entry.order_id);
+      if (at != null) bonuses.push({ at, spent: amount(entry.amount) });
+    }
+  }
+  return { payments, refunds, bonuses, missingPaymentDates };
+}
+
+function activityForPeriod({ payments, refunds, bonuses }, from = -Infinity, until = Infinity) {
+  const inPeriod = ({ at }) => at >= from && at < until;
+  const paidOrders = payments.filter(inPeriod);
+  const totals = {
+    goods: paidOrders.reduce((sum, row) => sum + row.goods, 0),
+    shipping: paidOrders.reduce((sum, row) => sum + row.shipping, 0),
+    refunds: refunds.filter(inPeriod).reduce((sum, row) => sum + row.amount, 0),
+    spent: 0,
+    earned: 0,
+    orders: paidOrders.length
+  };
+  for (const entry of bonuses.filter(inPeriod)) {
+    totals.spent += entry.spent ?? 0;
+    totals.earned += entry.earned ?? 0;
+  }
+  return { ...totals, revenue: totals.goods + totals.shipping - totals.refunds };
+}
 
 /**
  * Calculate sales analytics from orders
@@ -36,29 +113,20 @@ const orderTime = (order) => new Date(order.createdAt || order.created_at || ord
  * @param {Array} products - Array of all products
  * @returns {Object} Analytics data
  */
-export const calculateAnalytics = (orders = [], users = [], products = [], { now = new Date(), lowStockThreshold = DEFAULT_LOW_STOCK_THRESHOLD } = {}) => {
-  // Filter out demo/test orders if needed
-  // POS sales have no userId — they are real orders too
+export const calculateAnalytics = (orders = [], users = [], products = [], {
+  now = new Date(), lowStockThreshold = DEFAULT_LOW_STOCK_THRESHOLD, approvals = [], bonusHistory = []
+} = {}) => {
   const realOrders = orders.filter(order => !String(order.userId || '').startsWith('demo-'));
+  const activity = paymentActivity(realOrders, approvals, bonusHistory);
+  const completedOrders = activity.payments.map(({ order }) => order);
+  const allTime = activityForPeriod(activity, -Infinity, now.getTime() + 1);
 
-  // Total revenue (only approved, shipped, delivered orders)
-  const completedOrders = realOrders.filter(order => REVENUE_STATUSES.includes(order.status));
-
-  const totalRevenue = completedOrders.reduce((sum, order) => sum + (order.total || 0), 0);
-
-  // Pending orders (orders waiting for approval)
   const pendingOrders = realOrders.filter(order => order.status === 'pending');
-  const pendingRevenue = pendingOrders.reduce((sum, order) => sum + (order.total || 0), 0);
-
-  // Average order value
-  const avgOrderValue = completedOrders.length > 0
-    ? totalRevenue / completedOrders.length
-    : 0;
-
-  // Total customers (unique users who placed orders)
-  const uniqueCustomers = new Set(
-    realOrders.map(order => order.userId).filter(Boolean)
-  ).size;
+  const pendingRevenue = pendingOrders.reduce((sum, order) => sum + amount(order.total), 0);
+  const avgOrderValue = allTime.orders > 0 ? (allTime.goods + allTime.shipping) / allTime.orders : 0;
+  const customerId = (order) => order.userId && !String(order.userId).startsWith('guest-') ? order.userId : null;
+  const uniqueCustomers = new Set(realOrders.map(customerId).filter(Boolean)).size;
+  const paidCustomers = new Set(realOrders.filter(order => PAID_STATUSES.has(order.status)).map(customerId).filter(Boolean)).size;
 
   // Orders by status
   const ordersByStatus = {
@@ -69,15 +137,12 @@ export const calculateAnalytics = (orders = [], users = [], products = [], { now
     rejected: realOrders.filter(o => o.status === 'rejected').length,
   };
 
-  // Revenue by time period (Tashkent calendar)
-  const { today, week: thisWeekStart, month: thisMonthStart, lastMonth: lastMonthStart } = tashkentPeriods(now);
-  const todayOrders = completedOrders.filter(order => orderTime(order) >= today);
-  const weekOrders = completedOrders.filter(order => orderTime(order) >= thisWeekStart);
-  const monthOrders = completedOrders.filter(order => orderTime(order) >= thisMonthStart);
-
-  const todayRevenue = todayOrders.reduce((sum, order) => sum + (order.total || 0), 0);
-  const weekRevenue = weekOrders.reduce((sum, order) => sum + (order.total || 0), 0);
-  const monthRevenue = monthOrders.reduce((sum, order) => sum + (order.total || 0), 0);
+  const { today, week, month, lastMonth } = tashkentPeriods(now);
+  const end = now.getTime() + 1;
+  const todayTotals = activityForPeriod(activity, today, end);
+  const weekTotals = activityForPeriod(activity, week, end);
+  const monthTotals = activityForPeriod(activity, month, end);
+  const lastMonthTotals = activityForPeriod(activity, lastMonth, month);
 
   // Top selling products with variant tracking
   const productSales = {};
@@ -158,13 +223,12 @@ export const calculateAnalytics = (orders = [], users = [], products = [], { now
 
   // Recent orders (last 10)
   const recentOrders = [...realOrders]
-    .sort((a, b) => new Date(b.created_at || b.date) - new Date(a.created_at || a.date))
+    .sort((a, b) => orderTime(b) - orderTime(a))
     .slice(0, 10);
 
   // Customer metrics
   const totalUsers = users.filter(u => !String(u.id).startsWith('demo-')).length;
-  const usersWithOrders = uniqueCustomers;
-  const conversionRate = totalUsers > 0 ? (usersWithOrders / totalUsers) * 100 : 0;
+  const conversionRate = uniqueCustomers > 0 ? (paidCustomers / uniqueCustomers) * 100 : 0;
 
   // Referral metrics
   const totalReferrals = users.reduce((sum, user) => sum + (user.referrals || 0), 0);
@@ -174,34 +238,30 @@ export const calculateAnalytics = (orders = [], users = [], products = [], { now
   const totalProducts = products.length;
   const { lowStock: lowStockProducts, outOfStock: outOfStockProducts } = inventoryStatus(products, lowStockThreshold);
 
-  // Growth: this month so far vs the WHOLE previous month (its last day was
-  // left out before: the range ended at 00:00 of that day)
-  const lastMonthOrders = completedOrders.filter(order => {
-    const t = orderTime(order);
-    return t >= lastMonthStart && t < thisMonthStart;
-  });
-
-  const lastMonthRevenue = lastMonthOrders.reduce((sum, order) => sum + (order.total || 0), 0);
-  const revenueGrowth = lastMonthRevenue > 0
-    ? ((monthRevenue - lastMonthRevenue) / lastMonthRevenue) * 100
-    : monthRevenue > 0 ? 100 : 0;
+  const revenueGrowth = lastMonthTotals.revenue !== 0
+    ? ((monthTotals.revenue - lastMonthTotals.revenue) / Math.abs(lastMonthTotals.revenue)) * 100
+    : monthTotals.revenue > 0 ? 100 : 0;
 
   return {
     // Revenue metrics
-    totalRevenue,
+    totalRevenue: allTime.revenue,
     pendingRevenue,
     avgOrderValue,
-    todayRevenue,
-    weekRevenue,
-    monthRevenue,
+    todayRevenue: todayTotals.revenue,
+    weekRevenue: weekTotals.revenue,
+    monthRevenue: monthTotals.revenue,
+    monthTotals,
+    lastMonthRevenue: lastMonthTotals.revenue,
+    missingPaymentDates: activity.missingPaymentDates,
+    chartData: revenueChart(activity, now),
     revenueGrowth,
 
     // Order metrics
-    totalOrders: completedOrders.length,
+    totalOrders: allTime.orders,
     pendingOrdersCount: pendingOrders.length,
-    todayOrdersCount: todayOrders.length,
-    weekOrdersCount: weekOrders.length,
-    monthOrdersCount: monthOrders.length,
+    todayOrdersCount: todayTotals.orders,
+    weekOrdersCount: weekTotals.orders,
+    monthOrdersCount: monthTotals.orders,
     ordersByStatus,
     recentOrders,
 
@@ -227,33 +287,18 @@ export const calculateAnalytics = (orders = [], users = [], products = [], { now
   };
 };
 
-/**
- * Get revenue data for chart (last 7 days)
- * @param {Array} orders - Array of all orders
- * @returns {Array} Array of {date, revenue} objects
- */
-export const getRevenueChartData = (orders = [], { now = new Date() } = {}) => {
-  const completedOrders = orders.filter(order =>
-    REVENUE_STATUSES.includes(order.status) &&
-    !String(order.userId || '').startsWith('demo-')
-  );
+function revenueChart(activity, now) {
   const { y, m, d } = tashkentParts(now);
   const last7Days = [];
   for (let i = 6; i >= 0; i--) {
     const start = tashkentStart(y, m, d - i);
-    const end = tashkentStart(y, m, d - i + 1);
-    const dayOrders = completedOrders.filter(order => {
-      const t = orderTime(order);
-      return t >= start && t < end;
-    });
-    const revenue = dayOrders.reduce((sum, order) => sum + (order.total || 0), 0);
+    const end = Math.min(tashkentStart(y, m, d - i + 1).getTime(), now.getTime() + 1);
+    const { revenue, orders } = activityForPeriod(activity, start, end);
     const p = tashkentParts(start);
     last7Days.push({
-      // "DD.MM" — the 'uz-UZ' short month renders as "M07", which is unreadable
       date: `${String(p.d).padStart(2, '0')}.${String(p.m + 1).padStart(2, '0')}`,
-      revenue,
-      orders: dayOrders.length,
+      revenue, orders
     });
   }
   return last7Days;
-};
+}
