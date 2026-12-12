@@ -1,4 +1,4 @@
-import { useState, useCallback, useContext, useMemo } from 'react';
+import { useState, useCallback, useContext } from 'react';
 import { Bell, Save, BarChart3, AlertCircle, AlertTriangle, RotateCw } from 'lucide-react';
 import { AdminContext } from '../../../context/AdminContext';
 import { useAdminSetting } from '../../../hooks/useAdminSetting';
@@ -31,6 +31,7 @@ const InventorySettingsSection = () => {
   // the list below follows the saved value until the new one is saved
   const threshold = saved;
   const dirty = saved !== null && parsed !== saved;
+  const stockStatus = inventoryStatus(products, threshold);
 
   const saveThreshold = async () => {
     if (saving || saved === null) return;
@@ -70,8 +71,6 @@ const InventorySettingsSection = () => {
       setChecking(false);
     }
   };
-
-  const stockStatus = useMemo(() => inventoryStatus(products, threshold), [products, threshold]);
 
   if (!loading && loadError) {
     return (
