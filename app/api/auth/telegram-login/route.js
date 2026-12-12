@@ -4,6 +4,7 @@ import { createServerSupabaseClient } from '../../../../src/lib/supabase-server'
 import { rateLimit } from '../../../../src/lib/rate-limit';
 import { timingSafeEqualText } from '../../../../src/lib/timingSafeEqualText';
 import { SESSION_COOKIE, getSessionSecret, sessionCookieOptions, signSession } from '../../../../src/lib/customerSession';
+import { referralCount } from '../../../../src/lib/selfService';
 import { saveTelegramCustomer, toTelegramAppUser } from '../../../../src/lib/telegramCustomer';
 
 export async function POST(request) {
@@ -54,7 +55,7 @@ export async function POST(request) {
     if (!dbUser) {
       return NextResponse.json({ error: 'Failed to create user' }, { status: 500 });
     }
-    const appUser = toTelegramAppUser(dbUser);
+    const appUser = toTelegramAppUser({ ...dbUser, referrals: await referralCount(supabaseAdmin, dbUser.referral_code) });
 
     // Server-verified session for routes that act on the buyer's behalf
     // (checkout, bonus use). Without the secret, login still returns the user

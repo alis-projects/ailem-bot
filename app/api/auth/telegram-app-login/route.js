@@ -4,6 +4,7 @@ import { getSessionSecret, MOBILE_SESSION_TTL_SECONDS, signBearerSession } from 
 import { rateLimit } from '../../../../src/lib/rate-limit';
 import { createServerSupabaseClient } from '../../../../src/lib/supabase-server';
 import { getTelegramAppClientId, verifyTelegramAppIdentity } from '../../../../src/lib/telegramAppIdentity';
+import { referralCount } from '../../../../src/lib/selfService';
 import { saveTelegramCustomer, toTelegramAppUser } from '../../../../src/lib/telegramCustomer';
 
 const json = (body, status = 200) => NextResponse.json(body, { status, headers: { 'Cache-Control': 'no-store' } });
@@ -50,7 +51,7 @@ export async function POST(request) {
       access_token: signBearerSession({ uid: user.id, tid: user.telegram_id, sid }, secret, now),
       token_type: 'Bearer',
       expires_in: MOBILE_SESSION_TTL_SECONDS,
-      user: toTelegramAppUser(user)
+      user: toTelegramAppUser({ ...user, referrals: await referralCount(supabase, user.referral_code) })
     });
   } catch (error) {
     console.error('Telegram app login failed:', error?.code || error?.name || 'unknown');

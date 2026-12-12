@@ -70,7 +70,7 @@ export const UserProvider = ({ children }) => {
               ...cachedUser,
               bonusPoints: dbUser.bonus_points ?? cachedUser.bonusPoints,
               referrals: dbUser.referrals ?? cachedUser.referrals,
-              referredBy: dbUser.referred_by ?? cachedUser.referredBy,
+              referredBy: dbUser.referred_by ?? null,
               totalOrders: dbUser.total_orders ?? cachedUser.totalOrders,
               phone: dbUser.phone || cachedUser.phone,
               role: dbUser.role || cachedUser.role
@@ -224,21 +224,14 @@ export const UserProvider = ({ children }) => {
 
   const setReferredBy = useCallback(async (referralCode) => {
     const currentUser = userRef.current;
-    if (!currentUser?.referredBy && currentUser && !currentUser.isGuest) {
-      try {
-        await usersAPI.updateSelf({ referredBy: referralCode });
-        console.log('Referred by saved to Supabase:', referralCode);
-      } catch (err) {
-        console.error('Failed to save referred_by to Supabase:', err);
-      }
-
-      setUser(prev => ({
-        ...prev,
-        referredBy: referralCode
-      }));
-
-      saveToLocalStorage('cachedUser', { ...currentUser, referredBy: referralCode });
-    }
+    if (!currentUser || currentUser.isGuest || currentUser.referredBy) return false;
+    const profile = await usersAPI.updateSelf({ referredBy: referralCode });
+    if (profile?.id !== currentUser.id || userRef.current?.id !== currentUser.id) return false;
+    const referredBy = profile.referredBy ?? null;
+    setUser(prev => prev?.id === profile.id ? { ...prev, referredBy } : prev);
+    const cached = loadFromLocalStorage('cachedUser');
+    if (cached?.id === profile.id) saveToLocalStorage('cachedUser', { ...cached, referredBy });
+    return profile.referralAttached === true;
   }, []);
 
   const toggleFavorite = useCallback(async (productId) => {

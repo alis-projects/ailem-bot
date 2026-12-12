@@ -50,7 +50,10 @@ export const usersAPI = {
       err.status = res.status;
       throw err;
     }
-    return json.user ? this._mapUserFromDB(json.user) : null;
+    return json.user ? {
+      ...this._mapUserFromDB(json.user),
+      ...(typeof json.referralAttached === 'boolean' ? { referralAttached: json.referralAttached } : {})
+    } : null;
   },
 
   // Admin: one customer's bonus account for the card in «Foydalanuvchilar» —
@@ -107,7 +110,11 @@ export const usersAPI = {
   // Get all users (admin)
   async getAll() {
     const data = await fetchAllRows(() => supabase.from('users').select('*').order('created_at', { ascending: false }).order('id'));
-    return data.map(user => this._mapUserFromDB(user));
+    const counts = new Map();
+    for (const { referred_by: code } of data) {
+      if (code) counts.set(code, (counts.get(code) ?? 0) + 1);
+    }
+    return data.map(user => this._mapUserFromDB({ ...user, referrals: counts.get(user.referral_code) ?? 0 }));
   },
 
   // Admin: change a user's role on the server (admin_set_user_role): admin
