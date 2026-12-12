@@ -2,6 +2,12 @@
 
 // Fields returned to the customer (their own row)
 export const SELF_COLUMNS = 'id, telegram_id, name, username, phone, photo_url, bonus_points, referral_code, referred_by, referrals, total_orders, favorites, cart, role, created_at';
+export async function referralCount(supabase, code) {
+  if (!code) return 0;
+  const { count, error } = await supabase.from('users').select('id', { count: 'exact' }).eq('referred_by', code).limit(1);
+  if (error) throw error;
+  return count ?? 0;
+}
 const MAX_CART_ITEMS = 100;
 const MAX_FAVORITES = 500;
 const MAX_JSON_BYTES = 64 * 1024;

@@ -3,46 +3,57 @@
 import { useEffect, useRef, useContext } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { UserContext } from '../context/UserContext';
-import { loadFromLocalStorage, removeFromLocalStorage } from '../utils/helpers';
+import { loadFromLocalStorage, removeFromLocalStorage, saveToLocalStorage } from '../utils/helpers';
 import { useToast } from '../context/ToastContext';
 import { rememberStatusToken } from '../utils/orderStatusToken';
+
+const REFERRAL_TTL = 30 * 24 * 60 * 60 * 1000;
+const PENDING_REFERRAL = 'pendingReferral';
 
 // Global side effects extracted from App.jsx
 // Runs once at app startup — handles referrals, pending payments, image protection
 export default function GlobalEffects() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { user, setReferredBy } = useContext(UserContext);
-  const referralProcessed = useRef(false);
+  const { user, loading, setReferredBy } = useContext(UserContext);
+  const referralInFlight = useRef(null);
   const toast = useToast();
 
   // Handle referral codes from URL (?ref=CODE)
   useEffect(() => {
-    if (referralProcessed.current || !user || user.isGuest) return;
+    const rawCode = searchParams.get('ref');
+    const code = rawCode?.trim();
+    if (rawCode !== null) {
+      if (code && code.length <= 64) {
+        saveToLocalStorage(PENDING_REFERRAL, { code, expires: Date.now() + REFERRAL_TTL });
+      }
+      const url = new URL(window.location.href);
+      url.searchParams.delete('ref');
+      window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
+    }
 
-    const refCode = searchParams.get('ref');
-    if (!refCode) return;
-
-    referralProcessed.current = true;
-
-    // Clean ref param from URL
-    const url = new URL(window.location.href);
-    url.searchParams.delete('ref');
-    window.history.replaceState({}, '', url.pathname + url.search);
-
-    // Prevent self-referral
-    if (refCode === user.referralCode) {
-      toast.warning("Siz o'zingizning referral kodingizni ishlata olmaysiz!");
+    const pending = loadFromLocalStorage(PENDING_REFERRAL);
+    if (!pending) return;
+    if (pending.expires <= Date.now() || user?.referredBy) {
+      removeFromLocalStorage(PENDING_REFERRAL);
       return;
     }
+    if (loading || !user || user.isGuest || !setReferredBy || referralInFlight.current) return;
 
-    // Save referral code if user hasn't been referred before
-    if (!user.referredBy && setReferredBy) {
-      setReferredBy(refCode).then(() => {
-        toast.success("Xush kelibsiz! Siz do'stingiz orqali taklif qilindingiz!");
-      });
-    }
-  }, [user?.id, searchParams, setReferredBy]);
+    referralInFlight.current = pending;
+    setReferredBy(pending.code).then(attached => {
+      const saved = loadFromLocalStorage(PENDING_REFERRAL);
+      if (saved?.code === pending.code && saved.expires === pending.expires) {
+        removeFromLocalStorage(PENDING_REFERRAL);
+      }
+      if (attached) toast.success("Xush kelibsiz! Siz do'stingiz orqali taklif qilindingiz!");
+    }).catch(error => {
+      // Keep the invitation so a later navigation or sign-in can retry.
+      console.error('Referral attachment failed:', error);
+    }).finally(() => {
+      referralInFlight.current = null;
+    });
+  }, [loading, user, searchParams, setReferredBy, toast]);
 
   // Check for pending payment when app loads
   useEffect(() => {

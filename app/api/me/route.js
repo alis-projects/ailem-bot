@@ -10,7 +10,7 @@ import { NextResponse } from 'next/server';
 import { withCustomer } from '../../../src/lib/http/auth';
 import { rateLimit } from '../../../src/lib/rate-limit';
 import { jsonError } from '../../../src/lib/http/response';
-import { SELF_COLUMNS, validatePatch } from '../../../src/lib/selfService';
+import { SELF_COLUMNS, referralCount, validatePatch } from '../../../src/lib/selfService';
 
 export const dynamic = 'force-dynamic';
 
@@ -20,7 +20,7 @@ const sessionRequired = () => bad('SESSION_REQUIRED', 'Tizimga kiring', 401);
 async function loadSelf(supabase, id) {
   const { data, error } = await supabase.from('users').select(SELF_COLUMNS).eq('id', id).maybeSingle();
   if (error) throw error;
-  return data;
+  return data && { ...data, referrals: await referralCount(supabase, data.referral_code) };
 }
 
 const readProfile = withCustomer(async (_request, { supabase, customer }) => {
@@ -41,17 +41,21 @@ export async function GET(request) {
 }
 
 const updateProfile = withCustomer(async (_request, { supabase, customer, patch }) => {
-  if (patch.referred_by !== undefined) {
-    // Set once, to an existing code that is not the customer's own
-    const self = await loadSelf(supabase, customer.id);
-    const { data: ref } = await supabase.from('users').select('id').eq('referral_code', patch.referred_by).maybeSingle();
-    if (self?.referred_by || !ref || ref.id === customer.id) delete patch.referred_by;
+  const { referred_by: referralCode, ...profileFields } = patch;
+  let referralAttached;
+  if (referralCode !== undefined) {
+    const { data, error } = await supabase.rpc('attach_customer_referral', {
+      p_user_id: customer.id,
+      p_code: referralCode
+    });
+    if (error) throw error;
+    referralAttached = data === true;
   }
-  if (Object.keys(patch).length) {
-    const { error: upErr } = await supabase.from('users').update(patch).eq('id', customer.id);
-    if (upErr) throw upErr;
+  if (Object.keys(profileFields).length) {
+    const { error } = await supabase.from('users').update(profileFields).eq('id', customer.id);
+    if (error) throw error;
   }
-  return NextResponse.json({ user: await loadSelf(supabase, customer.id) });
+  return NextResponse.json({ user: await loadSelf(supabase, customer.id), referralAttached });
 }, { onMissing: sessionRequired });
 
 export async function PATCH(request) {

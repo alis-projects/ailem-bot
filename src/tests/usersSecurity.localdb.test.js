@@ -71,6 +71,7 @@ describe.skipIf(!enabled)('users protection (local)', () => {
   afterAll(async () => {
     if (!service) return;
     await admin?.auth.signOut().catch(() => {});
+    await service.from('bonus_history').delete().in('user_id', [A, B].filter(Boolean));
     if (orders.length) await service.from('orders').delete().in('order_number', orders);
     if (productId) await service.from('products').delete().eq('id', productId);
     await service.from('audit_logs').delete().in('action', ['user.bonus_adjust', 'user.update']).in('entity_id', [A, B].filter(Boolean).map(String));
@@ -153,9 +154,13 @@ describe.skipIf(!enabled)('users protection (local)', () => {
     expect((await call('/api/me', { cookie: cookieA })).json.user.cart).toEqual(cart);
     // referredBy: set once, only to an existing code that is not one's own
     const codeA = me.json.user.referral_code;
-    await call('/api/me', { method: 'PATCH', cookie: cookieB, body: { referredBy: 'no-such-code' } });
+    expect((await call('/api/me', { method: 'PATCH', cookie: cookieB, body: { referredBy: 'no-such-code' } })).json.referralAttached).toBe(false);
     expect((await call('/api/me', { cookie: cookieB })).json.user.referred_by).toBeNull();
-    await call('/api/me', { method: 'PATCH', cookie: cookieB, body: { referredBy: codeA } });
+    const attach = () => call('/api/me', { method: 'PATCH', cookie: cookieB, body: { referredBy: codeA } });
+    const attempts = await Promise.all([attach(), attach()]);
+    expect(attempts.map(response => response.json.referralAttached).sort()).toEqual([false, true]);
+    expect((await call('/api/me', { cookie: cookieA })).json.user.referrals).toBe(1);
+    expect((await attach()).json.referralAttached).toBe(false);
     expect((await call('/api/me', { cookie: cookieB })).json.user.referred_by).toBe(codeA);
     await call('/api/me', { method: 'PATCH', cookie: cookieA, body: { referredBy: codeA } });
     expect((await call('/api/me', { cookie: cookieA })).json.user.referred_by).toBeNull();
@@ -197,6 +202,16 @@ describe.skipIf(!enabled)('users protection (local)', () => {
     expect(viaToken.json.order).not.toHaveProperty('user_id');
     expect(viaToken.json.order).not.toHaveProperty('delivery_info');
     expect((await call('/api/orders/status?ref=ORD-0-000')).status).toBe(404);
+    const codeB = (await call('/api/me', { cookie: cookieB })).json.user.referral_code;
+    const attachA = () => call('/api/me', { method: 'PATCH', cookie: cookieA, body: { referredBy: codeB } });
+    // A pending checkout does not count as a first purchase.
+    expect((await attachA()).json.referralAttached).toBe(true);
+    // Reset just the fixture's referral to exercise the same buyer after payment.
+    expect((await service.from('users').update({ referred_by: null }).eq('id', A).select('id').single()).error).toBeNull();
+    const complete = await admin.rpc('admin_approve_order', { p_ref: ref });
+    expect(complete.error).toBeNull();
+    expect(complete.data.result).toBe('approved');
+    expect((await attachA()).json.referralAttached).toBe(false);
     expect((await call('/api/orders/status?ref=%27%20or%201%3D1')).status).toBe(404);
   });
 });
