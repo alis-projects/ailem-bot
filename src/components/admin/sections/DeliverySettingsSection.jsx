@@ -28,7 +28,6 @@ import { calculateAnalytics, getRevenueChartData } from '../../../utils/analytic
 import { generateVariants, updateVariantStock, updateVariantImage, updateVariantPrice, getTotalVariantStock, getLowStockVariants, getOutOfStockVariants } from '../../../utils/variants';
 import { settingsAPI, storageAPI, usersAPI } from '../../../services/api';
 import { notifyUserOrderStatus, notifyReferrerReward, notifyAdminLowStock } from '../../../services/telegram';
-import { notifyProductBackInStock } from '../../../services/stockNotifications';
 import { printShippingLabel, printMultipleLabels } from '../../../utils/shippingLabel';
 import { printPackingSlip, printMultiplePackingSlips } from '../../../utils/packingSlip';
 import { supabase } from '../../../lib/supabase';

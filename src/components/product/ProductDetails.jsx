@@ -1,10 +1,9 @@
 import { useState, useEffect, useContext, useRef } from 'react';
 import { t } from "../../utils/translation-fallback";
-import { Star, Minus, Plus, ShoppingCart, ChevronLeft, ChevronRight, Share2, Bell, BellOff, Truck, Shield } from 'lucide-react';
+import { Star, Minus, Plus, ShoppingCart, ChevronLeft, ChevronRight, Share2, Truck, Shield } from 'lucide-react';
 import { formatPrice } from '../../utils/helpers';
 import { effectiveVariantPrice, findVariant, getAvailableColors, getAvailableSizesForColor, getVariantPriceRange, hasVariantPricing, ownVariantPrice, pickSizeForColor, variantNameKey } from '../../utils/variants';
 import { UserContext } from '../../context/UserContext';
-import { stockNotificationsAPI } from '../../services/api';
 import DOMPurify from 'dompurify';
 import { useToast } from '../../context/ToastContext';
 import APlusContent from './APlusContent';
@@ -18,8 +17,6 @@ const ProductDetails = ({ product, onAddToCart, onNavigate }) => {
   // Shown when a colour change had to switch the size: { from, to, color }
   const [sizeNote, setSizeNote] = useState(null);
   const [quantity, setQuantity] = useState(1);
-  const [isSubscribed, setIsSubscribed] = useState(false);
-  const [isSubscribing, setIsSubscribing] = useState(false);
 
   // Inline pinch-to-zoom states (using refs for smooth performance)
   const imageRef = useRef(null);
@@ -264,57 +261,6 @@ const ProductDetails = ({ product, onAddToCart, onNavigate }) => {
     const productForCart = currentVariant?.weight ? { ...product, weight: currentVariant.weight } : product;
 
     onAddToCart(productForCart, quantity, selectedColor, selectedSize, variantPrice, currentVariant?.variant_id || null);
-  };
-
-  // Check if user is subscribed to stock notifications
-  useEffect(() => {
-    const checkSubscription = async () => {
-      if (user?.id && !user.isGuest && currentStock === 0) {
-        try {
-          const subscribed = await stockNotificationsAPI.isSubscribed(
-            user.id,
-            product.id,
-            selectedColor,
-            selectedSize
-          );
-          setIsSubscribed(subscribed);
-        } catch (error) {
-          console.error('Error checking subscription:', error);
-        }
-      } else {
-        setIsSubscribed(false);
-      }
-    };
-
-    checkSubscription();
-  }, [user?.id, product.id, selectedColor, selectedSize, currentStock]);
-
-  // Handle stock notification subscription
-  const handleNotifyMe = async () => {
-    if (!user?.id || user.isGuest) {
-      toast.warning('Iltimos, tizimga kiring');
-      return;
-    }
-
-    setIsSubscribing(true);
-    try {
-      if (isSubscribed) {
-        await stockNotificationsAPI.unsubscribe(user.id, product.id, selectedColor, selectedSize);
-        setIsSubscribed(false);
-        toast.info('Bildirishnoma bekor qilindi');
-      } else {
-        const result = await stockNotificationsAPI.subscribe(user.id, product.id, selectedColor, selectedSize);
-        setIsSubscribed(true);
-        if (!result.alreadySubscribed) {
-          toast.success('Mahsulot omborda bo\'lganda xabar beramiz!');
-        }
-      }
-    } catch (error) {
-      console.error('Error toggling notification:', error);
-      toast.error('Xatolik yuz berdi. Qayta urinib ko\'ring.');
-    } finally {
-      setIsSubscribing(false);
-    }
   };
 
   const handleShare = () => {
@@ -658,37 +604,7 @@ const ProductDetails = ({ product, onAddToCart, onNavigate }) => {
           />
         )}
 
-        {/* Add to Cart or Notify Me Button */}
-        {currentStock === 0 ? (
-          // Out of Stock - Show Notify Me button
-          <button
-            onClick={handleNotifyMe}
-            disabled={isSubscribing}
-            className={`w-full py-4 rounded-lg font-semibold transition-colors flex items-center justify-center gap-2 mb-3 ${
-              isSubscribed
-                ? 'bg-green-100 text-green-700 border-2 border-green-300'
-                : 'bg-accent text-white hover:bg-red-800'
-            } disabled:opacity-50 disabled:cursor-not-allowed`}
-          >
-            {isSubscribing ? (
-              <>
-                <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                Yuklanmoqda...
-              </>
-            ) : isSubscribed ? (
-              <>
-                <BellOff className="w-5 h-5" />
-                ✓ Xabar berishni bekor qilish
-              </>
-            ) : (
-              <>
-                <Bell className="w-5 h-5" />
-                Omborda bo'lganda xabar bering
-              </>
-            )}
-          </button>
-        ) : (
-          // In Stock - Show Add to Cart button
+        {currentStock > 0 && (
           <button
             onClick={handleAddToCart}
             className="w-full bg-accent text-white py-4 rounded-lg font-semibold hover:bg-red-700 transition-colors flex items-center justify-center gap-2 mb-3"

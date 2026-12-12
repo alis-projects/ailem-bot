@@ -37,7 +37,6 @@ if (enabled) {
 
 vi.mock('../context/ToastContext', () => ({ useToast: () => ({ success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() }) }));
 vi.mock('../context/ConfirmContext', () => ({ useConfirm: () => vi.fn().mockResolvedValue(true) }));
-vi.mock('../services/stockNotifications', () => ({ notifyProductBackInStock: vi.fn() }));
 vi.mock('next/dynamic', () => ({
   default: () => function QuillStub({ value, onChange }) {
     return <textarea aria-label="Tavsif" value={value} onChange={(e) => onChange(e.target.value)} />;
@@ -64,7 +63,7 @@ describe.skipIf(!enabled)('local DB: admin product edit keeps untouched fields',
     ];
     const { data, error } = await service.from('products').insert({
       name, description: DESC, price: 100000, category_name: category, image: images[0], images,
-      stock: 5, tags: ['regression'], a_plus_content: APLUS, visible: false
+      stock: 0, tags: ['regression'], a_plus_content: APLUS, visible: false
     }).select('id').single();
     if (error) throw error;
     id = data.id;
@@ -77,7 +76,7 @@ describe.skipIf(!enabled)('local DB: admin product edit keeps untouched fields',
     if (id) await service.from('products').delete().eq('id', id);
   });
 
-  test('changing only stock keeps description, both images and A+ content', async () => {
+  test('restocking keeps description, both images and A+ content', async () => {
     const { products, categories } = await essentialDataAPI.getAll({ lightweight: true });
     const listed = products.find(p => p.id === id);
     // Precondition: the admin catalog row really is the lightweight one
@@ -93,6 +92,7 @@ describe.skipIf(!enabled)('local DB: admin product edit keeps untouched fields',
 
     fireEvent.change(screen.getByPlaceholderText('Mahsulot qidirish...'), { target: { value: name } });
     const row = screen.getByText(name, { selector: 'div' }).closest('tr');
+    expect(within(row).queryByTitle(/Test yuborish|Hammaga yuborish/)).not.toBeInTheDocument();
     fireEvent.click(within(row).getByTitle('Tahrirlash'));
     await screen.findByText('(2 ta rasm)', {}, { timeout: 10000 });
 

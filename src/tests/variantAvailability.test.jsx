@@ -16,13 +16,11 @@ import {
   getBestSellerProducts, getSmartRecommendations, getFrequentlyBoughtTogether
 } from '../utils/recommendations';
 
-vi.mock('../services/api', () => ({ stockNotificationsAPI: { isSubscribed: vi.fn().mockResolvedValue(false) } }));
 vi.mock('../context/ToastContext', () => ({ useToast: () => ({ success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() }) }));
 vi.mock('./../components/product/APlusContent', () => ({ default: () => null }));
 
 import ProductDetails from '../components/product/ProductDetails';
 import { UserContext } from '../context/UserContext';
-import { stockNotificationsAPI } from '../services/api';
 
 const V = (color, size, stock, extra = {}) => ({ variant_id: `${color}-${size}`, color, size, stock, price: 0, ...extra });
 
@@ -123,6 +121,7 @@ describe('19: product page', () => {
   test('a product whose variants all have no stock shows «Tugadi»', () => {
     renderPage({ ...product, id: 'p2', variants: product.variants.map(v => ({ ...v, stock: 0 })) });
     expect(stockText()).toBe('Tugadi');
+    expect(screen.queryByRole('button', { name: /Savatga qo'shish|Omborda bo'lganda xabar bering/ })).not.toBeInTheDocument();
   });
 
   test('a product with stock 0 but a stocked variant is not «Tugadi»', () => {
@@ -131,7 +130,7 @@ describe('19: product page', () => {
     expect(stockText()).toBe('Omborda: 2 dona');
   });
 
-  test('the first render uses the default variant before checking stock notifications', () => {
+  test('the first render uses the default variant and its price', () => {
     const stocked = { ...product, colors: ['Oq'], sizes: ['Katta'], variants: [V(' Oq ', 'Katta ', 2, { price: 70000 })] };
     const page = (
       <UserContext.Provider value={{ user: { id: 'buyer', isGuest: false } }}>
@@ -142,9 +141,6 @@ describe('19: product page', () => {
     expect(html).toContain('Omborda: 2 dona');
     expect(html).not.toContain('Tugadi');
     expect(html).toContain('70 000');
-    stockNotificationsAPI.isSubscribed.mockClear();
-    render(page);
-    expect(stockNotificationsAPI.isSubscribed).not.toHaveBeenCalled();
   });
 
   test('colour and size buttons match variant labels with surrounding whitespace', () => {

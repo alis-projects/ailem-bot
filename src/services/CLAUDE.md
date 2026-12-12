@@ -15,7 +15,6 @@
 | `api/settings.js` | `settingsAPI` |
 | `api/storage.js` | `storageAPI` and storage path helpers |
 | `api/walkInCustomers.js` | `walkInCustomersAPI` |
-| `api/stockNotifications.js` | `stockNotificationsAPI`, `subscriptionMatches` |
 | `api/shared.js` | `fetchAllRows`, `PUBLIC_REVIEW_COLUMNS` |
 
 ## Order and cart amounts (server)
@@ -77,15 +76,12 @@ The browser never decides an amount that is charged. Both routes below price a c
 - `pickupPointsAPI` — delivery pickup locations (`api/delivery.js`; admin writes via RPCs `admin_save_pickup_point` / `admin_delete_pickup_point`)
 - `shippingRatesAPI` — courier pricing by region/weight (`api/delivery.js`; admin writes via `admin_save_shipping_rate` / `admin_delete_shipping_rate`)
 - `auditLogsAPI` — audit trail read
-- `stockNotificationsAPI` — back-in-stock request management
 
 ## telegram.js
 
 Telegram Bot API wrapper (`src/services/telegram.js`).
 
 - `sendTelegramMessage(chatId, text, options)` — send text message
-- `sendTelegramPhoto(chatId, photoUrl, caption)` — send photo with HTML caption
-- `notifyAllUsersNewProduct(product, users)` — loops all users with 50ms delay between messages (Telegram rate limit ~30 msgs/sec); skips invalid chat IDs (e.g., `'demo-1'`)
 - Order status notification messages:
   - `approved`: order confirmed
   - `shipped`: order shipped

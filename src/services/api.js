@@ -7,5 +7,4 @@ export { ordersAPI } from './api/orders';
 export { reviewsAPI } from './api/reviews';
 export { extractOwnedStoragePath, storageAPI } from './api/storage';
 export { settingsAPI } from './api/settings';
-export { subscriptionMatches, stockNotificationsAPI } from './api/stockNotifications';
 export { walkInCustomersAPI } from './api/walkInCustomers';

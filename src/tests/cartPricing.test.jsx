@@ -7,7 +7,6 @@ import { formatPrice } from '../utils/helpers';
 
 const m = vi.hoisted(() => ({ cart: [], products: [] }));
 vi.mock('../lib/supabase', () => ({ supabase: {} }));
-vi.mock('../services/api', async (importOriginal) => ({ ...(await importOriginal()), stockNotificationsAPI: { isSubscribed: vi.fn().mockResolvedValue(false) } }));
 vi.mock('../context/ToastContext', () => ({ useToast: () => ({ success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() }) }));
 vi.mock('./../components/product/APlusContent', () => ({ default: () => null }));
 vi.mock('../hooks/useCart', () => ({ useCart: () => ({ cartItems: m.cart, updateQuantity: vi.fn(), removeFromCart: vi.fn() }) }));

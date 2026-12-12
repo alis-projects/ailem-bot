@@ -8,7 +8,6 @@ import { exportProducts } from '../../../utils/export';
 import ProductForm from './products/ProductForm';
 import ProductTable from './products/ProductTable';
 import { useProductForm } from './products/useProductForm';
-import { useProductNotifications } from './products/useProductNotifications';
 
 // Configure marked for proper line breaks
 marked.setOptions({
@@ -17,10 +16,9 @@ marked.setOptions({
 });
 
 const ProductsSection = () => {
-  const { products, categories, users, orders, addProduct, updateProduct, deleteProduct, toggleProductVisibility } = useContext(AdminContext);
+  const { products, categories, orders, addProduct, updateProduct, deleteProduct, toggleProductVisibility } = useContext(AdminContext);
   const toast = useToast();
   const confirm = useConfirm();
-  const handleNotifyNewProduct = useProductNotifications(users);
 
   // The change is saved; only its «Audit tarixi» entry could not be written.
   // Said separately so the admin does not repeat the action.
@@ -98,7 +96,6 @@ const ProductsSection = () => {
         products={products}
         categories={categories}
         onToggleVisibility={handleToggleVisibility}
-        onNotifyNewProduct={handleNotifyNewProduct}
         onEdit={async (product) => { if (await form.settleUnsavedChanges()) form.startEdit(product); }}
         onDuplicate={form.handleDuplicate}
         onDelete={handleDelete}

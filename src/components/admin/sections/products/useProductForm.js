@@ -1,6 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
 import { productsAPI } from '../../../../services/api';
-import { notifyProductBackInStock } from '../../../../services/stockNotifications';
 import { emptyProductForm, productToForm, productImages, stockError, formSnapshot } from '../../../../utils/productForm';
 import { newDuplicateSkus, duplicateSkuMessage } from '../../../../utils/variantSku';
 import { useAdminExitGuard, useBrowserExitGuard } from '../../exitGuard';
@@ -170,46 +169,8 @@ export function useProductForm({ products, orders, addProduct, updateProduct, co
       };
 
       if (editingProduct) {
-        const oldStock = editingProduct.stock || 0;
-        const newStock = productData.stock || 0;
-        const stockIncreased = oldStock === 0 && newStock > 0;
-
-        const variantsToNotify = [];
-        if (productData.variants && productData.variants.length > 0) {
-          productData.variants.forEach((newVariant) => {
-            const oldVariant = editingProduct.variants?.find(
-              v => v.color === newVariant.color && v.size === newVariant.size
-            );
-            const oldVarStock = oldVariant?.stock || 0;
-            const newVarStock = newVariant.stock || 0;
-
-            if (oldVarStock === 0 && newVarStock > 0) {
-              variantsToNotify.push({
-                color: newVariant.color,
-                size: newVariant.size
-              });
-            }
-          });
-        }
-
         // expectedUpdatedAt: refuse if the product changed since the form loaded it
         await updateProduct(editingProduct.id, productData, { expectedUpdatedAt: editingProduct.updated_at, before: editingProduct, onAuditFailed: auditFailed('Mahsulot saqlandi') });
-
-        if (stockIncreased || variantsToNotify.length > 0) {
-          const productWithId = { ...productData, id: editingProduct.id };
-          (async () => {
-            try {
-              if (stockIncreased && (!productData.variants || productData.variants.length === 0)) {
-                await notifyProductBackInStock(productWithId);
-              }
-              for (const variant of variantsToNotify) {
-                await notifyProductBackInStock(productWithId, variant.color, variant.size);
-              }
-            } catch (error) {
-              console.error('❌ Failed to send stock notifications:', error);
-            }
-          })();
-        }
       } else {
         await addProduct(productData, { copyOf: copySourceRef.current, onAuditFailed: auditFailed(copySourceRef.current ? 'Nusxa saqlandi' : 'Mahsulot qo\'shildi') });
       }

@@ -99,21 +99,6 @@ test('sale timer end is Tashkent time; unreadable date counts as ended, not NaN'
   for (const bad of ['', ':00', 'abc', null]) expect(calculateTimeRemaining(bad).expired, String(bad)).toBe(true);
 });
 
-test('back-in-stock: which waiting requests a restock answers', async () => {
-  const { subscriptionMatches } = await import('../services/api');
-  const row = (variant_color, variant_size) => ({ variant_color, variant_size });
-  // product without variants: everyone waiting
-  expect(subscriptionMatches(row('Oq', '1,5'))).toBe(true);
-  // variant Oq / 1,5
-  expect(subscriptionMatches(row('Oq', '1,5'), 'Oq', '1,5')).toBe(true);
-  expect(subscriptionMatches(row(' oq ', '1,5'), 'Oq', '1,5')).toBe(true);
-  expect(subscriptionMatches(row('Oq', '2'), 'Oq', '1,5')).toBe(false);
-  expect(subscriptionMatches(row(null, null), 'Oq', '1,5')).toBe(true);     // asked for the product
-  // a variant without a size (was variant_size=eq.undefined → nobody)
-  expect(subscriptionMatches(row('Oq', null), 'Oq', undefined)).toBe(true);
-  expect(subscriptionMatches(row("Ko'k", null), 'Oq', undefined)).toBe(false);
-});
-
 test('journal entity filter offers every entity the admin panel writes', async () => {
   const { AUDIT_ACTIONS, formatAuditAction } = await import('../services/auditLog');
   const { AUDIT_ENTITY_LABELS } = await import('../utils/auditDisplay');
