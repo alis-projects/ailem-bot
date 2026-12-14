@@ -18,3 +18,10 @@ export function appliedReferralRate(bonusConfig) {
   const n = bonusConfig && typeof bonusConfig === 'object' ? jsonNum(bonusConfig.referralCommission) : null;
   return n ?? DEFAULT_REFERRAL_COMMISSION;
 }
+
+export async function readAppliedReferralRate(supabase) {
+  const { data, error } = await supabase.from('app_settings')
+    .select('bonus_config').eq('id', 1).maybeSingle();
+  if (error) throw error;
+  return appliedReferralRate(data?.bonus_config ?? null);
+}
