@@ -26,7 +26,9 @@ server's external-network guard can remain enabled.
 node scripts/staging-push.mjs
 ```
 
-Add `--once` to send one batch and exit. The sender checks for new unread inbox
+Add `--once` to send one batch and exit. For a supervised local test, use
+`--once --access-token-stdin` and pipe a short-lived OAuth token from the signed-in
+staging Firebase account into the sender. The sender checks for new unread inbox
 alerts every 15 seconds. Firebase receives generic notification text and the inbox
 ID used by the signed-in app. The sender retries temporary errors using the
 database delivery lease. An acknowledgement lost after Firebase accepts a send can

@@ -8,19 +8,30 @@ const env = process.env;
 if (!stagingPushEnabled()) throw new Error('Staging push requires an explicitly configured local staging database.');
 
 const project = env.AILEM_STAGING_FIREBASE_PROJECT;
-const credentials = JSON.parse(await readFile(env.GOOGLE_APPLICATION_CREDENTIALS, 'utf8'));
-if (!project || credentials.project_id !== project || !env.SUPABASE_SERVICE_ROLE_KEY) {
-  throw new Error('Missing credentials for the staging Firebase project or local staging database.');
+const runOnce = process.argv.includes('--once');
+const useInteractiveToken = process.argv.includes('--access-token-stdin');
+if (useInteractiveToken && !runOnce) throw new Error('An interactive token is only valid for a single test batch.');
+if (!project || !env.SUPABASE_SERVICE_ROLE_KEY) {
+  throw new Error('Missing the staging Firebase project or local staging database configuration.');
+}
+
+const interactiveToken = useInteractiveToken ? (await readFile('/dev/stdin', 'utf8')).trim() : null;
+if (useInteractiveToken && !interactiveToken) throw new Error('No interactive OAuth access token was supplied.');
+const credentials = useInteractiveToken ? null :
+  JSON.parse(await readFile(env.GOOGLE_APPLICATION_CREDENTIALS, 'utf8'));
+if (credentials && credentials.project_id !== project) {
+  throw new Error('The service account must belong to the staging Firebase project.');
 }
 
 const supabase = createClient(env.NEXT_PUBLIC_SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, {
   auth: { autoRefreshToken: false, persistSession: false }
 });
-const signingKey = await importPKCS8(credentials.private_key, 'RS256');
+const signingKey = credentials ? await importPKCS8(credentials.private_key, 'RS256') : null;
 const tokenUrl = 'https://oauth2.googleapis.com/token';
 let googleToken = null;
 
 async function accessToken() {
+  if (interactiveToken) return interactiveToken;
   if (googleToken && Date.now() < googleToken.expires) return googleToken.value;
   const assertion = await new SignJWT({ scope: 'https://www.googleapis.com/auth/firebase.messaging' })
     .setProtectedHeader({ alg: 'RS256', kid: credentials.private_key_id })
@@ -92,7 +103,7 @@ do {
     await run();
   } catch (error) {
     console.error(error instanceof Error ? error.message : 'Staging push database request failed.');
-    if (process.argv.includes('--once')) process.exitCode = 1;
+    if (runOnce) process.exitCode = 1;
   }
-  if (!process.argv.includes('--once')) await delay(15_000);
-} while (!process.argv.includes('--once'));
+  if (!runOnce) await delay(15_000);
+} while (!runOnce);
