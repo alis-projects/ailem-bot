@@ -1,0 +1,37 @@
+# Push notifications on local staging
+
+Use a separate Firebase project for staging. Register both variants of `uz.ailem.shop`
+there and enable Cloud Messaging. The iPad needs a development-signed build with Push
+Notifications and a development APNs key uploaded to this Firebase project.
+
+Apply the mobile sessions, customer inbox, and staging push migrations in that order
+to the local Supabase database. The regular local-staging harness can run the Next.js
+app with the following environment variables. Supply the same local Supabase URL to
+both the app and the sender.
+
+| Variable | Value |
+| --- | --- |
+| `AILEM_STAGING_PUSH` | `1` |
+| `AILEM_STAGING_PUSH_DB_URL` | Local staging Supabase origin, normally `http://127.0.0.1:55721` |
+| `NEXT_PUBLIC_SUPABASE_URL` | The same local Supabase URL |
+| `SUPABASE_SERVICE_ROLE_KEY` | The local Supabase service role key |
+| `AILEM_STAGING_FIREBASE_PROJECT` | Staging-only Firebase project ID |
+| `GOOGLE_APPLICATION_CREDENTIALS` | Local path to the staging Firebase service-account credential |
+
+Keep the credential in local protected storage. The last two variables are needed
+only by the sender. Run the sender separately from the local web server so the web
+server's external-network guard can remain enabled.
+
+```sh
+node scripts/staging-push.mjs
+```
+
+Add `--once` to send one batch and exit. The sender checks for new unread inbox
+alerts every 15 seconds. Firebase receives generic notification text and the inbox
+ID used by the signed-in app. The sender retries temporary errors using the
+database delivery lease. An acknowledgement lost after Firebase accepts a send can
+cause a repeat; both platforms receive the same notification tag or collapse ID.
+
+For the closed-app test, first sign in and enable the relevant categories on both
+devices. Create an alert after registration. Use a synthetic staging order or
+publish a staging-only sale in **Aksiyalar**.
