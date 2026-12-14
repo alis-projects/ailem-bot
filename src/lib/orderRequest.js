@@ -30,18 +30,23 @@ export async function resolveDelivery(supabase, d, { requireContact = true } = {
     if (requireContact && (!TASHKENT_DISTRICTS.includes(district) || !address)) throw new PricingError('BAD_DELIVERY', 'Tuman va manzil kiritilishi shart');
     return { pricing: { courier }, info: { courier, district, address, city: 'Tashkent', state: 'Tashkent Region', type: 'home_delivery', fullName, phone } };
   }
-  if (courier === 'BTS') {
+  const isBts = courier === 'BTS';
+  const pointId = d?.pickupPointId;
+  if (isBts && (pointId === undefined || pointId === null || pointId === '')) {
+    // The website and existing app builds still use a manual BTS address.
     const address = str(d?.address, 500);
     if (requireContact && !address) throw new PricingError('BAD_DELIVERY', 'Manzilni kiriting');
     return { pricing: { courier }, info: { courier, address, type: 'bts_delivery', fullName, phone } };
   }
-  // Other couriers: the pickup point (and so the state that sets the fee)
-  // comes from the database, not from the request.
-  const pointId = d?.pickupPointId;
+  // The selected pickup point and its region come from the database.
   if (pointId === undefined || pointId === null || pointId === '') throw new PricingError('BAD_DELIVERY', 'Olib ketish punktini tanlang');
+  if (isBts && (typeof pointId !== 'string' || !UUID_RE.test(pointId))) {
+    throw new PricingError('BAD_DELIVERY', 'Olib ketish punkti mavjud emas');
+  }
   const { data: point, error } = await supabase.from('pickup_points').select('*').eq('id', pointId).maybeSingle();
   if (error) throw error;
-  if (!point || point.courier_service !== courier || point.active === false || point.is_active === false) {
+  if (!point || point.courier_service !== courier || point.active === false || point.is_active === false ||
+      (isBts && (point.active !== true || !str(point.state, 100)))) {
     throw new PricingError('BAD_DELIVERY', 'Olib ketish punkti mavjud emas');
   }
   const pickupPoint = {
@@ -49,8 +54,9 @@ export async function resolveDelivery(supabase, d, { requireContact = true } = {
     workingHours: point.working_hours, courierService: point.courier_service, state: point.state, city: point.city
   };
   return {
-    pricing: { courier, state: point.state },
-    info: { courier, pickupPoint, address: point.address || '', city: point.city || '', state: point.state || 'N/A', type: 'pickup', fullName, phone }
+    pricing: isBts ? { courier } : { courier, state: point.state },
+    info: { courier, pickupPoint, address: point.address || '', city: point.city || '', state: point.state || 'N/A',
+      type: isBts ? 'bts_delivery' : 'pickup', fullName, phone }
   };
 }
 

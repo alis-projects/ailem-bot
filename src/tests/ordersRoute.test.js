@@ -262,6 +262,42 @@ describe('POST /api/orders', () => {
     expect(m.db.orders[0]).toMatchObject({ delivery_fee: 0, shipping_payment_type: 'postpaid', total: 200000 });
   });
 
+  test('quotes and stores an active BTS branch from the database without charging delivery', async () => {
+    const branch = {
+      id: randomUUID(), courier_service: 'BTS', state: 'Samarqand',
+      city: 'Urgut', name: 'BTS Urgut', address: 'Navoiy 5', active: true
+    };
+    m.db.pickup_points.push(branch);
+    const delivery = { ...request().delivery, courier: 'BTS', pickupPointId: branch.id };
+    const quote = await post({ ...request({ delivery }), mode: 'quote' });
+    expect(quote.status).toBe(200);
+    expect(quote.json.quote).toMatchObject({ deliveryFee: 0, shippingPaymentType: 'postpaid', total: 200000 });
+    const order = await post({
+      ...request({ delivery: { ...delivery, address: 'Old address', state: 'Other' } }),
+      mode: 'create',
+      expectedTotal: quote.json.quote.total
+    });
+    expect(order.status).toBe(201);
+    expect(m.db.orders[0]).toMatchObject({
+      delivery_fee: 0, shipping_payment_type: 'postpaid', total: 200000,
+      delivery_info: {
+        type: 'bts_delivery', address: branch.address, state: branch.state, city: branch.city,
+        pickupPoint: { id: branch.id, name: branch.name }
+      }
+    });
+
+    branch.active = false;
+    for (const invalidPointId of [branch.id, 'bad-id', randomUUID()]) {
+      const result = await post({ ...request({ delivery: { ...delivery, pickupPointId: invalidPointId } }), mode: 'quote' });
+      expect([result.status, result.json.error]).toEqual([400, 'BAD_DELIVERY']);
+    }
+    branch.active = true;
+    branch.courier_service = 'UzPost';
+    const result = await post({ ...request({ delivery }), mode: 'create', expectedTotal: 200000 });
+    expect([result.status, result.json.error]).toEqual([400, 'BAD_DELIVERY']);
+    expect(m.db.orders).toHaveLength(1);
+  });
+
   test('refuses hidden products, unknown users, inactive or mismatched pickup points and bad bodies', async () => {
     const cases = [
       [{ ...request({ items: [{ productId: P3, quantity: 1 }] }), mode: 'quote' }, 'PRODUCT_UNAVAILABLE'],
