@@ -37,3 +37,19 @@ cause a repeat; both platforms receive the same notification tag or collapse ID.
 For the closed-app test, first sign in and enable the relevant categories on both
 devices. Create an alert after registration. Use a synthetic staging order or
 publish a staging-only sale in **Aksiyalar**.
+
+## Settings and account deletion on local staging
+
+The Flutter profile links to **Sozlamalar**. Inbox choices use
+`/api/me/notifications`; device choices use the push settings above.
+For destructive account testing, apply
+`supabase-migrations/add-staging-customer-account-deletion.sql` to local staging
+and start the backend with `AILEM_STAGING_ACCOUNT_SETTINGS=1`. The Bearer-only
+`DELETE /api/me/account` route is enabled only when Supabase also uses
+`http://127.0.0.1:55721`. Use a disposable account.
+
+An active order or held reservation returns `409 ACTIVE_ORDERS`; retry once the
+order or return is resolved. Success removes the profile and revokes its
+sessions. Order and financial ledger rows are retained for accounting and
+refunds, with the order contact details removed. Private review photo files
+that could not be removed are covered by the existing review-photo orphan cleanup.
