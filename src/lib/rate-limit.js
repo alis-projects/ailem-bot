@@ -19,19 +19,20 @@ function cleanup() {
 
 /**
  * @param {Request} request
- * @param {{ maxRequests?: number, windowMs?: number, bucket?: string }} options
+ * @param {{ maxRequests?: number, windowMs?: number, bucket?: string, subject?: string }} options
  *   bucket: count this route separately (default: one counter per IP for
  *   every route that does not name a bucket)
+ *   subject: a verified account ID. Omit it to track requests by IP.
  * @returns {{ success: boolean, remaining: number }}
  */
-export function rateLimit(request, { maxRequests = 30, windowMs = 60_000, bucket = '' } = {}) {
+export function rateLimit(request, { maxRequests = 30, windowMs = 60_000, bucket = '', subject } = {}) {
   cleanup();
 
   const ip = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim()
     || request.headers.get('x-real-ip')
     || 'unknown';
   const now = Date.now();
-  const key = bucket ? `${bucket}:${ip}` : ip;
+  const key = subject ? `${bucket}:account:${subject}` : (bucket ? `${bucket}:${ip}` : ip);
 
   const entry = rateLimitStore.get(key);
 

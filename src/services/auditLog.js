@@ -15,6 +15,7 @@ export const AUDIT_ACTIONS = {
   PRODUCT_COPY: 'product.copy',
   PRODUCT_HIDE: 'product.hide',
   PRODUCT_PUBLISH: 'product.publish',
+  CUSTOMER_ANNOUNCEMENT_PUBLISH: 'customer_announcement.publish',
 
   // Order actions
   ORDER_APPROVE: 'order.approve',
@@ -221,6 +222,7 @@ const AUDIT_ACTION_LABELS = {
   [AUDIT_ACTIONS.PRODUCT_COPY]: 'Mahsulot nusxalandi',
   [AUDIT_ACTIONS.PRODUCT_HIDE]: 'Mahsulot yashirildi',
   [AUDIT_ACTIONS.PRODUCT_PUBLISH]: "Mahsulot e'lon qilindi",
+  [AUDIT_ACTIONS.CUSTOMER_ANNOUNCEMENT_PUBLISH]: "Ilova bildirishnomasi e'lon qilindi",
   [AUDIT_ACTIONS.ORDER_APPROVE]: 'Buyurtma tasdiqlandi',
   [AUDIT_ACTIONS.ORDER_REJECT]: 'Buyurtma rad etildi',
   [AUDIT_ACTIONS.ORDER_RETURN_RECEIVED]: 'Qaytarilgan tovar qabul qilindi',

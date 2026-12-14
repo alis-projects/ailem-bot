@@ -35,6 +35,7 @@ import ImageModal from '../../common/ImageModal';
 import { checkUploadPermissions } from '../../../utils/checkUploadPermissions';
 
 import { ErrorBoundary } from '../shared';
+import CustomerAnnouncements from './CustomerAnnouncements';
 
 // «Aksiyalar» (banners + sale timer). Was defined inside DesktopAdminPanel:
 // every parent re-render — e.g. a toast — remounted it and dropped unsaved edits.
@@ -256,6 +257,8 @@ export function PromotionsContent() {
             </div>
           </div>
         )}
+
+        <CustomerAnnouncements />
 
         {/* Homepage Banners Carousel */}
         <div className="a-card p-6">
