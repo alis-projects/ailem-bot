@@ -339,6 +339,13 @@ components:
         subtitle: { type: string }
         imageUrl: { type: string, nullable: true }
         enabled: { type: boolean, enum: [true] }
+        buttonLabel:
+          type: string
+          maxLength: 30
+          description: Present with buttonUrl when a call-to-action is configured.
+        buttonUrl:
+          type: string
+          description: Storefront path or HTTPS URL. An empty setting defaults to /shop.
     PickupPoint:
       type: object
       required: [id, name, courierService, state, city, address, workingHours, phone]

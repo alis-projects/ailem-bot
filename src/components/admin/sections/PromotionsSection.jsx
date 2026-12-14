@@ -27,6 +27,7 @@ import { formatPrice, formatDate, loadFromLocalStorage, saveToLocalStorage } fro
 import { generateVariants, updateVariantStock, updateVariantImage, updateVariantPrice, getTotalVariantStock, getLowStockVariants, getOutOfStockVariants } from '../../../utils/variants';
 import { storageAPI } from '../../../services/api';
 import { useAdminSetting } from '../../../hooks/useAdminSetting';
+import { bannerButtonUrl } from '../../../utils/bannerButton';
 import { notifyUserOrderStatus, notifyReferrerReward, notifyAdminLowStock } from '../../../services/telegram';
 import { printShippingLabel, printMultipleLabels } from '../../../utils/shippingLabel';
 import { printPackingSlip, printMultiplePackingSlips } from '../../../utils/packingSlip';
@@ -94,6 +95,16 @@ export function PromotionsContent() {
       const timerError = saleTimerError(saleTimer);
       if (timerError) {
         toast.error(timerError);
+        return;
+      }
+      const invalidButton = banners.findIndex(banner => {
+        const label = typeof banner.buttonLabel === 'string' ? banner.buttonLabel.trim() : '';
+        const url = typeof banner.buttonUrl === 'string' ? banner.buttonUrl.trim() : '';
+        return (url && !label) || (label && (label.length > 30 || !bannerButtonUrl(url)));
+      });
+      if (invalidButton !== -1) {
+        setEditingBannerIndex(invalidButton);
+        toast.error("Tugma matni va havolasini tekshiring. Manzil sifatida katalog, mahsulot yoki HTTPS havolasini kiriting.");
         return;
       }
       try {
@@ -323,24 +334,56 @@ export function PromotionsContent() {
                           {/* Edit Mode */}
                           <div className="grid grid-cols-2 gap-3">
                             <div>
-                              <label className="block text-xs font-semibold mb-1 a-muted">Sarlavha</label>
+                              <label htmlFor={`banner-title-${index}`} className="block text-xs font-semibold mb-1 a-muted">Banner sarlavhasi</label>
                               <input
                                 type="text"
-                                value={banner.title}
+                                id={`banner-title-${index}`}
+                                value={banner.title ?? ''}
+                                maxLength={60}
                                 onChange={(e) => handleUpdateBanner(index, { title: e.target.value })}
                                 className="a-input"
                                 placeholder="Banner sarlavhasi"
                               />
                             </div>
                             <div>
-                              <label className="block text-xs font-semibold mb-1 a-muted">Kichik sarlavha</label>
+                              <label htmlFor={`banner-subtitle-${index}`} className="block text-xs font-semibold mb-1 a-muted">Qo‘shimcha matn</label>
                               <input
                                 type="text"
-                                value={banner.subtitle}
+                                id={`banner-subtitle-${index}`}
+                                value={banner.subtitle ?? ''}
+                                maxLength={140}
                                 onChange={(e) => handleUpdateBanner(index, { subtitle: e.target.value })}
                                 className="a-input"
-                                placeholder="Banner kichik sarlavhasi"
+                                placeholder="Banner uchun qo‘shimcha matn"
                               />
+                            </div>
+                          </div>
+                          <div className="grid grid-cols-2 gap-3">
+                            <div>
+                              <label htmlFor={`banner-button-label-${index}`} className="block text-xs font-semibold mb-1 a-muted">Tugma matni</label>
+                              <input
+                                id={`banner-button-label-${index}`}
+                                type="text"
+                                value={banner.buttonLabel ?? ''}
+                                maxLength={30}
+                                onChange={(e) => handleUpdateBanner(index, { buttonLabel: e.target.value })}
+                                className="a-input"
+                                placeholder="Xarid qilish"
+                              />
+                            </div>
+                            <div>
+                              <label htmlFor={`banner-button-url-${index}`} className="block text-xs font-semibold mb-1 a-muted">Tugma havolasi</label>
+                              <input
+                                id={`banner-button-url-${index}`}
+                                type="text"
+                                inputMode="url"
+                                value={banner.buttonUrl ?? ''}
+                                maxLength={2048}
+                                onChange={(e) => handleUpdateBanner(index, { buttonUrl: e.target.value })}
+                                className="a-input"
+                                placeholder="/shop"
+                              />
+                              <p className="mt-1 text-xs a-muted">Bo‘sh qoldirilsa, katalog ochiladi.</p>
                             </div>
                           </div>
                           <div>
@@ -389,6 +432,7 @@ export function PromotionsContent() {
                           <div>
                             <h4 className="font-bold" style={{ color: 'var(--text)' }}>{banner.title}</h4>
                             <p className="text-sm a-muted">{banner.subtitle}</p>
+                            {banner.buttonLabel && <span className="a-pill">{banner.buttonLabel}</span>}
                           </div>
                           <div className="flex items-center gap-2">
                             <button

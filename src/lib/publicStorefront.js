@@ -1,4 +1,5 @@
 import { jsonNum } from './referralRate';
+import { bannerButtonUrl } from '../utils/bannerButton';
 
 export async function readPublicSettings(supabase) {
   const { data, error } = await supabase.from('app_settings')
@@ -8,12 +9,17 @@ export async function readPublicSettings(supabase) {
   const banners = Array.isArray(data?.banners) ? data.banners : [data?.sale_banner];
   const timer = data?.sale_timer;
   return {
-    banners: banners.filter(banner => banner?.enabled === true).map(banner => ({
-      title: typeof banner.title === 'string' ? banner.title : '',
-      subtitle: typeof banner.subtitle === 'string' ? banner.subtitle : '',
-      imageUrl: typeof banner.imageUrl === 'string' ? banner.imageUrl : null,
-      enabled: true
-    })),
+    banners: banners.filter(banner => banner?.enabled === true).map(banner => {
+      const buttonLabel = typeof banner.buttonLabel === 'string' ? banner.buttonLabel.trim() : '';
+      const buttonUrl = buttonLabel && buttonLabel.length <= 30 ? bannerButtonUrl(banner.buttonUrl) : null;
+      return {
+        title: typeof banner.title === 'string' ? banner.title : '',
+        subtitle: typeof banner.subtitle === 'string' ? banner.subtitle : '',
+        imageUrl: typeof banner.imageUrl === 'string' ? banner.imageUrl : null,
+        enabled: true,
+        ...(buttonUrl ? { buttonLabel, buttonUrl } : {})
+      };
+    }),
     saleTimer: timer?.enabled === true && typeof timer.endDate === 'string'
       ? { enabled: true, endDate: timer.endDate } : null,
     // Match payment_internal.fulfill_order, including an explicitly saved 0.
