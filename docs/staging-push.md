@@ -38,6 +38,15 @@ For the closed-app test, first sign in and enable the relevant categories on bot
 devices. Create an alert after registration. Use a synthetic staging order or
 publish a staging-only sale in **Aksiyalar**.
 
+## Back-in-stock alerts on staging
+
+Apply `add-staging-customer-stock-alerts.sql` after the staging push migration.
+Run the local API with `AILEM_STAGING_STOCK_ALERTS=1` and the Flutter debug app
+with `--dart-define=AILEM_STAGING_STOCK_ALERTS=true`. Subscribe to a sold-out
+variant on its product page and find it under **Profil → Ombor eslatmalari**.
+For a push test, enable **Mahsulot yana omborda** under push settings before
+restocking that variant. In-app alerts do not require push permission.
+
 ## Settings and account deletion on local staging
 
 The Flutter profile links to **Sozlamalar**. Inbox choices use

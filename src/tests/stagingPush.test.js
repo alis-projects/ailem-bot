@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
-import { pushMessage, stagingPushEnabled } from '../lib/stagingPush.mjs';
+import { pushMessage, pushPreferenceFields, stagingPushEnabled } from '../lib/stagingPush.mjs';
+import { stagingStockAlertsEnabled } from '../lib/stagingStockAlerts';
 
 it('requires an explicitly enabled local staging database', () => {
   const local = 'http://127.0.0.1:55721';
@@ -9,6 +10,25 @@ it('requires an explicitly enabled local staging database', () => {
   const remote = 'https://project.supabase.co';
   expect(stagingPushEnabled({ ...flags, AILEM_STAGING_PUSH_DB_URL: remote, NEXT_PUBLIC_SUPABASE_URL: remote })).toBe(false);
   expect(stagingPushEnabled({ ...flags, AILEM_STAGING_PUSH: '0', NEXT_PUBLIC_SUPABASE_URL: local })).toBe(false);
+});
+
+it('only enables stock alerts for the designated staging database', () => {
+  const active = {
+    AILEM_STAGING_STOCK_ALERTS: '1',
+    NEXT_PUBLIC_SUPABASE_URL: 'http://127.0.0.1:55721'
+  };
+  expect(stagingStockAlertsEnabled(active)).toBe(true);
+  expect(stagingStockAlertsEnabled({ ...active, AILEM_STAGING_STOCK_ALERTS: '0' })).toBe(false);
+  expect(stagingStockAlertsEnabled({ ...active, NEXT_PUBLIC_SUPABASE_URL: 'https://example.supabase.co' })).toBe(false);
+});
+
+it('sends stock alerts only under the dedicated push preference', () => {
+  const noticeId = 'stock_alert:072611ff-7be1-486c-b32e-fe6a59c8c442';
+  const payload = pushMessage({ fid: 'fixture', kind: 'stock_alert', notice_id: noticeId });
+  expect(pushPreferenceFields.stock_alert).toBe('stock_since');
+  expect(payload.notification.title).toBe('Mahsulot yana omborda');
+  expect(payload.data).toEqual({ noticeId });
+  expect(payload.android.notification.tag).toBe(noticeId);
 });
 
 it('uses a visible, collapsible alert with an inbox ID and no customer content', () => {

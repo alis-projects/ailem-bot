@@ -17,7 +17,8 @@ export const pushPreferenceFields = {
   chat: 'orders_since',
   review: 'reviews_since',
   new_product: 'marketing_since',
-  sale: 'marketing_since'
+  sale: 'marketing_since',
+  stock_alert: 'stock_since'
 };
 
 const titles = {
@@ -25,7 +26,8 @@ const titles = {
   chat: 'Yordam xizmatidan yangi javob',
   review: 'Xaridingiz haqida sharh qoldiring',
   new_product: 'Ailem’da yangi mahsulot',
-  sale: 'Ailem’da yangi aksiya'
+  sale: 'Ailem’da yangi aksiya',
+  stock_alert: 'Mahsulot yana omborda'
 };
 
 export function pushMessage(job) {

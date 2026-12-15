@@ -4,7 +4,7 @@ import { jsonError } from './response';
 
 const NO_STORE = { 'Cache-Control': 'no-store' };
 
-export function publicRead(route, read, getKey = () => '') {
+export function publicRead(route, read, getKey = () => '', { noStore = false } = {}) {
   return async (request, context) => {
     const key = await getKey(context);
     if (key === null) return jsonError('NOT_FOUND', 404, { headers: NO_STORE });
@@ -16,7 +16,9 @@ export function publicRead(route, read, getKey = () => '') {
       if (!result) return jsonError('RATE_LIMITED', 429, { headers: NO_STORE });
       if (result.body === null) return jsonError('NOT_FOUND', 404, { headers: NO_STORE });
       const { maxAge } = result;
-      return NextResponse.json(result.body, { headers: { 'Cache-Control': `public, max-age=${maxAge}, s-maxage=${maxAge}` } });
+      return NextResponse.json(result.body, {
+        headers: noStore ? NO_STORE : { 'Cache-Control': `public, max-age=${maxAge}, s-maxage=${maxAge}` }
+      });
     } catch (error) {
       console.error(`${route}: public read failed`, error?.code || error?.name);
       return jsonError('UNAVAILABLE', 503, { headers: NO_STORE });

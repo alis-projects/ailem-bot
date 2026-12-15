@@ -1,9 +1,13 @@
 import { inboxBody, inboxEndpoint, inboxJson } from '../../../../src/lib/customerInbox';
+import { stagingStockAlertsEnabled } from '../../../../src/lib/stagingStockAlerts';
 
 export const dynamic = 'force-dynamic';
 
 async function readInbox(supabase, userId) {
-  const { data, error } = await supabase.rpc('read_customer_notification_inbox', { p_user_id: userId });
+  const rpc = stagingStockAlertsEnabled()
+    ? 'read_customer_inbox_with_stock_alerts'
+    : 'read_customer_notification_inbox';
+  const { data, error } = await supabase.rpc(rpc, { p_user_id: userId });
   if (error) throw error;
   return data || [];
 }
@@ -26,7 +30,7 @@ export const PATCH = inboxEndpoint('customer-inbox-update', async (request, { su
     return inboxJson({ marketingEnabled: body.marketingEnabled });
   }
   if (body?.marketingEnabled !== undefined || typeof body?.readId !== 'string' ||
-      !/^(order|review|chat|announcement):[a-f0-9-]{1,70}$/i.test(body.readId)) {
+      !/^(order|review|chat|announcement|stock_alert):[a-f0-9-]{1,70}$/i.test(body.readId)) {
     return inboxJson({ error: 'BAD_REQUEST' }, 400);
   }
 
