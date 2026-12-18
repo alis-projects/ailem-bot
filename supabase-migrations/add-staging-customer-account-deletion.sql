@@ -1,8 +1,8 @@
 -- Local staging only. Depends on the mobile sessions and notification inbox.
 BEGIN;
 
--- Serialize online customer order creation with account deletion. Guest and POS
--- orders do not have a customer's Telegram ID.
+-- Serialize online customer order creation with account deletion. Mobile
+-- checkout has a checkout attempt key. Guests use a non-UUID user ID.
 CREATE OR REPLACE FUNCTION public.lock_order_customer()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -10,10 +10,10 @@ SECURITY INVOKER
 SET search_path = pg_catalog
 AS $$
 BEGIN
-  IF NEW.user_telegram_id IS NOT NULL AND
+  IF (NEW.user_telegram_id IS NOT NULL OR NEW.checkout_attempt_key_hash IS NOT NULL) AND
      NEW.user_id ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN
     PERFORM 1 FROM public.users
-    WHERE id = NEW.user_id::uuid AND telegram_id::text = NEW.user_telegram_id
+    WHERE id = NEW.user_id::uuid AND telegram_id::text IS NOT DISTINCT FROM NEW.user_telegram_id
     FOR KEY SHARE;
     IF NOT FOUND THEN
       RAISE foreign_key_violation USING MESSAGE = 'order_customer_missing';
@@ -43,7 +43,8 @@ BEGIN
   IF NOT FOUND THEN
     RETURN jsonb_build_object('result', 'not_found');
   END IF;
-  IF customer.telegram_id IS NULL OR COALESCE(customer.role, 'customer') <> 'customer'
+  IF (customer.telegram_id IS NULL AND to_jsonb(customer)->>'google_subject' IS NULL)
+     OR COALESCE(customer.role, 'customer') <> 'customer'
      OR EXISTS (SELECT 1 FROM public.admin_users WHERE user_id = p_user_id)
      OR EXISTS (SELECT 1 FROM public.orders WHERE cashier_id = p_user_id) THEN
     RETURN jsonb_build_object('result', 'unavailable');

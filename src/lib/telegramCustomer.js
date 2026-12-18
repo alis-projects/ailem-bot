@@ -62,7 +62,7 @@ export async function saveTelegramCustomer(supabaseAdmin, { id, first_name, last
   return dbUser;
 }
 
-export function toTelegramAppUser(dbUser) {
+export function toMobileCustomer(dbUser) {
   return {
     id: dbUser.id,
     telegramId: dbUser.telegram_id,
