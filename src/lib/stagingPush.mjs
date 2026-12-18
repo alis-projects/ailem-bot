@@ -30,15 +30,19 @@ const titles = {
   stock_alert: 'Mahsulot yana omborda'
 };
 
-export function pushMessage(job) {
+export function pushMessage(job, ttlSeconds, now = Date.now()) {
   const tag = job.notice_id;
+  const ttl = Math.min(ttlSeconds, 86400);
   return {
     fid: job.fid,
     notification: { title: titles[job.kind], body: 'Bildirishnomani ko‘rish uchun Ailem’ni oching.' },
     data: { noticeId: tag },
-    android: { priority: 'HIGH', ttl: '86400s', notification: { tag } },
+    android: { priority: 'HIGH', ttl: `${ttl}s`, notification: { tag } },
     apns: {
-      headers: { 'apns-push-type': 'alert', 'apns-priority': '10', 'apns-collapse-id': tag },
+      headers: {
+        'apns-push-type': 'alert', 'apns-priority': '10', 'apns-collapse-id': tag,
+        'apns-expiration': String(Math.floor(now / 1000) + ttl)
+      },
       payload: { aps: { sound: 'default' } }
     }
   };

@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { beforeEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { createClient } from '@supabase/supabase-js';
 import { GET, POST } from '../../app/api/me/addresses/route';
 import { DELETE, PATCH } from '../../app/api/me/addresses/[id]/route';
@@ -34,6 +34,9 @@ function database(rows = []) {
       expect(init.headers.get('Prefer')).toContain('resolution=ignore-duplicates');
       expect(incoming.user_id).toBe(owner);
       if (rows.some(row => row.id === incoming.id && row.user_id === incoming.user_id)) return Response.json([]);
+      if (rows.filter(row => row.user_id === incoming.user_id).length >= 20) {
+        return Response.json({ code: '23514', message: 'customer_address_limit' }, { status: 400 });
+      }
       rows.push(incoming);
       return Response.json([project(incoming)]);
     }
@@ -58,7 +61,34 @@ function database(rows = []) {
 
 beforeEach(() => {
   vi.resetAllMocks();
+  vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', 'http://127.0.0.1:55721');
+  vi.stubEnv('AILEM_STAGING_ADDRESSES', '1');
   getSessionUser.mockResolvedValue({ id: owner });
+});
+
+afterEach(() => vi.unstubAllEnvs());
+
+test('disabled addresses return 404 before querying the database', async () => {
+  const fetch = database();
+  vi.stubEnv('AILEM_STAGING_ADDRESSES', '0');
+  expect((await GET(request('GET'))).status).toBe(404);
+  vi.stubEnv('AILEM_STAGING_ADDRESSES', '1');
+  vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', 'https://remote.example.invalid');
+  expect((await POST(request('POST', { id, ...fields }))).status).toBe(404);
+  expect(getSessionUser).not.toHaveBeenCalled();
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+test('the address limit does not turn an identical retry into a conflict', async () => {
+  const rows = [
+    { user_id: owner, id, ...fields },
+    ...Array.from({ length: 19 }, (_, i) => ({ user_id: owner, id: `fixture-${i}`, ...fields }))
+  ];
+  database(rows);
+  expect((await POST(request('POST', { id, ...fields }))).status).toBe(200);
+  const limit = await POST(request('POST', { id: foreignId, ...fields }));
+  expect(limit.status).toBe(409);
+  expect(await limit.json()).toEqual({ error: 'ADDRESS_LIMIT_REACHED' });
 });
 
 test('addresses require a session and reject unsupported districts before querying the database', async () => {

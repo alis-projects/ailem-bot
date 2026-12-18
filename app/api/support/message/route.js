@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { createServerSupabaseClient } from '../../../../src/lib/supabase-server';
 import { rateLimit } from '../../../../src/lib/rate-limit';
 import { getSessionUser } from '../../../../src/lib/customerSession';
+import { forwardSupportMessage, stagingSupportTelegram } from '../supportTelegram';
 import {
   SUPPORT_COOKIE, newSupportToken, readSupportToken, sessionIdFromToken, supportCookieOptions
 } from '../../../../src/lib/supportSession';
@@ -53,28 +54,19 @@ export async function POST(request) {
 
     // Forward to the admin in Telegram. The message is already saved: a
     // Telegram failure is reported, not turned into an error for the visitor.
+    const telegram = stagingSupportTelegram() ?? {
+      botToken: process.env.TELEGRAM_BOT_TOKEN,
+      adminChatId: process.env.NEXT_PUBLIC_ADMIN_CHAT_ID,
+    };
     let forwarded = false;
-    const botToken = process.env.TELEGRAM_BOT_TOKEN;
-    const adminChatId = process.env.NEXT_PUBLIC_ADMIN_CHAT_ID;
-    if (botToken && adminChatId) {
-      let who = 'Mehmon';
+    if (telegram.botToken && telegram.adminChatId) {
+      let customer;
       try {
-        const customer = await getSessionUser(request, supabase);
-        if (customer) who = `${String(customer.name || 'Mijoz').slice(0, 100)} (ID: ${customer.id})`;
+        customer = await getSessionUser(request, supabase);
       } catch {
         // unknown visitor
       }
-      const text = `💬 Sayt orqali xabar\n👤 ${who}\n🔑 Session: ${sessionId}\n\n${message}`;
-      try {
-        const tg = await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ chat_id: adminChatId, text }),
-        });
-        forwarded = tg.ok;
-      } catch (e) {
-        console.error('Support message: Telegram forward failed', e?.message);
-      }
+      forwarded = (await forwardSupportMessage({ ...telegram, source: 'Sayt', customer, sessionId, message })) !== null;
     }
 
     const res = NextResponse.json({ id: data.id, created_at: data.created_at, forwarded });

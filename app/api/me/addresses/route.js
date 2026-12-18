@@ -18,6 +18,9 @@ export const POST = addressEndpoint('create', async (request, { supabase, custom
   const result = await supabase.from('customer_addresses')
     .upsert({ user_id: customer.id, id, ...fields }, { onConflict: 'user_id,id', ignoreDuplicates: true })
     .select(ADDRESS_COLUMNS);
+  if (result.error?.code === '23514' && result.error.message === 'customer_address_limit') {
+    return addressError('ADDRESS_LIMIT_REACHED', 409);
+  }
   if (result.error) throw result.error;
   const created = result.data?.[0];
   if (created) return addressResponse({ address: created }, 201);

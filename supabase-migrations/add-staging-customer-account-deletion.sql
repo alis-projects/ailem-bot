@@ -1,8 +1,8 @@
 -- Local staging only. Depends on the mobile sessions and notification inbox.
 BEGIN;
 
--- Serialize online customer order creation with account deletion. Mobile
--- checkout has a checkout attempt key. Guests use a non-UUID user ID.
+-- Serialize signed-in online checkout with deletion, including keyless requests.
+-- Guest IDs are prefixed. POS orders have a cashier.
 CREATE OR REPLACE FUNCTION public.lock_order_customer()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -10,10 +10,12 @@ SECURITY INVOKER
 SET search_path = pg_catalog
 AS $$
 BEGIN
-  IF (NEW.user_telegram_id IS NOT NULL OR NEW.checkout_attempt_key_hash IS NOT NULL) AND
+  IF NEW.cashier_id IS NULL AND
      NEW.user_id ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN
+    -- Lock by the customer row only: deletion needs the row to exist, and the
+    -- order's optional user_telegram_id is a notification hint, not an identity.
     PERFORM 1 FROM public.users
-    WHERE id = NEW.user_id::uuid AND telegram_id::text IS NOT DISTINCT FROM NEW.user_telegram_id
+    WHERE id = NEW.user_id::uuid
     FOR KEY SHARE;
     IF NOT FOUND THEN
       RAISE foreign_key_violation USING MESSAGE = 'order_customer_missing';
@@ -56,6 +58,9 @@ BEGIN
            OR bonus_reservation = 'held' OR stock_reservation = 'held')
   ) THEN
     RETURN jsonb_build_object('result', 'active_orders');
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.bonus_debts WHERE user_id = p_user_id AND remaining > 0) THEN
+    RETURN jsonb_build_object('result', 'bonus_debt');
   END IF;
 
   -- Keep order and financial identifiers for accounting and refunds. Erase

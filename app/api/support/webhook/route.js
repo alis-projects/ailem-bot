@@ -1,13 +1,13 @@
 import { NextResponse } from 'next/server';
 import crypto from 'crypto';
 import { createServerSupabaseClient } from '../../../../src/lib/supabase-server';
+import { stagingSupportTelegram } from '../supportTelegram';
 
 export const dynamic = 'force-dynamic';
 
 // Verify Telegram's webhook secret (setWebhook secret_token). Fails closed:
 // without TELEGRAM_WEBHOOK_SECRET nothing is accepted.
-function verifyTelegramSecret(request) {
-  const secretToken = process.env.TELEGRAM_WEBHOOK_SECRET;
+function verifyTelegramSecret(request, secretToken) {
   if (!secretToken) return false;
   const headerToken = request.headers.get('x-telegram-bot-api-secret-token') || '';
   const a = Buffer.from(headerToken);
@@ -17,8 +17,12 @@ function verifyTelegramSecret(request) {
 
 export async function POST(request) {
   try {
+    const telegram = stagingSupportTelegram() ?? {
+      webhookSecret: process.env.TELEGRAM_WEBHOOK_SECRET,
+      adminChatId: process.env.NEXT_PUBLIC_ADMIN_CHAT_ID,
+    };
     // Verify webhook authenticity
-    if (!verifyTelegramSecret(request)) {
+    if (!verifyTelegramSecret(request, telegram.webhookSecret)) {
       return NextResponse.json({ ok: false }, { status: 403 });
     }
 
@@ -28,11 +32,10 @@ export async function POST(request) {
       return NextResponse.json({ ok: true });
     }
 
-    const adminChatId = process.env.NEXT_PUBLIC_ADMIN_CHAT_ID;
     const fromId = String(msg.from?.id || msg.chat?.id);
 
     // Only process messages from admin
-    if (fromId !== String(adminChatId)) {
+    if (!telegram.adminChatId || fromId !== String(telegram.adminChatId)) {
       return NextResponse.json({ ok: true });
     }
 

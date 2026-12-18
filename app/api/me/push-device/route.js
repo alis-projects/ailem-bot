@@ -29,7 +29,7 @@ const register = inboxEndpoint('staging-push-device', async (request, { supabase
   if (error) throw error;
   if (!data) return inboxJson({ error: 'SESSION_REQUIRED' }, 401);
   return inboxJson({ ok: true });
-}, { limit: 25 });
+}, { limit: 25, requiresInbox: false });
 
 export async function PUT(request) {
   if (!stagingPushEnabled()) return inboxJson({ error: 'NOT_FOUND' }, 404);

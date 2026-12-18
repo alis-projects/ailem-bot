@@ -179,6 +179,9 @@ AS $$
   WITH candidates AS MATERIALIZED (
     SELECT device.id, device.fid, notice.id AS notice_id, notice.kind, notice.status
     FROM public.customer_push_devices device
+    JOIN public.customer_mobile_sessions session
+      ON session.id = device.mobile_session_id AND session.user_id = device.user_id
+      AND session.revoked_at IS NULL AND session.expires_at > statement_timestamp()
     CROSS JOIN LATERAL public.read_customer_inbox_with_stock_alerts(device.user_id) notice
     LEFT JOIN public.customer_push_deliveries job ON job.device_id = device.id AND job.notice_id = notice.id
     WHERE device.updated_at > now() - interval '30 days'

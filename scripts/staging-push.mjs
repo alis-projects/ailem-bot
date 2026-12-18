@@ -62,16 +62,29 @@ async function complete(job) {
 }
 
 async function deliver(job, bearer) {
-  const { data, error } = await supabase.from('customer_push_devices').select('id')
-    .eq('id', job.device_id).eq('fid', job.fid)
-    .not(pushPreferenceFields[job.kind], 'is', null).maybeSingle();
-  if (error) throw error;
-  if (!data) return complete(job);
+  const [device, claim] = await Promise.all([
+    supabase.from('customer_push_devices').select('user_id,mobile_session_id')
+      .eq('id', job.device_id).eq('fid', job.fid)
+      .not(pushPreferenceFields[job.kind], 'is', null).maybeSingle(),
+    supabase.from('customer_push_deliveries').select('claim')
+      .eq('device_id', job.device_id).eq('notice_id', job.notice_id)
+      .eq('claim', job.claim).is('finished_at', null).maybeSingle()
+  ]);
+  if (device.error || claim.error) throw device.error || claim.error;
+  if (!claim.data || !device.data) return complete(job);
+
+  const { data: session, error: sessionError } = await supabase.from('customer_mobile_sessions')
+    .select('expires_at').eq('id', device.data.mobile_session_id)
+    .eq('user_id', device.data.user_id).is('revoked_at', null).maybeSingle();
+  if (sessionError) throw sessionError;
+  const now = Date.now();
+  const ttl = Math.floor((Date.parse(session?.expires_at) - now) / 1000);
+  if (!(ttl > 0)) return complete(job);
 
   const response = await fetch(`https://fcm.googleapis.com/v1/projects/${encodeURIComponent(project)}/messages:send`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${bearer}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ message: pushMessage(job) }),
+    body: JSON.stringify({ message: pushMessage(job, ttl, now) }),
     signal: AbortSignal.timeout(7_000)
   });
   if (response.ok) return complete(job);
@@ -79,7 +92,7 @@ async function deliver(job, bearer) {
   const result = await response.json().catch(() => ({}));
   if (result.error?.details?.some(detail => detail.errorCode === 'UNREGISTERED')) {
     const { error: removeError } = await supabase.from('customer_push_devices').delete()
-      .eq('id', job.device_id).eq('fid', job.fid);
+      .eq('id', job.device_id).eq('fid', job.fid).eq('mobile_session_id', device.data.mobile_session_id);
     if (removeError) throw removeError;
     return;
   }

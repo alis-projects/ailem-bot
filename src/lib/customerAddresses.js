@@ -3,6 +3,7 @@ import { withCustomer } from './http/auth';
 import { jsonError } from './http/response';
 import { TASHKENT_DISTRICTS } from './orderRequest';
 import { rateLimit } from './rate-limit';
+import { localStagingEnabled } from './stagingDatabase';
 
 const headers = { 'Cache-Control': 'no-store' };
 export const ADDRESS_COLUMNS = 'id,label,address,district';
@@ -15,6 +16,7 @@ export function addressEndpoint(operation, handler) {
     onMissing: () => addressError('SESSION_REQUIRED', 401),
   });
   return async (request, context) => {
+    if (!localStagingEnabled('AILEM_STAGING_ADDRESSES')) return addressError('NOT_FOUND', 404);
     const { success } = rateLimit(request, { maxRequests: 60, windowMs: 60_000, bucket: `me-addresses-${operation}` });
     if (!success) return addressError('RATE_LIMITED', 429);
     try {

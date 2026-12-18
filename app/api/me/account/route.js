@@ -11,6 +11,7 @@ const deleteAccount = withCustomer(async (_request, { supabase, customer }) => {
   const { data, error } = await supabase.rpc('delete_staging_customer_account', { p_user_id: customer.id });
   if (error) throw error;
   if (data?.result === 'active_orders') return failure('ACTIVE_ORDERS', 409);
+  if (data?.result === 'bonus_debt') return failure('BONUS_DEBT', 409);
   if (data?.result === 'unavailable') return failure('ACCOUNT_DELETION_UNAVAILABLE', 403);
   if (!['deleted', 'not_found'].includes(data?.result)) throw new Error('Unexpected account deletion result');
 

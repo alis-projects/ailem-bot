@@ -1,8 +1,25 @@
 import { inboxBody, inboxEndpoint, inboxJson } from '../../../../src/lib/customerInbox';
 import { UUID_RE } from '../../../../src/lib/http/request';
+import { forwardSupportMessage, stagingSupportTelegram } from '../../support/supportTelegram';
 
 export const dynamic = 'force-dynamic';
 const MESSAGE_FIELDS = 'id,sender,message,created_at';
+
+// Forwards a saved user message to the staging support bot and records the
+// Telegram message ID on success. Returns whether the admin was notified, or
+// null when no staging support bot is configured (nothing was attempted).
+async function forward(supabase, customer, thread, id, message) {
+  const telegram = stagingSupportTelegram();
+  if (!telegram?.botToken || !telegram.adminChatId) return null;
+  const messageId = await forwardSupportMessage({
+    ...telegram, source: 'Ilova', customer, sessionId: thread, message
+  });
+  if (messageId === null) return false;
+  const { error } = await supabase.from('support_messages')
+    .update({ telegram_message_id: messageId }).eq('id', id).eq('sender', 'user');
+  if (error) console.error('Support message: could not record the forward', error.code);
+  return true;
+}
 
 async function getThread(supabase, userId) {
   const { data, error } = await supabase.from('customer_support_threads')
@@ -39,11 +56,21 @@ export const POST = inboxEndpoint('customer-support-send', async (request, { sup
     .upsert({ id, session_id: thread, sender: 'user', message }, { onConflict: 'id', ignoreDuplicates: true })
     .select(MESSAGE_FIELDS);
   if (error) throw error;
-  if (rows?.[0]) return inboxJson({ message: rows[0] }, 201);
+  if (rows?.[0]) {
+    const forwarded = await forward(supabase, customer, thread, id, message);
+    return inboxJson({ message: rows[0], forwarded: Boolean(forwarded) }, 201);
+  }
 
-  const { data, error: lookupError } = await supabase.from('support_messages').select(MESSAGE_FIELDS)
+  const { data, error: lookupError } = await supabase.from('support_messages')
+    .select(`${MESSAGE_FIELDS},telegram_message_id`)
     .eq('session_id', thread).eq('sender', 'user').eq('id', id).maybeSingle();
   if (lookupError) throw lookupError;
   if (data?.message !== message) return inboxJson({ error: 'MESSAGE_CONFLICT' }, 409);
-  return inboxJson({ message: data });
+  const { telegram_message_id: telegramMessageId, ...saved } = data;
+  // A replay retries a forward that failed earlier, so the admin still hears of it.
+  if (telegramMessageId === null || telegramMessageId === undefined) {
+    const forwarded = await forward(supabase, customer, thread, id, message);
+    if (forwarded !== null) return inboxJson({ message: saved, forwarded });
+  }
+  return inboxJson({ message: saved });
 }, { limit: 15 });

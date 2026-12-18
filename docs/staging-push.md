@@ -4,13 +4,14 @@ Use a separate Firebase project for staging. Register both variants of `uz.ailem
 there and enable Cloud Messaging. The iPad needs a development-signed build with Push
 Notifications and a development APNs key uploaded to this Firebase project.
 
-Apply the mobile sessions, customer inbox, and staging push migrations in that order
-to the local Supabase database. The regular local-staging harness can run the Next.js
+Follow the [staging storefront rollout](staging-storefront.md) for migration order,
+feature flags, and rollback. The regular local-staging harness can run the Next.js
 app with the following environment variables. Supply the same local Supabase URL to
 both the app and the sender.
 
 | Variable | Value |
 | --- | --- |
+| `AILEM_STAGING_INBOX` | `1` to enable the local inbox and admin announcements |
 | `AILEM_STAGING_PUSH` | `1` |
 | `AILEM_STAGING_PUSH_DB_URL` | Local staging Supabase origin, normally `http://127.0.0.1:55721` |
 | `NEXT_PUBLIC_SUPABASE_URL` | The same local Supabase URL |
@@ -29,8 +30,10 @@ node scripts/staging-push.mjs
 Add `--once` to send one batch and exit. For a supervised local test, use
 `--once --access-token-stdin` and pipe a short-lived OAuth token from the signed-in
 staging Firebase account into the sender. The sender checks for new unread inbox
-alerts every 15 seconds. Firebase receives generic notification text and the inbox
-ID used by the signed-in app. The sender retries temporary errors using the
+alerts every 15 seconds. It checks for an active mobile session when claiming
+and sending. Firebase receives generic notification text and the inbox ID used
+by the signed-in app, with a delivery deadline no later than session expiry.
+The sender retries temporary errors using the
 database delivery lease. An acknowledgement lost after Firebase accepts a send can
 cause a repeat; both platforms receive the same notification tag or collapse ID.
 
@@ -57,8 +60,8 @@ and start the backend with `AILEM_STAGING_ACCOUNT_SETTINGS=1`. The Bearer-only
 `DELETE /api/me/account` route is enabled only when Supabase also uses
 `http://127.0.0.1:55721`. Use a disposable account.
 
-An active order or held reservation returns `409 ACTIVE_ORDERS`; retry once the
-order or return is resolved. Success removes the profile and revokes its
+An active order or held reservation returns `409 ACTIVE_ORDERS`. Outstanding
+bonus debt returns `409 BONUS_DEBT`. Success removes the profile and revokes its
 sessions. Order and financial ledger rows are retained for accounting and
 refunds, with the order contact details removed. Private review photo files
 that could not be removed are covered by the existing review-photo orphan cleanup.

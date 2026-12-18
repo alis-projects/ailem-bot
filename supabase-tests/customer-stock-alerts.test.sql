@@ -15,6 +15,14 @@ DECLARE
   cancelled_alert uuid := gen_random_uuid();
   next_alert uuid := gen_random_uuid();
   push_device uuid := gen_random_uuid();
+  active_session uuid := gen_random_uuid();
+  expired_session uuid := gen_random_uuid();
+  expired_device uuid := gen_random_uuid();
+  revoked_session uuid := gen_random_uuid();
+  revoked_device uuid := gen_random_uuid();
+  wrong_owner_session uuid := gen_random_uuid();
+  wrong_owner_device uuid := gen_random_uuid();
+  missing_session_device uuid := gen_random_uuid();
   tx text := gen_random_uuid()::text;
 BEGIN
   INSERT INTO public.users (id, name, referral_code)
@@ -37,8 +45,21 @@ BEGIN
   UPDATE public.customer_stock_alerts SET cancelled_at = now()
     WHERE user_id = other AND id = cancelled_alert;
 
+  INSERT INTO public.customer_mobile_sessions (id, telegram_proof_hash, user_id, expires_at, revoked_at)
+  VALUES
+    (active_session, md5(active_session::text) || md5(active_session::text), buyer, now() + interval '1 hour', NULL),
+    (expired_session, md5(expired_session::text) || md5(expired_session::text), buyer, now() - interval '1 second', NULL),
+    (revoked_session, md5(revoked_session::text) || md5(revoked_session::text), buyer, now() + interval '1 hour', now()),
+    (wrong_owner_session, md5(wrong_owner_session::text) || md5(wrong_owner_session::text), other,
+     now() + interval '1 hour', NULL);
+
   INSERT INTO public.customer_push_devices (id, user_id, mobile_session_id, fid, stock_since)
-  VALUES (push_device, buyer, gen_random_uuid(), left(replace(push_device::text, '-', ''), 22), now());
+  VALUES
+    (push_device, buyer, active_session, left(replace(push_device::text, '-', ''), 22), now()),
+    (expired_device, buyer, expired_session, left(replace(expired_device::text, '-', ''), 22), now()),
+    (revoked_device, buyer, revoked_session, left(replace(revoked_device::text, '-', ''), 22), now()),
+    (wrong_owner_device, buyer, wrong_owner_session, left(replace(wrong_owner_device::text, '-', ''), 22), now()),
+    (missing_session_device, buyer, gen_random_uuid(), left(replace(missing_session_device::text, '-', ''), 22), now());
 
   UPDATE public.products SET variants = jsonb_set(variants, '{0,stock}', '1') WHERE id = product;
   IF (SELECT count(*) FROM public.read_customer_inbox_with_stock_alerts(buyer)
@@ -52,6 +73,10 @@ BEGIN
   IF (SELECT count(*) FROM public.claim_customer_push_deliveries()
       WHERE device_id = push_device AND notice_id = 'stock_alert:' || first_alert) <> 1 THEN
     RAISE EXCEPTION 'Subscribed push device missed the alert';
+  END IF;
+  IF EXISTS (SELECT FROM public.customer_push_deliveries
+             WHERE device_id IN (expired_device, revoked_device, wrong_owner_device, missing_session_device)) THEN
+    RAISE EXCEPTION 'Claimed a push for an expired, revoked, missing, or mismatched session';
   END IF;
   IF EXISTS (SELECT FROM public.claim_customer_push_deliveries() WHERE device_id = push_device) THEN
     RAISE EXCEPTION 'Worker claimed the same alert twice';
