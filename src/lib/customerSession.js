@@ -39,6 +39,11 @@ export function signBearerSession({ uid, tid, sid }, secret, now = Date.now()) {
   return signClaims({ v: 2, uid: String(uid), tid: String(tid), sid, iat, exp: iat + MOBILE_SESSION_TTL_SECONDS }, secret);
 }
 
+export function signGoogleBearerSession({ uid, sub, sid }, secret, now = Date.now()) {
+  const iat = Math.floor(now / 1000);
+  return signClaims({ v: 3, uid, sub, sid, iat, exp: iat + MOBILE_SESSION_TTL_SECONDS }, secret);
+}
+
 function readSignedClaims(token, secret, now) {
   if (!secret || typeof token !== 'string' || token.length > 2048) return null;
   const parts = token.split('.');
@@ -57,7 +62,7 @@ function readSignedClaims(token, secret, now) {
   } catch {
     return null;
   }
-  if (typeof p?.uid !== 'string' || typeof p.tid !== 'string' || !Number.isInteger(p.exp)) return null;
+  if (typeof p?.uid !== 'string' || !Number.isInteger(p.exp)) return null;
   if (p.exp <= Math.floor(now / 1000)) return null;
   return p;
 }
@@ -65,15 +70,19 @@ function readSignedClaims(token, secret, now) {
 // Legacy browser cookies expire as before and cannot be used as Bearer tokens.
 export function verifySession(token, secret, now = Date.now()) {
   const p = readSignedClaims(token, secret, now);
-  return p?.v === 1 ? { uid: p.uid, tid: p.tid } : null;
+  return p?.v === 1 && typeof p.tid === 'string' ? { uid: p.uid, tid: p.tid } : null;
 }
 
 export function verifyBearerSession(request, secret, now = Date.now()) {
   const header = request.headers.get('authorization') || '';
   const token = /^Bearer +([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)$/i.exec(header)?.[1];
   const p = readSignedClaims(token, secret, now);
-  if (p?.v !== 2 || !UUID_RE.test(p.uid) || typeof p.sid !== 'string' || !UUID_RE.test(p.sid)) return null;
-  return { uid: p.uid, tid: p.tid, sid: p.sid };
+  if (!p || !UUID_RE.test(p.uid) || typeof p.sid !== 'string' || !UUID_RE.test(p.sid)) return null;
+  if (p.v === 2 && typeof p.tid === 'string') return { uid: p.uid, tid: p.tid, sid: p.sid };
+  if (p.v === 3 && typeof p.sub === 'string' && p.sub.length > 0) {
+    return { uid: p.uid, googleSubject: p.sub, sid: p.sid };
+  }
+  return null;
 }
 
 // Cookie attributes. Secure behind HTTPS (Caddy sets x-forwarded-proto).
@@ -100,7 +109,11 @@ export async function getSessionUser(request, supabase) {
       p_user_id: claims.uid
     });
     if (error) throw error;
-    return data && String(data.telegram_id) === claims.tid ? data : null;
+    if (!data) return null;
+    if (claims.googleSubject !== undefined) {
+      return data.google_subject === claims.googleSubject ? data : null;
+    }
+    return String(data.telegram_id) === claims.tid ? data : null;
   }
 
   const claims = verifySession(readSessionToken(request), secret);

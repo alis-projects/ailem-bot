@@ -182,6 +182,9 @@ async function quoteOrCreate(request, supabase, body, attemptKey, secret) {
   // transactional order insert and bonus reservation as the legacy path.
   const rpc = attempt ? 'create_customer_order_once' : 'create_customer_order';
   const { data: created, error } = await supabase.rpc(rpc, { p_order: row });
+  if (error?.code === '23503' && error.message === 'order_customer_missing') {
+    return bad('SESSION_REQUIRED', 'Sessiya tugadi. Qayta kiring', 401);
+  }
   if (!error && created?.result === 'attempt_conflict') return attemptConflict();
   if (!error && created?.result === 'replay') {
     const replay = await replayOrder(supabase, attempt, secret);

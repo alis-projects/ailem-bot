@@ -115,6 +115,32 @@ describe('«Aksiyalar»', () => {
     expect(screen.queryByText("Saqlanmagan o'zgarishlar bor")).toBeNull();
   });
 
+  test('edits the app banner copy and button, and refuses an invalid destination', async () => {
+    m.get.mockResolvedValue({ banners, sale_timer: null });
+    await open();
+    fireEvent.click(screen.getByText("Banner qo'shish"));
+    fireEvent.change(screen.getByLabelText('Banner sarlavhasi'), { target: { value: 'Yangi kolleksiya' } });
+    fireEvent.change(screen.getByLabelText('Qo‘shimcha matn'), { target: { value: 'Uy uchun yangi mahsulotlar' } });
+    fireEvent.change(screen.getByLabelText('Tugma matni'), { target: { value: 'Xarid qilish' } });
+    const destination = screen.getByLabelText('Tugma havolasi');
+    fireEvent.change(destination, { target: { value: '//example.test' } });
+    const save = screen.getByRole('button', { name: "O'zgarishlarni saqlash" });
+    fireEvent.click(save);
+    expect(m.adminUpdate).not.toHaveBeenCalled();
+    expect(m.toast.error).toHaveBeenCalledWith(expect.stringContaining('Tugma matni'));
+    fireEvent.change(destination, { target: { value: '/shop' } });
+    await act(async () => { fireEvent.click(save); });
+    expect(m.adminUpdate).toHaveBeenCalledExactlyOnceWith({
+      banners: [banners[0], expect.objectContaining({
+        title: 'Yangi kolleksiya',
+        subtitle: 'Uy uchun yangi mahsulotlar',
+        buttonLabel: 'Xarid qilish',
+        buttonUrl: '/shop'
+      })],
+      sale_timer: { enabled: false, endDate: '' }
+    });
+  });
+
   test('unsaved changes: leaving asks; cancelling keeps the section', async () => {
     m.get.mockResolvedValue({ banners, sale_timer: { endDate: '2026-12-31 23:59:00', enabled: true } });
     await open();

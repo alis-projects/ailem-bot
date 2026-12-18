@@ -82,8 +82,8 @@ describe('ReferralsPage', () => {
     vi.stubGlobal('fetch', answer(200, { rate, enabled: true }));
     await open();
     expect(fetch).toHaveBeenCalledWith('/api/referral-rate', { cache: 'no-store' });
-    expect(shown().textContent).toBe(`Har bir taklif qilingan do'stingizning xarididan ${text} komissiya olasiz!`);
-    expect(screen.getByText(`Do'stingizning xaridi summasidan ${text} komissiya ishlaysiz`)).toBeTruthy();
+    expect(shown().textContent).toBe(`Har bir taklif qilingan do'stingizning birinchi xarididan ${text} komissiya olasiz!`);
+    expect(screen.getByText(`Do'stingiz birinchi xaridida mahsulotlar uchun pul bilan to'lagan summadan ${text} komissiya olasiz`)).toBeTruthy();
     expect(document.body.textContent).not.toMatch(/10%/);
   });
 

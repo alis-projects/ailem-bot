@@ -87,7 +87,15 @@ describe.skipIf(!enabled)('Payme refund of a paid order (local)', () => {
     cfg = { purchase: Number(c.purchaseBonus ?? 1), commission: Number(c.referralCommission ?? 3) };
   });
 
-  beforeEach(async () => { if (service) await clearDebts(); });
+  beforeEach(async () => {
+    if (!service) return;
+    await clearDebts();
+    if (created.length) {
+      const { error } = await service.from('orders').delete().in('order_number', created);
+      expect(error).toBeNull();
+      created.length = 0;
+    }
+  });
 
   afterAll(async () => {
     if (!service) return;
@@ -262,16 +270,16 @@ describe.skipIf(!enabled)('Payme refund of a paid order (local)', () => {
     const debtB = earnedD - 4000, debtR = commD - 1000;
     expect(await debts(d.n)).toEqual([{ role: 'buyer', amount: debtB, remaining: debtB }, { role: 'referrer', amount: debtR, remaining: debtR }]);
 
-    // E: the next purchase — its bonus repays the debt first, the rest goes to the balance
+    // A repeat purchase earns a buyer bonus and leaves the referrer's debt open.
     const e = await paid(5, false);
-    const earnedE = pct(e.subtotal, cfg.purchase), commE = pct(e.subtotal, cfg.commission);
-    expect(await debts(d.n)).toEqual([{ role: 'buyer', amount: debtB, remaining: 0 }, { role: 'referrer', amount: debtR, remaining: 0 }]);
+    const earnedE = pct(e.subtotal, cfg.purchase);
+    expect(await debts(d.n)).toEqual([{ role: 'buyer', amount: debtB, remaining: 0 }, { role: 'referrer', amount: debtR, remaining: debtR }]);
     expect(await bonus(buyerId)).toBe(earnedE - debtB);
-    expect(await bonus(referrerId)).toBe(commE - debtR);
+    expect(await bonus(referrerId)).toBe(0);
     const hE = await history(e.n);
-    expect(hE.filter(h => h.kind === 'debt_repaid').map(h => h.amount).sort((a, b) => a - b)).toEqual([debtB, debtR].sort((a, b) => a - b));
+    expect(hE.filter(h => h.kind === 'debt_repaid').map(h => h.amount)).toEqual([debtB]);
     expect(hE.filter(h => h.kind === 'earned').map(h => h.amount)).toEqual([earnedE - debtB]);
-    expect(hE.filter(h => h.kind === 'commission').map(h => h.amount)).toEqual([commE - debtR]);
+    expect(hE.filter(h => h.kind === 'commission')).toEqual([]);
     expect((await row(e.n)).bonus_earned).toBe(earnedE);      // the whole accrual is recorded on the order
 
     // a repeated PerformTransaction does not repay or credit again
@@ -291,20 +299,20 @@ describe.skipIf(!enabled)('Payme refund of a paid order (local)', () => {
     expect(await debts(e.n)).toEqual([{ role: 'buyer', amount: earnedE - debtB - 1000, remaining: earnedE - debtB - 1000 }]);
     expect(await bonus(buyerId)).toBe(0);
     expect(await bonus(referrerId)).toBe(0);
-    expect(rE.refund).toMatchObject({ bonus_debt_restored: debtB, bonus_revoked: 1000, bonus_shortfall: earnedE - debtB - 1000, referrer_debt_restored: debtR, referrer_revoked: commE - debtR, referrer_shortfall: 0 });
+    expect(rE.refund).toMatchObject({ bonus_debt_restored: debtB, bonus_revoked: 1000, bonus_shortfall: earnedE - debtB - 1000, referrer_debt_restored: 0, referrer_revoked: 0, referrer_shortfall: 0 });
 
     // repeated cancel: nothing restored or created again
     const hAfter = await history(e.n);
     expect((await payme('CancelTransaction', { id: e.tx, reason: 5 })).result).toEqual(res);
     expect(await history(e.n)).toEqual(hAfter);
-    expect(hAfter.filter(h => h.kind === 'debt_restored').length).toBe(2);
+    expect(hAfter.filter(h => h.kind === 'debt_restored').length).toBe(1);
     expect((await debts(d.n)).map(x => x.remaining)).toEqual([debtB, debtR]);
     expect((await debts(e.n)).map(x => x.remaining)).toEqual([earnedE - debtB - 1000]);
     console.log('RESULT', JSON.stringify({ R8: {
       D_debts: { buyer: debtB, referrer: debtR },
-      E_accrual: { buyer: earnedE, to_debt: debtB, to_balance: earnedE - debtB, referrer: commE, ref_to_debt: debtR, ref_to_balance: commE - debtR },
+      E_accrual: { buyer: earnedE, to_debt: debtB, to_balance: earnedE - debtB, referrer: 0 },
       repeated_perform: 'no change',
-      E_refund: { buyer_balance_before: 1000, restored_to_D: debtB, revoked: 1000, new_debt_E: earnedE - debtB - 1000, referrer_restored_to_D: debtR, referrer_revoked: commE - debtR, card_total: totalE },
+      E_refund: { buyer_balance_before: 1000, restored_to_D: debtB, revoked: 1000, new_debt_E: earnedE - debtB - 1000, card_total: totalE },
       repeated_cancel: 'no change',
       history_E: hAfter.map(h => `${h.kind}:${h.amount}`)
     } }));
@@ -359,13 +367,14 @@ describe.skipIf(!enabled)('Payme refund of a paid order (local)', () => {
     expect(Q.used).toBeGreaterThan(0);
     await agree('paid with bonus');
 
-    // 4. paid order P (no bonus): purchase bonus + referral commission
+    // 4. paid order P (no bonus): only the purchase bonus
     await service.from('products').update({ stock: 30 }).eq('id', productId);
     const P = await paid(5, false);
-    const earnedP = pct(P.subtotal, cfg.purchase), commP = pct(P.subtotal, cfg.commission);
+    const earnedP = pct(P.subtotal, cfg.purchase);
+    expect((await row(P.n)).referral_commission).toBe(0);
     await agree('second order');
 
-    // 5. both customers' balances go down (manual debits with a reason) so P's bonuses are partly spent
+    // 5. Debit both balances to simulate spending bonuses.
     const bB = await bonus(buyerId), bR = await bonus(referrerId);
     expect((await admin.rpc('admin_adjust_bonus', { p_user_id: buyerId, p_delta: -(bB - 4000), p_reason: 'test: sarflangan' })).data).toMatchObject({ result: 'ok', new: 4000 });
     expect((await admin.rpc('admin_adjust_bonus', { p_user_id: referrerId, p_delta: -(bR - 1000), p_reason: 'test: sarflangan' })).data).toMatchObject({ result: 'ok', new: 1000 });
@@ -375,7 +384,8 @@ describe.skipIf(!enabled)('Payme refund of a paid order (local)', () => {
     const resP = (await payme('CancelTransaction', { id: P.tx, reason: 5 })).result;
     expect(resP.state).toBe(-2);
     const rP = (await row(P.n)).refund;
-    expect(rP).toMatchObject({ bonus_revoked: 4000, bonus_shortfall: earnedP - 4000, referrer_revoked: 1000, referrer_shortfall: commP - 1000 });
+    expect(rP).toMatchObject({ bonus_revoked: 4000, bonus_shortfall: earnedP - 4000, referrer_revoked: 0, referrer_shortfall: 0 });
+    expect(await bonus(referrerId)).toBe(1000);
     await agree('refund with debt');
     // 7. repeated Payme cancel: identical answer, nothing changes
     const snap = { b: await bonus(buyerId), r: await bonus(referrerId), h1: (await ledger(buyerId)).length, h2: (await ledger(referrerId)).length };
@@ -385,19 +395,19 @@ describe.skipIf(!enabled)('Payme refund of a paid order (local)', () => {
 
     // 8. a manual credit does NOT repay the debt
     const debtsOf = async (uid) => (await service.from('bonus_debts').select('remaining').eq('user_id', uid)).data.map(d => d.remaining);
-    const debtBefore = await debtsOf(referrerId);
-    expect((await admin.rpc('admin_adjust_bonus', { p_user_id: referrerId, p_delta: 700, p_reason: "qo'lda tuzatish" })).data).toMatchObject({ result: 'ok', new: 700 });
-    expect(await debtsOf(referrerId)).toEqual(debtBefore);
-    expect((await ledger(referrerId)).at(-1)).toMatchObject({ kind: 'admin_credit', amount: 700, reason: "qo'lda tuzatish" });
+    const debtBefore = await debtsOf(buyerId);
+    expect((await admin.rpc('admin_adjust_bonus', { p_user_id: buyerId, p_delta: 700, p_reason: "qo'lda tuzatish" })).data).toMatchObject({ result: 'ok', new: 700 });
+    expect(await debtsOf(buyerId)).toEqual(debtBefore);
+    expect((await ledger(buyerId)).at(-1)).toMatchObject({ kind: 'admin_credit', amount: 700, reason: "qo'lda tuzatish" });
     await agree('manual credit with open debt');
 
-    // 9. next purchase R repays the debts first (buyer and referrer)
+    // 9. The next purchase repays the buyer's debt first.
     await service.from('products').update({ stock: 30 }).eq('id', productId);
     const R = await paid(5, false);
     const hR = await history(R.n);
-    expect(hR.filter(h => h.kind === 'debt_repaid').map(h => h.amount).sort((x, y) => x - y)).toEqual([earnedP - 4000, commP - 1000].sort((x, y) => x - y));
+    expect(hR.filter(h => h.kind === 'debt_repaid').map(h => h.amount)).toEqual([earnedP - 4000]);
     expect(await debtsOf(buyerId)).toEqual([0]);
-    expect(await debtsOf(referrerId)).toEqual([0]);
+    expect(await debtsOf(referrerId)).toEqual([]);
     await agree('repayment');
 
     // 10. R refunded: the repaid part goes back on P's debts, once; a repeat changes nothing
@@ -412,7 +422,7 @@ describe.skipIf(!enabled)('Payme refund of a paid order (local)', () => {
     const debts = async (uid) => (await service.from('bonus_debts').select('amount, remaining').eq('user_id', uid)).data;
     console.log('RESULT', JSON.stringify({ R9: {
       reserve_then_release: steps.reserve_release,
-      P: { used: P.used, earned: earnedP, commission: commP, refund: { returned: rP.bonus_returned, revoked: rP.bonus_revoked, buyer_debt: rP.bonus_shortfall, referrer_revoked: rP.referrer_revoked, referrer_debt: rP.referrer_shortfall } },
+      P: { used: P.used, earned: earnedP, commission: 0, refund: { returned: rP.bonus_returned, revoked: rP.bonus_revoked, buyer_debt: rP.bonus_shortfall, referrer_revoked: rP.referrer_revoked, referrer_debt: rP.referrer_shortfall } },
       balance_after_Q: afterQ,
       R_history: hR.map(h => `${h.kind}:${h.amount}`),
       final: { buyer: await bonus(buyerId), referrer: await bonus(referrerId), buyer_debts: await debts(buyerId), referrer_debts: await debts(referrerId) },

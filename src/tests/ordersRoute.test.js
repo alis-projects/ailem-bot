@@ -305,6 +305,13 @@ describe('POST /api/orders', () => {
     expect(m.db.orders).toHaveLength(0);
   });
 
+  test('a customer deleted after session verification cannot create a keyless order', async () => {
+    m.failInsert = { code: '23503', message: 'order_customer_missing' };
+    const response = await post({ ...request(), mode: 'create', expectedTotal: 200000 });
+    expect([response.status, response.json.error]).toEqual([401, 'SESSION_REQUIRED']);
+    expect(m.db.orders).toHaveLength(0);
+  });
+
   test("another user's balance cannot be used: the id in the body is ignored, the session decides", async () => {
     const req = request({ userId: OTHER, user_id: OTHER, useBonusPoints: true });
     const quote = (await post({ ...req, mode: 'quote' })).json.quote;

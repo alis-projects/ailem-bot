@@ -63,6 +63,9 @@ test('public settings preserve a zero purchase bonus and exclude disabled and in
   const row = {
     banners: [
       { enabled: true, title: 'Sale', subtitle: '', imageUrl: 'https://example.test/banner', internal: 'hidden' },
+      { enabled: true, title: 'Collection', subtitle: 'New items', buttonLabel: ' Shop ', buttonUrl: '/shop?category=Choyshablar' },
+      { enabled: true, title: 'Unsafe link', buttonLabel: 'Open', buttonUrl: 'javascript:alert(1)' },
+      { enabled: true, title: 'Default link', buttonLabel: 'Browse' },
       { enabled: false, title: 'Draft' }
     ],
     sale_timer: { enabled: true, endDate: '2026-12-31T23:59:59', internal: 'hidden' },
@@ -73,7 +76,12 @@ test('public settings preserve a zero purchase bonus and exclude disabled and in
     select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: row, error: null }) }) })
   }) };
   expect(await readPublicSettings(supabase)).toEqual({
-    banners: [{ enabled: true, title: 'Sale', subtitle: '', imageUrl: 'https://example.test/banner' }],
+    banners: [
+      { enabled: true, title: 'Sale', subtitle: '', imageUrl: 'https://example.test/banner' },
+      { enabled: true, title: 'Collection', subtitle: 'New items', imageUrl: null, buttonLabel: 'Shop', buttonUrl: '/shop?category=Choyshablar' },
+      { enabled: true, title: 'Unsafe link', subtitle: '', imageUrl: null },
+      { enabled: true, title: 'Default link', subtitle: '', imageUrl: null, buttonLabel: 'Browse', buttonUrl: '/shop' }
+    ],
     saleTimer: { enabled: true, endDate: '2026-12-31T23:59:59' },
     purchaseBonusPercent: 0
   });

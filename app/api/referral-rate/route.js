@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createServerSupabaseClient } from '../../../src/lib/supabase-server';
 import { rateLimit } from '../../../src/lib/rate-limit';
-import { appliedReferralRate } from '../../../src/lib/referralRate';
+import { readAppliedReferralRate } from '../../../src/lib/referralRate';
 
 // «Takliflarim»: the referral commission rate the server applies to new
 // orders right now — and nothing else from app_settings (bonus_config is
@@ -20,10 +20,7 @@ export async function GET(request) {
 
   try {
     const supabase = createServerSupabaseClient({ noStore: true });
-    const { data, error } = await supabase.from('app_settings').select('bonus_config').eq('id', 1).maybeSingle();
-    if (error) throw error;
-    // no settings row → the payment functions read NULL → default, same here
-    const rate = appliedReferralRate(data?.bonus_config ?? null);
+    const rate = await readAppliedReferralRate(supabase);
     return NextResponse.json({ rate, enabled: rate > 0 }, { headers: NO_STORE });
   } catch (err) {
     console.error('referral-rate: settings not read:', err?.message || err);

@@ -89,7 +89,7 @@ const ReferralsPage = ({ hideHeader = false, onNavigate }) => {
           <p className="text-5xl font-bold">{user.referrals}</p>
           <div className="text-sm opacity-90 mt-2" data-referral-rate={rate.status === 'ok' ? rate.value : rate.status} aria-live="polite">
             {rate.status === 'loading' && <p>Komissiya foizi yuklanmoqda...</p>}
-            {rateOn && <p>Har bir taklif qilingan do'stingizning xarididan {pct} komissiya olasiz!</p>}
+            {rateOn && <p>Har bir taklif qilingan do'stingizning birinchi xarididan {pct} komissiya olasiz!</p>}
             {rateOff && <p>Taklif komissiyasi hozircha o'chirilgan: do'stlaringiz xaridlari uchun komissiya hisoblanmaydi.</p>}
             {rate.status === 'error' && (
               <div role="alert">
@@ -164,7 +164,7 @@ const ReferralsPage = ({ hideHeader = false, onNavigate }) => {
               icon={Award}
               title="Siz komissiya olasiz"
               description={rateOn
-                ? `Do'stingizning xaridi summasidan ${pct} komissiya ishlaysiz`
+                ? `Do'stingiz birinchi xaridida mahsulotlar uchun pul bilan to'lagan summadan ${pct} komissiya olasiz`
                 : rateOff
                   ? "Taklif komissiyasi hozircha o'chirilgan"
                   : "Komissiya foizi hozir ko'rsatilmaydi"}
@@ -185,7 +185,7 @@ const ReferralsPage = ({ hideHeader = false, onNavigate }) => {
             {rateOn && (
               <Benefit
                 icon={Award}
-                text={`Har bir taklif qilingan do'stingizning xarididan ${pct} komissiya`}
+                text={`Har bir taklif qilingan do'stingizning birinchi xarididan ${pct} komissiya`}
               />
             )}
           </div>
