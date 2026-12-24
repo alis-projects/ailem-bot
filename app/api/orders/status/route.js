@@ -14,19 +14,18 @@ import { jsonError } from '../../../../src/lib/http/response';
 import { getAdminDb } from '../../../../src/lib/http/auth';
 import { rateLimit } from '../../../../src/lib/rate-limit';
 import { getSessionUser } from '../../../../src/lib/customerSession';
-import { ownerOrder, publicOrder, statusOnlyOrder } from '../../../../src/lib/selfService';
+import { ORDER_REF_RE, ownerOrder, publicOrder, statusOnlyOrder } from '../../../../src/lib/selfService';
 import { statusTokenMatches } from '../../../../src/lib/orderStatusToken';
 
 export const dynamic = 'force-dynamic';
 
-const REF_RE = /^[A-Za-z0-9-]{6,64}$/;
 const NO_STORE = { 'Cache-Control': 'no-store' };
 
 export async function GET(request) {
   const { success } = rateLimit(request, { maxRequests: 30, windowMs: 60_000 });
   if (!success) return jsonError('RATE_LIMITED', 429, { headers: NO_STORE });
   const ref = new URL(request.url).searchParams.get('ref') || '';
-  if (!REF_RE.test(ref)) return jsonError('NOT_FOUND', 404, { headers: NO_STORE });
+  if (!ORDER_REF_RE.test(ref)) return jsonError('NOT_FOUND', 404, { headers: NO_STORE });
   try {
     const supabase = getAdminDb({ noStore: true });
     let q = supabase.from('orders').select('*').limit(1);
