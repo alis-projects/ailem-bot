@@ -1,6 +1,7 @@
 import { createContext, useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { usersAPI } from '../services/api';
 import { generateReferralCode, saveToLocalStorage, loadFromLocalStorage, removeFromLocalStorage } from '../utils/helpers';
+import { beginAccountCart, endAccountCart, resumeAccountCart } from '../utils/cartStore';
 
 export const UserContext = createContext();
 
@@ -58,6 +59,18 @@ export const UserProvider = ({ children }) => {
     initializeUser();
   }, []);
 
+  // Another tab signed in, out or changed the customer: follow it
+  useEffect(() => {
+    const onStorage = ({ key }) => {
+      if (key !== 'cachedUser') return;
+      const current = userRef.current;
+      const signedIn = loadFromLocalStorage('cachedUser')?.id ?? null;
+      if (current && signedIn !== (current.isGuest ? null : current.id)) initializeUser();
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
+
   // Save favorites to localStorage only for guest users
   useEffect(() => {
     if (user?.isGuest) {
@@ -73,6 +86,7 @@ export const UserProvider = ({ children }) => {
       const cachedUser = loadFromLocalStorage('cachedUser');
       if (cachedUser && cachedUser.telegramId) {
         console.log('🔵 Restoring cached user session:', cachedUser.name);
+        resumeAccountCart(cachedUser.id);
         setUser(cachedUser);
 
         // Load favorites for logged-in users from the server (/api/me, session
@@ -168,44 +182,16 @@ export const UserProvider = ({ children }) => {
 
       const { user: appUser } = await response.json();
 
-      // Merge guest cart before switching user
-      const guestCart = loadFromLocalStorage('cart', []);
-
       const loggedInUser = {
         ...appUser,
         isGuest: false
       };
 
       const dbFavorites = await mergeGuestFavorites(appUser);
+      beginAccountCart(appUser.id, appUser.cart);
       setUser(loggedInUser);
       saveToLocalStorage('cachedUser', loggedInUser);
       setFavorites(dbFavorites);
-
-      // Merge guest cart with server cart
-      if (guestCart.length > 0) {
-        try {
-          const dbCart = appUser.cart || [];
-          const mergedCart = [...dbCart];
-
-          for (const guestItem of guestCart) {
-            const existing = mergedCart.find(
-              item => item.id === guestItem.id &&
-                item.selectedColor === guestItem.selectedColor &&
-                item.selectedSize === guestItem.selectedSize
-            );
-            if (existing) {
-              existing.quantity += guestItem.quantity;
-            } else {
-              mergedCart.push(guestItem);
-            }
-          }
-
-          await usersAPI.updateCart(appUser.id, mergedCart);
-          saveToLocalStorage('cart', mergedCart);
-        } catch (err) {
-          console.error('Failed to merge carts:', err);
-        }
-      }
 
       return loggedInUser;
     } catch (err) {
@@ -219,7 +205,7 @@ export const UserProvider = ({ children }) => {
     // End the server-verified session too (httpOnly cookie)
     fetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
     removeFromLocalStorage('cachedUser');
-    removeFromLocalStorage('cart');
+    endAccountCart();
 
     const guestUser = {
       id: 'guest-' + Date.now(),
@@ -288,6 +274,7 @@ export const UserProvider = ({ children }) => {
     fetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
     removeFromLocalStorage('cachedUser');
     removeFromLocalStorage('favorites');
+    endAccountCart();
   }, []);
 
   const contextValue = {

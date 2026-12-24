@@ -36,8 +36,8 @@ function PaymentStatusPage({ orderId, onNavigate, ...props }) {
   return <OrderPaymentStatus key={orderId} orderId={orderId} onNavigate={onNavigate} {...props} />;
 }
 
-function OrderPaymentStatus({ orderId, paymentMethod, statusToken = null, ownPending = false, onNavigate }) {
-  const { clearCart } = useCart();
+function OrderPaymentStatus({ orderId, paymentMethod, statusToken = null, ownPending = false, paidItems = null, onNavigate }) {
+  const { clearPaidOrder } = useCart();
   const { user } = useContext(UserContext);
   const [status, setStatus] = useState('checking');
   const [order, setOrder] = useState(null);
@@ -65,8 +65,9 @@ function OrderPaymentStatus({ orderId, paymentMethod, statusToken = null, ownPen
 
         if (result.status === 'approved') {
           // Access to the order comes from the server. Only the browser that
-          // started this payment may clear its cart, even for a public result.
-          if (ownPending === true) clearCart();
+          // started this payment takes the paid lines out of its cart, even for
+          // a public result. Lines added since stay.
+          if (ownPending === true) clearPaidOrder(orderId, paidItems);
           setOrder(result);
           setStatus('success');
           return;
@@ -96,7 +97,7 @@ function OrderPaymentStatus({ orderId, paymentMethod, statusToken = null, ownPen
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [status, orderId, statusToken, ownPending, clearCart]);
+  }, [status, orderId, statusToken, ownPending, paidItems, clearPaidOrder]);
 
   useEffect(() => {
     if (status !== 'success' || user?.isGuest || order?.access !== 'owner') return;

@@ -1,0 +1,213 @@
+// The cart kept in this browser, shared by all its tabs, and its exchange with
+// the account cart, which the app and other browsers change too.
+//
+// localStorage:
+//   cart         the guest cart. While signed in: only guest lines that did not
+//                fit into the account cart.
+//   accountCart  the signed-in customer's cart:
+//     version  the server cart `items` is based on (null: not read yet)
+//     items    that cart with the changes made here
+//     touched  lines changed here and not confirmed by the server
+//     ops      one-time changes not confirmed yet: { id, type: 'merge' | 'paid',
+//              lines }. The server applies each id at most once, so they can be
+//              repeated safely after a lost answer.
+//   clearedOrders  paid orders already taken out of the cart in this browser
+//
+// Every change reads the latest stored cart first, so tabs do not overwrite
+// each other. A save names the version it is based on; if the account cart has
+// changed since, the changes made here are put on top of it and saved again.
+import { usersAPI } from '../services/api';
+import { loadFromLocalStorage, removeFromLocalStorage, saveToLocalStorage } from './helpers';
+import {
+  MAX_LINES, addLines, applyOperation, changedLines, copyLine, findLine, lineRef, overlay, sameLine, toLines
+} from './cartLines';
+
+const GUEST = 'cart';
+const ACCOUNT = 'accountCart';
+const CLEARED = 'clearedOrders';
+const MAX_CONFLICTS = 4;
+export const CART_KEYS = [GUEST, ACCOUNT];
+
+// Storage can be full: then the cart lives in this tab only
+const memory = new Map();
+const read = (key) => (memory.has(key) ? memory.get(key) : loadFromLocalStorage(key));
+function write(key, value) {
+  saveToLocalStorage(key, value);
+  if (JSON.stringify(loadFromLocalStorage(key)) === JSON.stringify(value)) memory.delete(key);
+  else memory.set(key, value);
+}
+function remove(key) {
+  memory.delete(key);
+  removeFromLocalStorage(key);
+}
+
+const readGuest = () => toLines(read(GUEST));
+const readAccount = (customerId) => {
+  const record = read(ACCOUNT);
+  return record?.customerId === customerId ? record : null;
+};
+const newAccount = (customerId, items) => ({ customerId, version: null, items: toLines(items), touched: [], ops: [], rev: 0 });
+const visible = (record) => record.ops.reduce(applyOperation, record.items);
+
+// customerId: null for a guest
+export function readCart(customerId) {
+  if (customerId === null) return readGuest();
+  const record = readAccount(customerId);
+  return record ? visible(record) : [];
+}
+export const guestLinesLeft = () => readGuest().length;
+export const hasUnsavedChanges = (customerId) => {
+  const record = readAccount(customerId);
+  return Boolean(record && (record.touched.length || record.ops.length));
+};
+
+// change: (lines on the screen) => new lines
+export function changeCart(customerId, change) {
+  if (customerId === null) {
+    write(GUEST, change(readGuest()));
+    return;
+  }
+  const record = readAccount(customerId);
+  if (!record) return;   // another tab has signed out or changed the customer
+  const before = visible(record);
+  const after = change(before);
+  const rev = record.rev + 1;
+  let { items, touched, ops } = record;
+  for (const line of changedLines(before, after)) {
+    // The quantity on the screen includes the one-time changes, so from now on
+    // this line has that quantity and is no longer part of them.
+    items = copyLine(items, after, line);
+    touched = [...touched.filter(t => !sameLine(t, line)), { ...lineRef(line), rev }];
+    ops = ops.map(op => ({ ...op, lines: op.lines.filter(l => !sameLine(l, line)) }));
+  }
+  write(ACCOUNT, { ...record, items, touched, ops: ops.filter(op => op.lines.length), rev });
+}
+
+// Moves guest lines that fit into the account cart, as one one-time change
+function takeGuestCart(customerId) {
+  const record = readAccount(customerId);
+  const guest = readGuest();
+  let cart = visible(record);
+  const lines = [], left = [];
+  for (const line of guest) {
+    if (findLine(cart, line) || cart.length < MAX_LINES) {
+      cart = addLines(cart, [line]);
+      lines.push(line);
+    } else {
+      left.push(line);
+    }
+  }
+  if (!lines.length) return false;
+  write(ACCOUNT, { ...record, ops: [...record.ops, { id: `merge:${crypto.randomUUID()}`, type: 'merge', lines }] });
+  write(GUEST, left);
+  return true;
+}
+
+// At sign-in. An earlier record of the same customer (the session had expired)
+// keeps its unsaved changes.
+export function beginAccountCart(customerId, cart) {
+  if (!readAccount(customerId)) write(ACCOUNT, newAccount(customerId, cart));
+  takeGuestCart(customerId);
+}
+
+// The page was opened by a customer who is already signed in. Before this
+// release `cart` was a copy of the account cart: show it until the account
+// cart is read, never save it.
+export function resumeAccountCart(customerId) {
+  if (readAccount(customerId)) return;
+  write(ACCOUNT, newAccount(customerId, readGuest()));
+  remove(GUEST);
+}
+
+export function endAccountCart() {
+  remove(ACCOUNT);
+  remove(GUEST);
+}
+
+// items: lines of the order request, or null for a payment started before this
+// release (then the whole cart goes, as it did). Other lines, and quantities
+// above the paid ones, stay.
+export function takePaidOrder(customerId, orderId, items) {
+  const cleared = read(CLEARED) ?? [];
+  if (cleared.includes(orderId)) return;
+  const lines = items
+    ? toLines(items.map(i => ({ id: i.productId, variantId: i.variantId, selectedColor: i.color, selectedSize: i.size, quantity: i.quantity })))
+    : readCart(customerId);
+  const op = { id: `paid:${orderId}`, type: 'paid', lines };
+  if (customerId === null) {
+    write(GUEST, applyOperation(readGuest(), op));
+  } else {
+    const record = readAccount(customerId);
+    if (!record) return;
+    write(ACCOUNT, { ...record, ops: [...record.ops, op] });
+  }
+  write(CLEARED, [...cleared, orderId].slice(-20));
+}
+
+function withServerCart(record, user, touched) {
+  const server = toLines(user.cart);
+  return {
+    ...record,
+    version: user.cart_version,
+    items: overlay(server, record.items, touched),
+    // the server already has these as they are here
+    touched: touched.filter(t => findLine(server, t)?.quantity !== findLine(record.items, t)?.quantity)
+  };
+}
+
+async function sync(customerId) {
+  // The session cookie belongs to the customer signed in last, in any tab
+  const current = () => (loadFromLocalStorage('cachedUser')?.id === customerId ? readAccount(customerId) : null);
+  const store = (user, change) => {
+    if (user?.id !== customerId) throw new Error('cart: signed out');
+    const record = current();
+    if (record) write(ACCOUNT, change(record));
+  };
+
+  let record = current();
+  // Unsaved changes go out on the version they were made for: the server then
+  // says whether it has them already or the cart has changed since.
+  let fresh = Boolean(record?.version && (record.ops.length || record.touched.length));
+  for (let conflicts = 0; ;) {
+    if (!current()) return;
+    if (!fresh) {
+      const user = await usersAPI.getSelf({ timeout: true });
+      store(user, r => withServerCart(r, user, r.touched));
+      fresh = true;
+    }
+    record = current();
+    if (!record) return;
+    const op = record.ops[0];
+    if (!op && !record.touched.length) {
+      if (takeGuestCart(customerId)) continue;
+      return;
+    }
+    try {
+      const user = await usersAPI.saveCart({
+        cart: op ? applyOperation(record.items, op) : record.items,
+        expectedCartVersion: record.version,
+        ...(op && { cartOperationId: op.id })
+      });
+      const sent = record.rev;
+      const saved = !op || user?.cartOperationApplied === true;
+      store(user, r => ({
+        // Only changes made after sending are still unsaved. An operation the
+        // server already had saved nothing this time.
+        ...withServerCart(r, user, saved ? r.touched.filter(t => t.rev > sent) : r.touched),
+        ops: op ? r.ops.filter(o => o.id !== op.id) : r.ops
+      }));
+    } catch (error) {
+      if (error.code !== 'CART_CONFLICT' || ++conflicts === MAX_CONFLICTS) throw error;
+      fresh = false;
+    }
+  }
+}
+
+// One exchange at a time, also across tabs where the browser can lock
+let queue = Promise.resolve();
+export function syncAccountCart(customerId) {
+  const run = () => sync(customerId);
+  const result = queue.then(() => (globalThis.navigator?.locks ? navigator.locks.request('ailem-cart-sync', run) : run()));
+  queue = result.catch(() => {});
+  return result;
+}

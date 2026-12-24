@@ -2,12 +2,12 @@
 // once, a burst of changes waits for quiet, only the answer to the latest
 // request counts, «Hisoblanmoqda…» and no checkout while it is pending.
 import React from 'react';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { cartQuoteAnswer } from './helpers/fakeCartQuote';
 
-const m = vi.hoisted(() => ({ cart: [] }));
-vi.mock('../hooks/useCart', () => ({ useCart: () => ({ cartItems: m.cart, updateQuantity: vi.fn(), removeFromCart: vi.fn() }) }));
+const m = vi.hoisted(() => ({ cart: [], sync: {} }));
+vi.mock('../hooks/useCart', () => ({ useCart: () => ({ cartItems: m.cart, updateQuantity: vi.fn(), removeFromCart: vi.fn(), ...m.sync }) }));
 vi.mock('../hooks/useProducts', () => ({ useProducts: () => ({ featuredProducts: [] }) }));
 vi.mock('../lib/supabase', () => ({ supabase: {} }));
 
@@ -39,7 +39,7 @@ const checkoutButtons = () => screen.getAllByRole('button').filter(b => /Hisobla
 const sentQuantities = (fetchMock) => fetchMock.mock.calls.map(c => JSON.parse(c[1].body).items[0].quantity);
 
 let fetchMock;
-beforeEach(() => { fetchMock = vi.fn(); global.fetch = fetchMock; });
+beforeEach(() => { fetchMock = vi.fn(); global.fetch = fetchMock; m.sync = {}; });
 
 describe('CartPage: server amounts', () => {
   test('the first request goes out at once; «Hisoblanmoqda…» and no checkout until it is answered', async () => {
@@ -175,5 +175,24 @@ describe('CartPage: server amounts', () => {
     expect(screen.getByTestId('line-total')).toHaveTextContent(formatPrice(200000));
     for (const b of checkoutButtons()) expect(b).toBeEnabled();
     expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('CartPage: exchange with the account cart', () => {
+  beforeEach(() => { fetchMock.mockImplementation(async (url, init) => reply(answerFor(init))); });
+
+  test.each([[[]], [[line(2)]]])('an unsaved change is shown with a retry, also for an empty cart', async (cart) => {
+    m.cart = cart;
+    m.sync = { syncFailed: true, retrySync: vi.fn() };
+    await act(async () => { render(page()); });
+    fireEvent.click(within(screen.getByText(/hisobingizga saqlanmadi/).closest('[role=alert]')).getByRole('button'));
+    expect(m.sync.retrySync).toHaveBeenCalledTimes(1);
+  });
+
+  test('says how many guest lines did not fit', async () => {
+    m.cart = [line(2)];
+    m.sync = { leftOutLines: 3 };
+    await act(async () => { render(page()); });
+    expect(screen.getByText(/50 tagacha.*3 ta/)).toBeVisible();
   });
 });

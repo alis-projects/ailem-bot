@@ -203,6 +203,7 @@ const PaymentPage = ({ checkoutData, onNavigate }) => {
         orderId,
         paymentMethod: 'payme',
         statusToken,
+        items: sentRequest.items, // what leaves the cart once the order is paid
         timestamp: Date.now()
       });
 

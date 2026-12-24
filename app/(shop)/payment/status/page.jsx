@@ -5,7 +5,7 @@ import { useSearchParams } from 'next/navigation';
 import { useAppNavigate } from '../../../../src/hooks/useAppNavigate';
 import PaymentStatusPage from '../../../../src/components/pages/PaymentStatusPage';
 import { readStatusToken, rememberStatusToken, stripHashFromAddress } from '../../../../src/utils/orderStatusToken';
-import { loadFromLocalStorage } from '../../../../src/utils/helpers';
+import { readOwnPayment } from '../../../../src/utils/ownPayment';
 
 export default function PaymentStatusRoute() {
   const onNavigate = useAppNavigate();
@@ -31,14 +31,9 @@ function PaymentStatusForOrder({ orderId, paymentMethod, onNavigate }) {
   // (before GlobalEffects tidies pendingPayment), kept for this tab and the
   // fragment is removed from the address bar.
   const [{ token: statusToken, fromHash }] = useState(() => readStatusToken(orderId));
-  // this browser started the payment (pendingPayment, or the flag GlobalEffects
+  // this browser started the payment (pendingPayment, or what GlobalEffects
   // keeps for the tab before removing it) — only to clear the own cart
-  const [ownPending] = useState(() => {
-    if (typeof window === 'undefined' || !orderId) return false;
-    const p = loadFromLocalStorage('pendingPayment', null);
-    if (p && String(p.orderId) === String(orderId)) return true;
-    try { return sessionStorage.getItem(`ownPayment:${orderId}`) === '1'; } catch { return false; }
-  });
+  const [ownPayment] = useState(() => readOwnPayment(orderId));
   useEffect(() => {
     if (!statusToken) return;
     rememberStatusToken(orderId, statusToken);
@@ -50,7 +45,8 @@ function PaymentStatusForOrder({ orderId, paymentMethod, onNavigate }) {
       orderId={orderId}
       paymentMethod={paymentMethod}
       statusToken={statusToken}
-      ownPending={ownPending}
+      ownPending={ownPayment !== null}
+      paidItems={ownPayment?.items ?? null}
       onNavigate={onNavigate}
     />
   );

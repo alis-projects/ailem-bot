@@ -1,7 +1,7 @@
 // @vitest-environment node
 // Account cart conflicts and cancelling an unpaid order, against a RUNNING
 // local app and the local Supabase stack with add-customer-cart-and-cancel.sql
-// applied. Skipped without the LOCAL_* variables; refuses non-local URLs.
+// and add-customer-cart-operations.sql applied. Skipped without the LOCAL_* variables; refuses non-local URLs.
 //   LOCAL_APP_URL, LOCAL_DB_URL, LOCAL_DB_SERVICE_ROLE_KEY, LOCAL_DB_ANON_KEY,
 //   LOCAL_PAYME_KEY, LOCAL_BOT_TOKEN
 // Run it with --no-file-parallelism next to ordersCheckout.localdb.test.js:
@@ -94,6 +94,34 @@ describe.skipIf(!enabled)('cart conflicts and order cancellation (local)', () =>
       await service.from('bonus_history').delete().eq('user_id', userId);
       await service.from('users').delete().eq('id', userId);
     }
+  });
+
+  test('a one-time cart change is applied once, whatever happened since', async () => {
+    const A = { id: 'A', quantity: 1 }, G = { id: 'G', quantity: 1 }, APP = { id: 'APP', quantity: 1 };
+    const id = `merge:${crypto.randomUUID()}`;
+    const save = (cart, version, operation) => call('/api/me', {
+      method: 'PATCH', body: { cart, expectedCartVersion: version, ...(operation && { cartOperationId: operation }) }
+    });
+    const start = (await call('/api/me')).json.user.cart_version;
+    // the same request twice at once (a retry while the first is still running)
+    const twice = await Promise.all([save([A, G], start, id), save([A, G], start, id)]);
+    expect(twice.map(r => r.status)).toEqual([200, 200]);
+    expect(twice.map(r => r.json.cartOperationApplied).sort()).toEqual([false, true]);
+    // G is deleted and APP added in the app; the browser that lost its answer repeats the merge
+    const merged = (await call('/api/me')).json.user.cart_version;
+    expect((await save([A, APP], merged)).status).toBe(200);
+    const repeated = await save([A, G], start, id);
+    expect(repeated).toMatchObject({ status: 200, json: { cartOperationApplied: false } });
+    expect(repeated.json.user.cart).toEqual([A, APP]);
+    // a new operation on an old version is refused and stays possible
+    const other = `paid:${tag}`;
+    expect((await save([], start, other)).status).toBe(409);
+    expect((await save([APP], repeated.json.user.cart_version, other)).json).toMatchObject({ cartOperationApplied: true, user: { cart: [APP] } });
+  });
+
+  test('browsers cannot reach the one-time cart changes directly', async () => {
+    expect((await anon.from('customer_cart_operations').select('*')).error).toBeTruthy();
+    expect((await anon.rpc('apply_customer_cart_operation', { p_user_id: userId, p_operation_id: 'x', p_expected: [], p_cart: [] })).error).toBeTruthy();
   });
 
   test('an old copy of the cart cannot overwrite a newer one', async () => {

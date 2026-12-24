@@ -67,17 +67,37 @@ describe('account cart conflicts', () => {
     expect(db.updates).toEqual([]);
   });
 
-  test('the website save without a version works as before', async () => {
+  test('a save from a page opened before this release (no version) still works', async () => {
     expect((await send(patchMe, '/api/me', 'PATCH', { cart: next })).status).toBe(200);
     expect(db.updates).toEqual([{ cart: next }]);
     expect(db.rpc).not.toHaveBeenCalled();
   });
 
   test.each([
+    ['applied', 200, true],
+    ['already_applied', 200, false],
+    ['conflict', 409, undefined],
+  ])('a one-time operation: %s -> %i', async (result, status, applied) => {
+    db.rpc.mockResolvedValue({ data: result, error: null });
+    const res = await send(patchMe, '/api/me', 'PATCH', {
+      cart: next, expectedCartVersion: cartVersion(customer.cart), cartOperationId: 'paid:ORD-1-2'
+    });
+    expect(res.status).toBe(status);
+    expect((await res.json()).cartOperationApplied).toBe(applied);
+    expect(db.rpc).toHaveBeenCalledExactlyOnceWith('apply_customer_cart_operation', {
+      p_user_id: 'customer-1', p_operation_id: 'paid:ORD-1-2', p_expected: customer.cart, p_cart: next
+    });
+    expect(db.updates).toEqual([]);
+  });
+
+  test.each([
+    { cart: next, cartOperationId: 'merge:1' },
+    { cart: next, expectedCartVersion: cartVersion([]), cartOperationId: '' },
+    { cart: next, expectedCartVersion: cartVersion([]), cartOperationId: 'a b' },
     { expectedCartVersion: cartVersion([]) },
     { cart: next, expectedCartVersion: 'x' },
     { cart: next, expectedCartVersion: null },
-  ])('a malformed version is refused: %j', async (body) => {
+  ])('a malformed version or operation is refused: %j', async (body) => {
     expect((await send(patchMe, '/api/me', 'PATCH', body)).status).toBe(400);
     expect(db.updates).toEqual([]);
   });

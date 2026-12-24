@@ -5,16 +5,17 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 
 const m = vi.hoisted(() => ({
-  order: null, clearCart: vi.fn(), navigate: vi.fn(), searchParams: new URLSearchParams()
+  order: null, clearPaidOrder: vi.fn(), navigate: vi.fn(), searchParams: new URLSearchParams()
 }));
 vi.mock('../services/api', () => ({ ordersAPI: { getSelfByRef: vi.fn(async () => m.order) } }));
-vi.mock('../hooks/useCart', () => ({ useCart: () => ({ clearCart: m.clearCart }) }));
+vi.mock('../hooks/useCart', () => ({ useCart: () => ({ clearPaidOrder: m.clearPaidOrder }) }));
 vi.mock('next/navigation', () => ({ useSearchParams: () => m.searchParams }));
 vi.mock('../hooks/useAppNavigate', () => ({ useAppNavigate: () => m.navigate }));
 
 import { ordersAPI } from '../services/api';
 import PaymentStatusRoute from '../../app/(shop)/payment/status/page';
 import { UserContext } from '../context/UserContext';
+import { rememberOwnPayment } from '../utils/ownPayment';
 import PaymentStatusPage from '../components/pages/PaymentStatusPage';
 
 const approved = (access) => (access === 'public'
@@ -33,7 +34,7 @@ async function open({ access, ownPending, guest = true }) {
 }
 
 beforeEach(() => {
-  m.clearCart.mockClear();
+  m.clearPaidOrder.mockClear();
   m.navigate.mockClear();
   ordersAPI.getSelfByRef.mockClear();
   m.searchParams = new URLSearchParams();
@@ -53,7 +54,7 @@ describe('result access and cart clearing are separate', () => {
     const text = await open({ access, ownPending, guest: access !== 'owner' });
     expect(text).toContain('ORD-1-2');
     expect(/100000/.test(text)).toBe(showsAmount);
-    expect(m.clearCart).toHaveBeenCalledTimes(clears ? 1 : 0);
+    expect(m.clearPaidOrder).toHaveBeenCalledTimes(clears ? 1 : 0);
   });
 });
 
@@ -74,7 +75,7 @@ test('missing order ID can appear and disappear without changing hook order', as
   view.rerender(asGuest(<PaymentStatusPage orderId={null} onNavigate={m.navigate} />));
   expect(screen.getByRole('heading', { name: "To'lov havolasi noto'g'ri" })).toBeVisible();
   expect(ordersAPI.getSelfByRef).toHaveBeenCalledTimes(1);
-  expect(m.clearCart).not.toHaveBeenCalled();
+  expect(m.clearPaidOrder).not.toHaveBeenCalled();
 });
 
 test.each(['rejected', 'failed'])('%s payment sends the customer back to the intact cart', async (status) => {
@@ -84,7 +85,24 @@ test.each(['rejected', 'failed'])('%s payment sends the customer back to the int
   expect(await screen.findByText("To'lov bekor qilindi")).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: 'Savatga qaytish' }));
   expect(m.navigate).toHaveBeenCalledExactlyOnceWith('cart');
-  expect(m.clearCart).not.toHaveBeenCalled();
+  expect(m.clearPaidOrder).not.toHaveBeenCalled();
+});
+
+test('the paid lines survive the return from Payme and go to the cart with the order number', async () => {
+  const items = [{ productId: 'A', variantId: null, color: null, size: null, quantity: 2 }];
+  rememberOwnPayment({ orderId: 'ORD-1-2', items });   // GlobalEffects, before pendingPayment is removed
+  m.searchParams = new URLSearchParams('order=ORD-1-2&method=payme');
+  m.order = approved('token');
+  render(asGuest(<PaymentStatusRoute />));
+  await waitFor(() => expect(m.clearPaidOrder).toHaveBeenCalledExactlyOnceWith('ORD-1-2', items));
+});
+
+test('a payment started before the lines were kept still belongs to this browser', async () => {
+  sessionStorage.setItem('ownPayment:ORD-1-2', '1');
+  m.searchParams = new URLSearchParams('order=ORD-1-2&method=payme');
+  m.order = approved('token');
+  render(asGuest(<PaymentStatusRoute />));
+  await waitFor(() => expect(m.clearPaidOrder).toHaveBeenCalledExactlyOnceWith('ORD-1-2', null));
 });
 
 test('a changed order URL uses its own token and ignores the previous approved response', async () => {
@@ -114,7 +132,7 @@ test('a changed order URL uses its own token and ignores the previous approved r
   await act(async () => resolveFirst(approved('token')));
   expect(screen.queryByText(first)).not.toBeInTheDocument();
   expect(screen.getByText(second)).toBeVisible();
-  expect(m.clearCart).not.toHaveBeenCalled();
+  expect(m.clearPaidOrder).not.toHaveBeenCalled();
 });
 
 test('a pending payment times out after six checks without clearing its own cart', async () => {
@@ -126,7 +144,7 @@ test('a pending payment times out after six checks without clearing its own cart
     await act(async () => { await vi.advanceTimersByTimeAsync(18000); });
     expect(screen.getByRole('heading', { name: "To'lov tekshirilmoqda" })).toBeVisible();
     expect(ordersAPI.getSelfByRef).toHaveBeenCalledTimes(6);
-    expect(m.clearCart).not.toHaveBeenCalled();
+    expect(m.clearPaidOrder).not.toHaveBeenCalled();
   } finally {
     vi.useRealTimers();
   }
