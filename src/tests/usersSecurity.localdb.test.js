@@ -164,8 +164,10 @@ describe.skipIf(!enabled)('users protection (local)', () => {
     expect((await call('/api/me', { cookie: cookieB })).json.user.referred_by).toBe(codeA);
     await call('/api/me', { method: 'PATCH', cookie: cookieA, body: { referredBy: codeA } });
     expect((await call('/api/me', { cookie: cookieA })).json.user.referred_by).toBeNull();
-    // a forged cookie is a stranger
-    expect((await call('/api/me', { cookie: cookieA.replace(/.$/, c => (c === 'A' ? 'B' : 'A')) })).status).toBe(401);
+    // a forged cookie is a stranger. The first character of the signature is
+    // changed: two bits of the last one are unused, so changing it can leave
+    // the signature as it was
+    expect((await call('/api/me', { cookie: cookieA.replace(/\.(.)/, (_, c) => (c === 'A' ? '.B' : '.A')) })).status).toBe(401);
   });
 
   test('guest favorites extend the saved list with visible existing products only', async () => {
