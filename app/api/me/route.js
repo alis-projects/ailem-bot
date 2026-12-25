@@ -9,6 +9,9 @@
 //     With cartOperationId the save happens at most once per id (guest cart
 //     merge, cleanup after payment, ordinary saves): cartOperationApplied is false and the cart
 //     stays as it is when that id was already applied.
+//     Other fields need the header X-Ailem-Customer (the customer the page
+//     shows): 409 CUSTOMER_CHANGED when somebody else is signed in now, 400
+//     CUSTOMER_REQUIRED without it. The app may leave it out.
 //
 // Customers never read or write `users` from the browser (RLS: admin only,
 // secure-users.sql). The identity comes from the session cookie, never from
@@ -63,7 +66,21 @@ async function saveCartIfUnchanged(supabase, id, expectedVersion, cart, operatio
   return result === true ? 'applied' : 'conflict';
 }
 
-const updateProfile = withCustomer(async (_request, { supabase, customer, patch }) => {
+// A browser has one session cookie for all tabs, so a page may still show the
+// customer who was signed in before. A Bearer token belongs to one customer.
+// A header, not a field: the previous release ignores it after a rollback.
+const CART_FIELDS = ['cart', 'expectedCartVersion', 'cartOperationId'];
+function wrongCustomer(request, customer, patch) {
+  const shown = request.headers.get('x-ailem-customer');
+  if (shown) return shown === String(customer.id) ? null : bad('CUSTOMER_CHANGED', 'Hisob almashgan. Sahifani yangilang', 409);
+  // The cart version already names the customer
+  if (request.headers.has('authorization') || Object.keys(patch).every(k => CART_FIELDS.includes(k))) return null;
+  return bad('CUSTOMER_REQUIRED', 'Sahifani yangilang');
+}
+
+const updateProfile = withCustomer(async (request, { supabase, customer, patch }) => {
+  const refused = wrongCustomer(request, customer, patch);
+  if (refused) return refused;
   const { referred_by: referralCode, guestFavorites, expectedCartVersion, cartOperationId, ...profileFields } = patch;
   // First, so that a conflict changes nothing else in the request
   let cartOperationApplied;
