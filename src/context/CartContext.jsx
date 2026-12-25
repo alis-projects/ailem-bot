@@ -25,7 +25,7 @@ export const CartProvider = ({ children }) => {
   const refresh = useCallback(() => {
     const next = customerId === undefined ? [] : readCart(customerId);
     setCartItems(prev => (sameJson(prev, next) ? prev : next));
-    setLeftOutLines(customerId ? guestLinesLeft() : 0);
+    setLeftOutLines(customerId ? guestLinesLeft(customerId) : 0);
   }, [customerId]);
 
   const sync = useCallback(async () => {

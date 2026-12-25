@@ -197,6 +197,19 @@ describe('signing in with a guest cart', () => {
     await until(() => expect(server.cart.map(i => i.id)).toContain('G'));
     await until(() => expect(tab.cart.leftOutLines).toBe(0));
   });
+
+  test('lines above the order limit do not go to another customer after the session expired', async () => {
+    server.cart = Array.from({ length: 50 }, (_, i) => line(`S${i}`));
+    const tab = openTab();
+    await login(tab);
+    await settle(50);
+    expect(tab.cart.leftOutLines).toBe(2);
+    server.signedIn = null;
+    await login(tab, BOB);
+    await settle();
+    expect(amounts(server.accounts[BOB].cart)).toEqual({});
+    expect(tab.cart.leftOutLines).toBe(0);
+  });
 });
 
 describe('changes from the app and other tabs', () => {
@@ -340,14 +353,59 @@ describe('next to the previous website release', () => {
     expect(tab.items()).toEqual({ A: 2 });
   });
 
-  test('an old tab that writes after a logout here: the next login does not double it', async () => {
-    const tab = await openSignedIn([line('A', 2)]);
-    await act(async () => tab.user.logout());
-    localStorage.setItem('cart', JSON.stringify([line('A', 3), line('G', 1)]));   // its own save is refused: 401
-    await login(tab);
-    await until(() => expect(amounts(server.cart)).toEqual({ A: 2, G: 1 }));
-    await settle();
-    expect(amounts(server.cart)).toEqual({ A: 2, G: 1 });
+  // After a logout nobody can tell whose cart an old tab writes
+  describe('an old tab that writes after a logout here', () => {
+    const oldTabWrites = (cart) => localStorage.setItem('cart', JSON.stringify(cart));   // its own save is refused: 401
+    const signedOut = async () => {
+      const tab = await openSignedIn([line('A', 2)]);
+      await act(async () => tab.user.logout());
+      return tab;
+    };
+
+    test('the next customer does not get that cart', async () => {
+      const tab = await signedOut();
+      oldTabWrites([line('A', 3)]);
+      await tellOtherTabs('cart');
+      expect(tab.items()).toEqual({});
+      await login(tab, BOB);
+      await settle();
+      expect(amounts(server.accounts[BOB].cart)).toEqual({});
+      expect(tab.items()).toEqual({});
+    });
+
+    test('a line deleted in the app meanwhile does not come back, others are not doubled', async () => {
+      const tab = await signedOut();
+      server.cart = [line('B', 1)];
+      oldTabWrites([line('A', 3), line('B', 1)]);
+      await login(tab);
+      await settle();
+      expect(amounts(server.cart)).toEqual({ B: 1 });
+    });
+
+    test('what the guest adds here is still merged, once', async () => {
+      const tab = await signedOut();
+      act(() => tab.cart.addToCart(product('G')));
+      expect(amounts(stored('cart'))).toEqual({ G: 1 });   // what the previous release reads after a rollback
+      oldTabWrites([line('A', 3)]);
+      const again = openTab();
+      await until(() => expect(again.items()).toEqual({ G: 1 }));
+      await login(again);
+      await until(() => expect(amounts(server.cart)).toEqual({ A: 2, G: 1 }));
+      await settle();
+      expect(amounts(server.cart)).toEqual({ A: 2, G: 1 });
+    });
+
+    test('a customer signed in by the previous release does not see it either', async () => {
+      const tab = await signedOut();
+      tab.close();
+      oldTabWrites([line('A', 3)]);
+      signedInBefore(BOB);
+      server.signedIn = BOB;
+      server.fail = 'offline';
+      const again = openTab();
+      await settle(50);
+      expect(again.items()).toEqual({});
+    });
   });
 
   test('a guest keeps the cart through a rollback and back', async () => {
