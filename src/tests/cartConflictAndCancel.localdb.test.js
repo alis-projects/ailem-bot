@@ -146,7 +146,7 @@ describe.skipIf(!enabled)('cart conflicts and order cancellation (local)', () =>
     const first = await call('/api/me', { method: 'PATCH', body: { cart: [A], expectedCartVersion: seen } });
     expect(first.status).toBe(200);
     // the website adds a line; the app still holds the version before it
-    await call('/api/me', { method: 'PATCH', body: { cart: [A, SITE] } });
+    expect((await call('/api/me', { method: 'PATCH', body: { cart: [A, SITE], expectedCartVersion: first.json.user.cart_version } })).status).toBe(200);
     const stale = { cart: [A, B], expectedCartVersion: first.json.user.cart_version };
     expect(await call('/api/me', { method: 'PATCH', body: stale })).toMatchObject({ status: 409, json: { error: 'CART_CONFLICT' } });
     const now = (await call('/api/me')).json.user;

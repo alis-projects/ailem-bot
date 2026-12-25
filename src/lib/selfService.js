@@ -11,11 +11,12 @@ export async function referralCount(supabase, code) {
   if (error) throw error;
   return count ?? 0;
 }
-// Names one exact state of the account cart. Clients send back the version they
+// Names one exact state of one customer's cart: a tab that still shows the
+// previous customer cannot save into the account signed in since. Clients send back the version they
 // last saw, and the save is refused if the cart has changed since. The input is
 // always the stored jsonb, whose key order is fixed by Postgres.
-export const cartVersion = (storedCart) =>
-  createHash('sha256').update(JSON.stringify(storedCart ?? [])).digest('hex');
+export const cartVersion = (customerId, storedCart) =>
+  createHash('sha256').update(JSON.stringify([String(customerId), storedCart ?? []])).digest('hex');
 
 const CART_VERSION_RE = /^[a-f0-9]{64}$/;
 // Named by the browser: merge:<uuid>, paid:<order number>
@@ -37,6 +38,8 @@ export function validatePatch(body) {
     if (!Array.isArray(body.cart) || body.cart.length > MAX_CART_ITEMS) return { error: 'BAD_CART' };
     if (body.cart.some(i => !i || typeof i !== 'object' || Array.isArray(i))) return { error: 'BAD_CART' };
     if (JSON.stringify(body.cart).length > MAX_JSON_BYTES) return { error: 'BAD_CART' };
+    // Pages opened before versions existed: whose cart it is cannot be known
+    if (!('expectedCartVersion' in body)) return { error: 'CART_VERSION_REQUIRED' };
     out.cart = body.cart;
   }
   if ('expectedCartVersion' in body) {

@@ -141,7 +141,7 @@ describe.skipIf(!enabled)('users protection (local)', () => {
     expect(me.status).toBe(200);
     expect(me.json.user).toMatchObject({ id: A, telegram_id: Number(tgA), bonus_points: 1250 });
     const cart = [{ id: productId, productId, name: 'x', quantity: 2, price: 100000 }];
-    const p = await call('/api/me', { method: 'PATCH', cookie: cookieA, body: { cart, favorites: [productId], phone: '+998 90 123 45 67' } });
+    const p = await call('/api/me', { method: 'PATCH', cookie: cookieA, body: { cart, expectedCartVersion: me.json.user.cart_version, favorites: [productId], phone: '+998 90 123 45 67' } });
     expect(p.status).toBe(200);
     expect(p.json.user).toMatchObject({ cart, favorites: [String(productId)], phone: '+998901234567' });
     // money / identity fields are refused, the row is unchanged
@@ -150,7 +150,16 @@ describe.skipIf(!enabled)('users protection (local)', () => {
     }
     expect(await bonus(A)).toBe(1250);
     // B cannot touch A: identity comes from the cookie, never from the body
-    await call('/api/me', { method: 'PATCH', cookie: cookieB, body: { cart: [] } });
+    const meB = (await call('/api/me', { cookie: cookieB })).json.user;
+    expect((await call('/api/me', { method: 'PATCH', cookie: cookieB, body: { cart: [], expectedCartVersion: meB.cart_version } })).status).toBe(200);
+    // a tab still showing B while A is signed in: refused, also when both carts are the same
+    await service.from('users').update({ cart }).eq('id', B);
+    const versionB = (await call('/api/me', { cookie: cookieB })).json.user.cart_version;
+    for (const more of [{}, { cartOperationId: `save:${tgA}` }]) {
+      expect(await call('/api/me', { method: 'PATCH', cookie: cookieA, body: { cart: [], expectedCartVersion: versionB, ...more } }))
+        .toMatchObject({ status: 409, json: { error: 'CART_CONFLICT' } });
+    }
+    expect(await call('/api/me', { method: 'PATCH', cookie: cookieA, body: { cart: [] } })).toMatchObject({ status: 400, json: { error: 'CART_VERSION_REQUIRED' } });
     expect((await call('/api/me', { cookie: cookieA })).json.user.cart).toEqual(cart);
     // referredBy: set once, only to an existing code that is not one's own
     const codeA = me.json.user.referral_code;

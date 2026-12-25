@@ -24,8 +24,8 @@ function fakeServer() {
     get cart() { return accounts[ANNA].cart; },
     set cart(cart) { accounts[ANNA].cart = cart; }
   };
-  const version = (cart) => JSON.stringify(cart);
-  const profile = (id) => ({ id, telegram_id: '42', favorites: [], cart: accounts[id].cart, cart_version: version(accounts[id].cart) });
+  const version = (id) => JSON.stringify([id, accounts[id].cart]);
+  const profile = (id) => ({ id, telegram_id: '42', favorites: [], cart: accounts[id].cart, cart_version: version(id) });
   const json = (body, status = 200) => new Response(JSON.stringify(body), { status });
   server.fetch = vi.fn(async (url, { method = 'GET', body } = {}) => {
     if (url === '/api/auth/logout') { server.signedIn = null; return json({}); }
@@ -42,11 +42,12 @@ function fakeServer() {
     const sent = JSON.parse(body);
     if (!sent.cart) return json({ user: profile(id) });
     server.patches.push(sent);
+    if (sent.expectedCartVersion === undefined) return json({ error: 'CART_VERSION_REQUIRED' }, 400);
     server.before?.();
     const account = accounts[id];
     let applied;
     if (sent.cartOperationId && account.applied.has(sent.cartOperationId)) applied = false;
-    else if (sent.expectedCartVersion !== undefined && sent.expectedCartVersion !== version(account.cart)) {
+    else if (sent.expectedCartVersion !== version(id)) {
       return json({ error: 'CART_CONFLICT' }, 409);
     } else {
       account.cart = sent.cart;
@@ -534,6 +535,33 @@ describe('after a paid order', () => {
 });
 
 describe('changing customers', () => {
+  // The new session cookie is already set, this browser still shows Anna
+  test.each([[[]], [[line('A')]]])('a waiting change does not go into the cart of the customer who has just signed in: %j', async (cart) => {
+    const tab = await openSignedIn(cart);
+    server.accounts[BOB].cart = cart;
+    act(() => tab.cart.addToCart(product('NEW')));
+    server.signedIn = BOB;
+    await settle(800);
+    expect(server.accounts[BOB].cart).toEqual(cart);
+    expect(tab.cart.syncFailed).toBe(true);
+    await login(tab, BOB);
+    await settle();
+    expect(server.accounts[BOB].cart).toEqual(cart);
+    expect(tab.items()).toEqual(amounts(cart));
+  });
+
+  test('the same after a lost answer: the repeated save does not go there either', async () => {
+    const tab = await openSignedIn([]);
+    server.fail = 'offline';
+    act(() => tab.cart.addToCart(product('NEW')));
+    await settle(800);
+    server.fail = null;
+    server.signedIn = BOB;
+    await act(async () => { await tab.cart.retrySync(); });
+    expect(server.accounts[BOB].cart).toEqual([]);
+    expect(amounts(server.accounts[ANNA].cart)).toEqual({});
+  });
+
   test('logout hides the account cart and the next customer does not get it', async () => {
     const tab = await openSignedIn([line('A', 1)]);
     act(() => tab.user.logout());

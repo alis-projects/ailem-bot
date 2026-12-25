@@ -3,8 +3,9 @@
 //   GET   /api/me  -> 200 { user } | 401
 //   PATCH /api/me  { cart?, favorites?, phone?, referredBy? } -> 200 { user } | 400 | 401
 //     { cart, expectedCartVersion } -> 409 CART_CONFLICT when the stored cart is
-//     no longer user.cart_version (nothing is changed). The app and the website
-//     always send it; only pages opened before that release save without it.
+//     no longer user.cart_version (nothing is changed), or is the version of
+//     another customer's cart. A cart without a version is refused with 400
+//     CART_VERSION_REQUIRED: only pages opened before that release send it.
 //     With cartOperationId the save happens at most once per id (guest cart
 //     merge, cleanup after payment, ordinary saves): cartOperationApplied is false and the cart
 //     stays as it is when that id was already applied.
@@ -26,7 +27,7 @@ const sessionRequired = () => bad('SESSION_REQUIRED', 'Tizimga kiring', 401);
 async function loadSelf(supabase, id) {
   const { data, error } = await supabase.from('users').select(SELF_COLUMNS).eq('id', id).maybeSingle();
   if (error) throw error;
-  return data && { ...data, cart_version: cartVersion(data.cart), referrals: await referralCount(supabase, data.referral_code) };
+  return data && { ...data, cart_version: cartVersion(data.id, data.cart), referrals: await referralCount(supabase, data.referral_code) };
 }
 
 const readProfile = withCustomer(async (_request, { supabase, customer }) => {
@@ -53,7 +54,7 @@ async function saveCartIfUnchanged(supabase, id, expectedVersion, cart, operatio
   const { data, error } = await supabase.from('users').select('cart').eq('id', id).maybeSingle();
   if (error) throw error;
   const stored = data?.cart ?? [];
-  const change = { p_user_id: id, p_expected: cartVersion(stored) === expectedVersion ? stored : null, p_cart: cart };
+  const change = { p_user_id: id, p_expected: cartVersion(id, stored) === expectedVersion ? stored : null, p_cart: cart };
   const { data: result, error: saveError } = operationId
     ? await supabase.rpc('apply_customer_cart_operation', { ...change, p_operation_id: operationId })
     : await supabase.rpc('update_customer_cart', change);
@@ -66,7 +67,7 @@ const updateProfile = withCustomer(async (_request, { supabase, customer, patch 
   const { referred_by: referralCode, guestFavorites, expectedCartVersion, cartOperationId, ...profileFields } = patch;
   // First, so that a conflict changes nothing else in the request
   let cartOperationApplied;
-  if (expectedCartVersion !== undefined) {
+  if (profileFields.cart) {
     const result = await saveCartIfUnchanged(supabase, customer.id, expectedCartVersion, profileFields.cart, cartOperationId);
     if (result !== 'applied' && result !== 'already_applied') {
       return bad('CART_CONFLICT', "Savat boshqa qurilmada o'zgargan", 409);
