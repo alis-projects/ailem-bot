@@ -1,5 +1,6 @@
--- One-time changes of the account cart: adding a guest cart at sign-in and
--- taking the lines of a paid order out. Repeating one must change nothing.
+-- One-time changes of the account cart: adding a guest cart at sign-in, taking
+-- the lines of a paid order out, and every other save. Repeating one must
+-- change nothing.
 --
 -- Without this a browser whose answer was lost cannot tell «saved, and the
 -- customer has deleted that line since» from «never saved», and would bring
@@ -9,6 +10,9 @@
 --   'already_applied'  this operation is in the account; nothing is changed
 --   'conflict'         the cart is no longer the expected one; nothing changed
 --   'applied'          cart saved and the operation recorded, in one step
+--
+-- Ids of other saves ('save:…') are only needed until the browser or the app has
+-- its answer; the customer's next change removes those older than 30 days.
 --
 -- Server only, called by PATCH /api/me with cartOperationId.
 -- Requires add-customer-cart-and-cancel.sql. Idempotent.
@@ -25,7 +29,7 @@ CREATE TABLE IF NOT EXISTS public.customer_cart_operations (
 );
 ALTER TABLE public.customer_cart_operations ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.customer_cart_operations FROM PUBLIC, anon, authenticated;
-GRANT SELECT, INSERT ON public.customer_cart_operations TO service_role;
+GRANT SELECT, INSERT, DELETE ON public.customer_cart_operations TO service_role;
 
 CREATE OR REPLACE FUNCTION public.apply_customer_cart_operation(
   p_user_id uuid, p_operation_id text, p_expected jsonb, p_cart jsonb
@@ -51,6 +55,8 @@ BEGIN
   IF p_expected IS NULL OR v_cart <> p_expected THEN
     RETURN 'conflict';
   END IF;
+  DELETE FROM public.customer_cart_operations
+  WHERE user_id = p_user_id AND operation_id LIKE 'save:%' AND created_at < now() - interval '30 days';
   INSERT INTO public.customer_cart_operations (user_id, operation_id) VALUES (p_user_id, p_operation_id);
   UPDATE public.users SET cart = p_cart WHERE id = p_user_id;
   RETURN 'applied';

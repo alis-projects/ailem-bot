@@ -119,6 +119,22 @@ describe.skipIf(!enabled)('cart conflicts and order cancellation (local)', () =>
     expect((await save([APP], repeated.json.user.cart_version, other)).json).toMatchObject({ cartOperationApplied: true, user: { cart: [APP] } });
   });
 
+  test('ids of ordinary saves are removed after 30 days, the others stay', async () => {
+    const old = new Date(Date.now() - 31 * 86_400_000).toISOString();
+    const ids = [`save:old-${tag}`, `save:new-${tag}`, `merge:old-${tag}`];
+    const { error } = await service.from('customer_cart_operations').insert([
+      { user_id: userId, operation_id: ids[0], created_at: old },
+      { user_id: userId, operation_id: ids[1], created_at: new Date().toISOString() },
+      { user_id: userId, operation_id: ids[2], created_at: old }
+    ]);
+    expect(error).toBeNull();
+    const version = (await call('/api/me')).json.user.cart_version;
+    const saved = await call('/api/me', { method: 'PATCH', body: { cart: [], expectedCartVersion: version, cartOperationId: `save:now-${tag}` } });
+    expect(saved.json.cartOperationApplied).toBe(true);
+    const { data } = await service.from('customer_cart_operations').select('operation_id').eq('user_id', userId).in('operation_id', ids);
+    expect(data.map(o => o.operation_id).sort()).toEqual([ids[1], ids[2]].sort());
+  });
+
   test('browsers cannot reach the one-time cart changes directly', async () => {
     expect((await anon.from('customer_cart_operations').select('*')).error).toBeTruthy();
     expect((await anon.rpc('apply_customer_cart_operation', { p_user_id: userId, p_operation_id: 'x', p_expected: [], p_cart: [] })).error).toBeTruthy();

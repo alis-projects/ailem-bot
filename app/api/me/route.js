@@ -6,7 +6,7 @@
 //     no longer user.cart_version (nothing is changed). The app and the website
 //     always send it; only pages opened before that release save without it.
 //     With cartOperationId the save happens at most once per id (guest cart
-//     merge, cleanup after payment): cartOperationApplied is false and the cart
+//     merge, cleanup after payment, ordinary saves): cartOperationApplied is false and the cart
 //     stays as it is when that id was already applied.
 //
 // Customers never read or write `users` from the browser (RLS: admin only,

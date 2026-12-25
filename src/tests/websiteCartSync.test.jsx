@@ -298,6 +298,35 @@ describe('deleted lines', () => {
     expect(again.items()).toEqual({});
   });
 
+  test.each(['retry', 'reload', 'another change'])('an added line the app has deleted since a lost answer stays deleted (%s)', async (how) => {
+    let tab = await openSignedIn([line('A', 1)]);
+    server.fail = 'lose-response';
+    act(() => tab.cart.addToCart(product('B')));
+    await until(() => expect(tab.cart.syncFailed).toBe(true));
+    expect(amounts(server.cart)).toEqual({ A: 1, B: 1 });
+    server.fail = null;
+    server.cart = [line('A', 1), line('APP', 1)];
+    if (how === 'retry') await act(async () => { await tab.cart.retrySync(); });
+    if (how === 'reload') { tab.close(); tab = openTab(); }
+    if (how === 'another change') act(() => tab.cart.updateQuantity(tab.row('A'), 4));
+    const expected = { A: how === 'another change' ? 4 : 1, APP: 1 };
+    await until(() => expect(tab.items()).toEqual(expected));
+    await settle();
+    expect(amounts(server.cart)).toEqual(expected);
+  });
+
+  test('an added line that never reached the server is saved by a retry', async () => {
+    const tab = await openSignedIn([line('A', 1)]);
+    server.fail = 'offline';
+    act(() => tab.cart.addToCart(product('B')));
+    await until(() => expect(tab.cart.syncFailed).toBe(true));
+    server.fail = null;
+    server.cart = [line('A', 1), line('APP', 1)];
+    await act(async () => { await tab.cart.retrySync(); });
+    expect(amounts(server.cart)).toEqual({ A: 1, APP: 1, B: 1 });
+    expect(tab.items()).toEqual({ A: 1, APP: 1, B: 1 });
+  });
+
   test('a failed save is reported and can be retried', async () => {
     const tab = await openSignedIn([line('A', 1)]);
     server.fail = 'offline';

@@ -8,6 +8,9 @@
 //     version  the server cart `items` is based on (null: not read yet)
 //     items    that cart with the changes made here
 //     touched  lines changed here and not confirmed by the server
+//     sent     a save without an answer yet: { id, version, items, rev }. It is
+//              repeated as it was; the server applies it once, so a line deleted
+//              in the app since then does not come back.
 //     ops      one-time changes not confirmed yet: { id, type: 'merge' | 'paid',
 //              lines }. The server applies each id at most once, so they can be
 //              repeated safely after a lost answer.
@@ -46,7 +49,7 @@ const readAccount = (customerId) => {
   const record = read(ACCOUNT);
   return record?.customerId === customerId ? record : null;
 };
-const newAccount = (customerId, items) => ({ customerId, version: null, items: toLines(items), touched: [], ops: [], rev: 0 });
+const newAccount = (customerId, items) => ({ customerId, version: null, items: toLines(items), touched: [], sent: null, ops: [], rev: 0 });
 const visible = (record) => record.ops.reduce(applyOperation, record.items);
 
 // customerId: null for a guest
@@ -177,27 +180,36 @@ async function sync(customerId) {
     }
     record = current();
     if (!record) return;
-    const op = record.ops[0];
-    if (!op && !record.touched.length) {
-      if (takeGuestCart(customerId)) continue;
-      return;
+    let { sent } = record;
+    const op = sent ? undefined : record.ops[0];
+    if (!sent && !op) {
+      if (!record.touched.length) {
+        if (takeGuestCart(customerId)) continue;
+        return;
+      }
+      sent = { id: `save:${crypto.randomUUID()}`, version: record.version, items: record.items, rev: record.rev };
+      write(ACCOUNT, { ...record, sent });
     }
     try {
-      const user = await usersAPI.saveCart({
-        cart: op ? applyOperation(record.items, op) : record.items,
-        expectedCartVersion: record.version,
-        ...(op && { cartOperationId: op.id })
-      });
-      const sent = record.rev;
-      const saved = !op || user?.cartOperationApplied === true;
+      const user = await usersAPI.saveCart(sent
+        ? { cart: sent.items, expectedCartVersion: sent.version, cartOperationId: sent.id }
+        : { cart: applyOperation(record.items, op), expectedCartVersion: record.version, cartOperationId: op.id });
+      // An operation the server already had saved nothing this time. A repeated
+      // save is the same as before, so its lines are saved either way.
+      const savedRev = sent ? sent.rev : user?.cartOperationApplied === true ? record.rev : -1;
       store(user, r => ({
-        // Only changes made after sending are still unsaved. An operation the
-        // server already had saved nothing this time.
-        ...withServerCart(r, user, saved ? r.touched.filter(t => t.rev > sent) : r.touched),
-        ops: op ? r.ops.filter(o => o.id !== op.id) : r.ops
+        // Only changes made after sending are still unsaved
+        ...withServerCart(r, user, r.touched.filter(t => t.rev > savedRev)),
+        ...(sent ? { sent: null } : { ops: r.ops.filter(o => o.id !== op.id) })
       }));
     } catch (error) {
-      if (error.code !== 'CART_CONFLICT' || ++conflicts === MAX_CONFLICTS) throw error;
+      const conflict = error.code === 'CART_CONFLICT';
+      // Refused, now and any earlier time. After other errors it may be saved.
+      if (sent && (conflict || error.status === 400)) {
+        const now = current();
+        if (now?.sent?.id === sent.id) write(ACCOUNT, { ...now, sent: null });
+      }
+      if (!conflict || ++conflicts === MAX_CONFLICTS) throw error;
       fresh = false;
     }
   }
