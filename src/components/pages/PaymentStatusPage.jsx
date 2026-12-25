@@ -1,9 +1,10 @@
 import { useState, useEffect, useContext } from 'react';
 import { t } from "../../utils/translation-fallback";
 import { CheckCircle, Loader, LogIn } from 'lucide-react';
-import { ordersAPI } from '../../services/api';
+import { checkoutCustomer, ordersAPI } from '../../services/api';
 import { useCart } from '../../hooks/useCart';
 import { UserContext } from '../../context/UserContext';
+import { isPaidBy } from '../../utils/ownPayment';
 
 const MAX_CHECKS = 6;
 const CHECK_DELAY_MS = 3000;
@@ -36,7 +37,7 @@ function PaymentStatusPage({ orderId, onNavigate, ...props }) {
   return <OrderPaymentStatus key={orderId} orderId={orderId} onNavigate={onNavigate} {...props} />;
 }
 
-function OrderPaymentStatus({ orderId, paymentMethod, statusToken = null, ownPending = false, paidItems = null, onNavigate }) {
+function OrderPaymentStatus({ orderId, paymentMethod, statusToken = null, ownPayment = null, onNavigate }) {
   const { clearPaidOrder } = useCart();
   const { user } = useContext(UserContext);
   const [status, setStatus] = useState('checking');
@@ -64,10 +65,6 @@ function OrderPaymentStatus({ orderId, paymentMethod, statusToken = null, ownPen
         if (cancelled) return;
 
         if (result.status === 'approved') {
-          // Access to the order comes from the server. Only the browser that
-          // started this payment takes the paid lines out of its cart, even for
-          // a public result. Lines added since stay.
-          if (ownPending === true) clearPaidOrder(orderId, paidItems);
           setOrder(result);
           setStatus('success');
           return;
@@ -97,7 +94,19 @@ function OrderPaymentStatus({ orderId, paymentMethod, statusToken = null, ownPen
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [status, orderId, statusToken, ownPending, paidItems, clearPaidOrder]);
+  }, [status, orderId, statusToken]);
+
+  // Access to the order comes from the server. The paid lines leave the cart
+  // only in the browser that started this payment, and only while the customer
+  // who started it is shown; lines added since stay. If that customer signs in
+  // here later, it happens then.
+  const customerId = user ? checkoutCustomer(user) : undefined;
+  useEffect(() => {
+    if (status !== 'success' || !ownPayment || customerId === undefined) return;
+    // the lines of an older record are not kept here; the server shows its owner the order
+    const items = ownPayment.items ?? order.items;
+    if (items && isPaidBy(ownPayment, customerId, order)) clearPaidOrder(orderId, items);
+  }, [status, order, orderId, ownPayment, customerId, clearPaidOrder]);
 
   useEffect(() => {
     if (status !== 'success' || user?.isGuest || order?.access !== 'owner') return;

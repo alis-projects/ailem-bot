@@ -79,6 +79,7 @@ describe('PaymentPage', () => {
     }
     expect(JSON.parse(localStorage.getItem('pendingPayment'))).toMatchObject({
       attemptKey, orderId: order.orderNumber, statusToken: 'status-proof',
+      customerId: user.id,
       items: [{ productId: P1, quantity: 2 }]   // only these leave the cart once it is paid
     });
   });

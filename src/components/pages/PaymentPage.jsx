@@ -10,6 +10,7 @@ import { checkoutAPI, buildCheckoutRequest, checkoutCustomer } from '../../servi
 import { useCartQuote, CALCULATING_LABEL } from '../../hooks/useCartQuote';
 import { generatePaymeLink } from '../../services/payme';
 import { statusReturnUrl } from '../../utils/orderStatusToken';
+import { isSomebodyElses } from '../../utils/ownPayment';
 import { deliveryFeeLabel, deliveryFeeNote } from '../../utils/deliveryCharge';
 
 // Errors the buyer fixes in the cart: sold out, or the product/variant is no
@@ -135,7 +136,7 @@ const CustomerPayment = ({ checkoutData, onNavigate }) => {
   useEffect(() => {
     const pendingPayment = loadFromLocalStorage('pendingPayment');
 
-    if (pendingPayment?.orderId && cartItems.length === 0) {
+    if (pendingPayment?.orderId && cartItems.length === 0 && !isSomebodyElses(pendingPayment, checkoutCustomer(user))) {
       const { orderId, paymentMethod, timestamp } = pendingPayment;
 
       // Only redirect if payment was initiated recently (within 1 hour)
@@ -147,7 +148,7 @@ const CustomerPayment = ({ checkoutData, onNavigate }) => {
         removeFromLocalStorage('pendingPayment');
       }
     }
-  }, [cartItems.length, onNavigate]);
+  }, [cartItems.length, user, onNavigate]);
 
   const [processingPayment, setProcessingPayment] = useState(false);
 
@@ -227,7 +228,10 @@ const CustomerPayment = ({ checkoutData, onNavigate }) => {
         orderId,
         paymentMethod: 'payme',
         statusToken,
-        items: sentRequest.items, // what leaves the cart once the order is paid
+        // Once the order is paid, these lines leave the cart of the customer who
+        // sent it (null: a guest), even if somebody else is signed in by then.
+        customerId: sentRequest.customerId ?? null,
+        items: sentRequest.items,
         timestamp: Date.now()
       });
 

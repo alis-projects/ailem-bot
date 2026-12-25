@@ -201,6 +201,7 @@ PaymentStatusPage:
   5. On 'approved': clearPaidOrder() (only the paid lines) + redirect (bonus reservation is settled by the DB trigger, not the browser)
   6. On 'rejected': show failure, cart stays intact
 ```
+**Whose cart**: `pendingPayment` names the customer who started the payment. The paid lines leave the cart only after `approved` and only while that customer is shown (`isPaidBy`, `src/utils/ownPayment.js`); if the payer is unknown, the cart stays. The record waits for the payer: nobody else is redirected to that order.
 **Rule**: Never call `clearPaidOrder()` in `PaymentPage`. Bonus points are never changed by the browser: they are reserved on the server when the order is created, spent once on payment/approval and released on reject/cancel/expiry (`supabase-migrations/add-order-bonus-reservation.sql`). Stock works the same way from Payme CreateTransaction: `orders.stock_reservation` held → consumed on payment/approval (never deducted twice) or → released (returned) on reject/cancel (`supabase-migrations/add-stock-reservation.sql`).
 
 ### Hidden Products Filter

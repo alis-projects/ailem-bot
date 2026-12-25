@@ -6,7 +6,8 @@ import { UserContext } from '../context/UserContext';
 import { loadFromLocalStorage, removeFromLocalStorage, saveToLocalStorage } from '../utils/helpers';
 import { useToast } from '../context/ToastContext';
 import { rememberStatusToken } from '../utils/orderStatusToken';
-import { rememberOwnPayment } from '../utils/ownPayment';
+import { isSomebodyElses, rememberOwnPayment } from '../utils/ownPayment';
+import { checkoutCustomer } from '../services/api';
 
 const REFERRAL_TTL = 30 * 24 * 60 * 60 * 1000;
 const PENDING_REFERRAL = 'pendingReferral';
@@ -56,7 +57,9 @@ export default function GlobalEffects() {
     });
   }, [loading, user, searchParams, setReferredBy, toast]);
 
-  // Check for pending payment when app loads
+  // Check for pending payment when app loads. The record waits for the customer
+  // who started the payment: nobody else is taken to that order.
+  const customerId = user ? checkoutCustomer(user) : undefined;
   useEffect(() => {
     const urlOrderId = searchParams.get('order');
     const urlPaymentMethod = searchParams.get('method');
@@ -69,7 +72,7 @@ export default function GlobalEffects() {
       if (pending && String(pending.orderId) === String(urlOrderId)) {
         rememberStatusToken(urlOrderId, pending.statusToken);
         rememberOwnPayment(pending);
-        removeFromLocalStorage('pendingPayment');
+        if (customerId !== undefined && !isSomebodyElses(pending, customerId)) removeFromLocalStorage('pendingPayment');
       }
       if (window.location.pathname !== '/payment/status') {
         router.push(`/payment/status?order=${encodeURIComponent(urlOrderId)}&method=${encodeURIComponent(urlPaymentMethod)}`);
@@ -83,6 +86,7 @@ export default function GlobalEffects() {
       const { orderId, paymentMethod, statusToken, timestamp } = pendingPayment;
       const oneHourAgo = Date.now() - 60 * 60 * 1000;
       if (timestamp > oneHourAgo) {
+        if (customerId === undefined || isSomebodyElses(pendingPayment, customerId)) return;
         rememberStatusToken(orderId, statusToken);
         rememberOwnPayment(pendingPayment);
         removeFromLocalStorage('pendingPayment');
@@ -93,7 +97,7 @@ export default function GlobalEffects() {
         removeFromLocalStorage('pendingPayment');
       }
     }
-  }, [router, searchParams]);
+  }, [router, searchParams, customerId]);
 
   // Disable context menu on all images
   useEffect(() => {

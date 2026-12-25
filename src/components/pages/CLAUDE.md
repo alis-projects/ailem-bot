@@ -63,7 +63,7 @@ Per-variant weight: `handleAddToCart` overrides `product.weight` with variant's 
 - The quote is bound to ONE request: the current cart lines, the signed-in user (`scope`) and the checkout data (`useCartQuote` with `checkoutAPI.quote`). When any of them changes, the old total is hidden at once («Hisoblanmoqda…») and Payme is disabled until the answer to the latest request arrives; older answers are ignored. Create sends exactly the request the confirmed total was priced for; a `TOTAL_MISMATCH` quote or a create error belongs to that quote run (`useCartQuote().run`) and is dropped for good on any change — also when the cart returns to an earlier content (2 → 3 → 2), where Payme waits for the new answer.
 - Re-quotes on `/api/orders`; if the server total differs from `quotedTotal` (or create answers `TOTAL_MISMATCH`), shows «Buyurtma summasi o'zgardi» old → new and keeps the Payme button disabled until «Yangi summani tasdiqlayman». `expectedTotal` sent to create = the confirmed total; the server still re-prices and checks it.
 - Creates order with status `'pending'`
-- Stores `pendingPayment` in localStorage: `{ orderId, paymentMethod, timestamp }`
+- Stores `pendingPayment` in localStorage: `{ orderId, paymentMethod, statusToken, customerId, items, timestamp }`; `customerId` = who sent the order (null: a guest)
 - Opens Payme by redirecting the page (`window.location.href = paymentUrl`)
 - The server settles bonus points. PaymentStatusPage clears the cart after approval in the browser that started that order.
 - Click payment: disabled (lines 372–432 commented out)

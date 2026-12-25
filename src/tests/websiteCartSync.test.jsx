@@ -525,13 +525,6 @@ describe('after a paid order', () => {
     act(() => tab.cart.clearPaidOrder('ORD-1', paid));
     expect(tab.items()).toEqual({ NEW: 1, A: 1 });
   });
-
-  test('a payment started before this release empties the cart as before', async () => {
-    const tab = await openSignedIn([line('A', 2), line('B', 1)]);
-    act(() => tab.cart.clearPaidOrder('ORD-1', null));
-    await until(() => expect(server.cart).toEqual([]));
-    expect(tab.items()).toEqual({});
-  });
 });
 
 describe('changing customers', () => {
