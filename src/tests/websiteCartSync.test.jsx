@@ -109,7 +109,7 @@ describe('signing in with a guest cart', () => {
   beforeEach(() => {
     server.signedIn = null;
     server.cart = [line('A', 1), line('B', 1)];
-    localStorage.setItem('cart', JSON.stringify([line('A', 2), line('G', 1)]));
+    localStorage.setItem('cart', JSON.stringify([line('A', 2, { cartItemId: 'guest-A' }), line('G', 1)]));
   });
   const merged = { A: 3, B: 1, G: 1 };
 
@@ -191,7 +191,11 @@ describe('signing in with a guest cart', () => {
     await until(() => expect(server.cart).toHaveLength(50));
     await settle(50);
     expect(tab.cart.leftOutLines).toBe(1);
-    expect(stored('cart').map(i => i.id)).toEqual(['G']);
+    // not in `cart`: after a rollback the previous release would save it over the account cart
+    expect(stored('cart') ?? []).toEqual([]);
+    act(() => tab.cart.removeFromCart(tab.row('S0')));
+    await until(() => expect(server.cart.map(i => i.id)).toContain('G'));
+    await until(() => expect(tab.cart.leftOutLines).toBe(0));
   });
 });
 
@@ -280,6 +284,82 @@ describe('changes from the app and other tabs', () => {
     act(() => tab.cart.addToCart(product('A'), 1, 'Oq', 'L', null, 'v1'));
     act(() => tab.cart.addToCart(product('A'), 1, 'Oq', 'M', null, 'v2'));
     await until(() => expect(server.cart.map(i => [i.variantId, i.quantity])).toEqual([['v1', 2], ['v2', 1]]));
+  });
+});
+
+// The previous release writes its copy of the account cart to `cart` on every
+// change, also in a tab left open or after a rollback, and saves it without a
+// version. That copy must never be added to the account cart.
+describe('next to the previous website release', () => {
+  const oldReleaseSaves = (cart) => {
+    localStorage.setItem('cart', JSON.stringify(cart));
+    server.cart = cart;
+  };
+
+  test('A: a change in an old open tab is not doubled in the new one', async () => {
+    const tab = await openSignedIn([line('A', 1)]);
+    oldReleaseSaves([line('A', 2)]);
+    await tellOtherTabs('cart');
+    act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+    await until(() => expect(tab.items()).toEqual({ A: 2 }));
+    tab.close();
+    const again = openTab();
+    await settle();
+    expect(amounts(server.cart)).toEqual({ A: 2 });
+    expect(again.items()).toEqual({ A: 2 });
+  });
+
+  test('C: release, rollback, release again', async () => {
+    await openSignedIn([line('A', 1)]).then(tab => tab.close());
+    oldReleaseSaves([line('A', 2), line('B', 1)]);
+    const tab = openTab();
+    await settle();
+    expect(amounts(server.cart)).toEqual({ A: 2, B: 1 });
+    expect(tab.items()).toEqual({ A: 2, B: 1 });
+    expect(stored('cart') ?? []).toEqual([]);
+  });
+
+  test('a line deleted in the app does not come back from the old copy', async () => {
+    await openSignedIn([line('A', 1)]).then(tab => tab.close());
+    oldReleaseSaves([line('A', 1), line('B', 1)]);
+    server.cart = [line('A', 1)];
+    const tab = openTab();
+    await settle();
+    expect(amounts(server.cart)).toEqual({ A: 1 });
+    expect(tab.items()).toEqual({ A: 1 });
+  });
+
+  test('signing in again after the session expired does not add the old copy', async () => {
+    const tab = await openSignedIn([line('A', 1)]);
+    oldReleaseSaves([line('A', 2)]);
+    server.signedIn = null;
+    await login(tab);
+    act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+    await settle();
+    expect(amounts(server.cart)).toEqual({ A: 2 });
+    expect(tab.items()).toEqual({ A: 2 });
+  });
+
+  test('an old tab that writes after a logout here: the next login does not double it', async () => {
+    const tab = await openSignedIn([line('A', 2)]);
+    await act(async () => tab.user.logout());
+    localStorage.setItem('cart', JSON.stringify([line('A', 3), line('G', 1)]));   // its own save is refused: 401
+    await login(tab);
+    await until(() => expect(amounts(server.cart)).toEqual({ A: 2, G: 1 }));
+    await settle();
+    expect(amounts(server.cart)).toEqual({ A: 2, G: 1 });
+  });
+
+  test('a guest keeps the cart through a rollback and back', async () => {
+    server.signedIn = null;
+    const tab = openTab();
+    await until(() => expect(tab.user.user?.isGuest).toBe(true));
+    act(() => tab.cart.addToCart(product('A')));
+    tab.close();
+    expect(amounts(stored('cart'))).toEqual({ A: 1 });   // what the previous release reads
+    localStorage.setItem('cart', JSON.stringify([...stored('cart'), line('B', 2)]));
+    const again = openTab();
+    await until(() => expect(again.items()).toEqual({ A: 1, B: 2 }));
   });
 });
 

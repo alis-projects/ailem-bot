@@ -2,8 +2,10 @@
 // the account cart, which the app and other browsers change too.
 //
 // localStorage:
-//   cart         the guest cart. While signed in: only guest lines that did not
-//                fit into the account cart.
+//   cart         the guest cart, in the format of the previous release. Never
+//                read while signed in: tabs opened before this release, and that
+//                release after a rollback, keep a copy of the account cart here.
+//   cartLeftOut  guest lines that did not fit into the account cart
 //   accountCart  the signed-in customer's cart:
 //     version  the server cart `items` is based on (null: not read yet)
 //     items    that cart with the changes made here
@@ -26,10 +28,11 @@ import {
 } from './cartLines';
 
 const GUEST = 'cart';
+const LEFT_OUT = 'cartLeftOut';
 const ACCOUNT = 'accountCart';
 const CLEARED = 'clearedOrders';
 const MAX_CONFLICTS = 4;
-export const CART_KEYS = [GUEST, ACCOUNT];
+export const CART_KEYS = [GUEST, LEFT_OUT, ACCOUNT];
 
 // Storage can be full: then the cart lives in this tab only
 const memory = new Map();
@@ -45,6 +48,7 @@ function remove(key) {
 }
 
 const readGuest = () => toLines(read(GUEST));
+const readLeftOut = () => toLines(read(LEFT_OUT));
 const readAccount = (customerId) => {
   const record = read(ACCOUNT);
   return record?.customerId === customerId ? record : null;
@@ -58,7 +62,7 @@ export function readCart(customerId) {
   const record = readAccount(customerId);
   return record ? visible(record) : [];
 }
-export const guestLinesLeft = () => readGuest().length;
+export const guestLinesLeft = () => readLeftOut().length;
 export const hasUnsavedChanges = (customerId) => {
   const record = readAccount(customerId);
   return Boolean(record && (record.touched.length || record.ops.length));
@@ -87,9 +91,8 @@ export function changeCart(customerId, change) {
 }
 
 // Moves guest lines that fit into the account cart, as one one-time change
-function takeGuestCart(customerId) {
+function takeGuestLines(customerId, guest) {
   const record = readAccount(customerId);
-  const guest = readGuest();
   let cart = visible(record);
   const lines = [], left = [];
   for (const line of guest) {
@@ -100,30 +103,37 @@ function takeGuestCart(customerId) {
       left.push(line);
     }
   }
-  if (!lines.length) return false;
-  write(ACCOUNT, { ...record, ops: [...record.ops, { id: `merge:${crypto.randomUUID()}`, type: 'merge', lines }] });
-  write(GUEST, left);
-  return true;
+  if (lines.length) write(ACCOUNT, { ...record, ops: [...record.ops, { id: `merge:${crypto.randomUUID()}`, type: 'merge', lines }] });
+  if (left.length) write(LEFT_OUT, left);
+  else remove(LEFT_OUT);
+  return lines.length > 0;
 }
 
 // At sign-in. An earlier record of the same customer (the session had expired)
 // keeps its unsaved changes.
 export function beginAccountCart(customerId, cart) {
   if (!readAccount(customerId)) write(ACCOUNT, newAccount(customerId, cart));
-  takeGuestCart(customerId);
+  // `cart` is a guest cart only if nobody was signed in here. A line with the id
+  // of an account line is a copy of it, written by an old tab after a logout.
+  const account = [...toLines(cart), ...readCart(customerId)];
+  const guest = loadFromLocalStorage('cachedUser')?.id
+    ? []
+    : readGuest().filter(line => !account.some(l => sameLine(l, line) && l.cartItemId === line.cartItemId));
+  takeGuestLines(customerId, [...readLeftOut(), ...guest]);
+  remove(GUEST);
 }
 
 // The page was opened by a customer who is already signed in. Before this
 // release `cart` was a copy of the account cart: show it until the account
 // cart is read, never save it.
 export function resumeAccountCart(customerId) {
-  if (readAccount(customerId)) return;
-  write(ACCOUNT, newAccount(customerId, readGuest()));
+  if (!readAccount(customerId)) write(ACCOUNT, newAccount(customerId, readGuest()));
   remove(GUEST);
 }
 
 export function endAccountCart() {
   remove(ACCOUNT);
+  remove(LEFT_OUT);
   remove(GUEST);
 }
 
@@ -184,7 +194,7 @@ async function sync(customerId) {
     const op = sent ? undefined : record.ops[0];
     if (!sent && !op) {
       if (!record.touched.length) {
-        if (takeGuestCart(customerId)) continue;
+        if (takeGuestLines(customerId, readLeftOut())) continue;
         return;
       }
       sent = { id: `save:${crypto.randomUUID()}`, version: record.version, items: record.items, rev: record.rev };
