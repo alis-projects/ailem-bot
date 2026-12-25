@@ -12,16 +12,20 @@ export const useOrders = () => {
   useEffect(() => {
     let active = true;
     if (customerId) {
-      ordersAPI.getUserOrdersSelf()
+      ordersAPI.getUserOrdersSelf(customerId)
         .then(orders => { if (active) setSelfOrders({ customerId, orders }); })
-        .catch(err => console.error('❌ Failed to load your orders:', err));
+        .catch(err => {
+          console.error('❌ Failed to load your orders:', err);
+          if (active && err.code === 'CUSTOMER_CHANGED') setSelfOrders({ customerId, orders: [], customerChanged: true });
+        });
     } else {
       setSelfOrders(null);
     }
     return () => { active = false; };
   }, [customerId]);
 
-  const orders = selfOrders?.customerId === customerId ? selfOrders.orders : [];
+  const own = selfOrders?.customerId === customerId ? selfOrders : null;
+  const orders = own?.orders ?? [];
 
   const getUserOrders = () => {
     return orders.filter(order => order.userId === customerId);
@@ -42,6 +46,7 @@ export const useOrders = () => {
 
   return {
     orders,
+    customerChanged: Boolean(own?.customerChanged), // somebody else is signed in now
     getUserOrders,
     getOrderById,
     getOrdersByStatus,

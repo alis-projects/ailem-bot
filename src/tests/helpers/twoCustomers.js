@@ -80,7 +80,7 @@ export const database = () => ({
 });
 
 // The browser: every request carries the cookie of whoever signed in last
-export const browserFetch = (routes) => async (url, { headers, ...init } = {}) => routes[url](new Request(`http://localhost${url}`, {
+export const browserFetch = (routes) => async (url, { headers, ...init } = {}) => routes[url.split('?')[0]](new Request(`http://localhost${url}`, {
   ...init,
   headers: { ...headers, ...(world.session && { cookie: cookieOf(world.session) }) }
 }));

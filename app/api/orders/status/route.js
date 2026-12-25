@@ -2,7 +2,8 @@
 // status page.
 //   GET /api/orders/status?ref=ORD-...   header x-order-token: <token>
 //     -> 200 { order, access } | 404
-// access = 'owner'  — the buyer's session cookie: the whole order
+// access = 'owner'  — the buyer's session, on a page that shows the buyer
+//                     (src/lib/http/customerOwner.js): the whole order
 //          'token'  — the token handed out when the order was created (also
 //                     in the Payme return link; works for guests and in
 //                     another browser): status, totals, payment method, items;
@@ -10,6 +11,7 @@
 //          'public' — anyone else: only the order number and its status
 import { NextResponse } from 'next/server';
 import { UUID_RE } from '../../../../src/lib/http/request';
+import { wrongCustomer } from '../../../../src/lib/http/customerOwner';
 import { jsonError } from '../../../../src/lib/http/response';
 import { getAdminDb } from '../../../../src/lib/http/auth';
 import { rateLimit } from '../../../../src/lib/rate-limit';
@@ -35,7 +37,7 @@ export async function GET(request) {
     if (!data) return jsonError('NOT_FOUND', 404, { headers: NO_STORE });
 
     const user = await getSessionUser(request, supabase).catch(() => null);
-    if (user && String(data.user_id) === String(user.id)) {
+    if (user && String(data.user_id) === String(user.id) && !wrongCustomer(request, user)) {
       return NextResponse.json({ order: ownerOrder(data), access: 'owner' }, { headers: NO_STORE });
     }
     if (statusTokenMatches(request.headers.get('x-order-token'), data.status_token_hash)) {

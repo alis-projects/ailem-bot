@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createServerSupabaseClient } from '../../../../src/lib/supabase-server';
 import { rateLimit } from '../../../../src/lib/rate-limit';
+import { wrongCustomer } from '../../../../src/lib/http/customerOwner';
 import { getSessionUser } from '../../../../src/lib/customerSession';
 import { isUuid, reviewEligibility } from '../../../../src/lib/reviewPhotos';
 
@@ -12,7 +13,8 @@ import { isUuid, reviewEligibility } from '../../../../src/lib/reviewPhotos';
 //   { state: 'pending' }       — own review waiting for moderation
 //   { state: 'published' }     — own review approved
 //   { state: 'not_received' }  — no delivered / completed order with the product
-// Only the state is returned — no order, review or customer data.
+// Only the state is returned — no order, review or customer data — and only to
+// a page that shows this customer (src/lib/http/customerOwner.js: 409 / 400).
 export const dynamic = 'force-dynamic';
 
 const NO_STORE = { 'Cache-Control': 'no-store' };
@@ -27,6 +29,8 @@ export async function GET(request) {
     const supabase = createServerSupabaseClient({ noStore: true });
     const customer = await getSessionUser(request, supabase);
     if (!customer) return reply({ state: 'login' });
+    const wrong = wrongCustomer(request, customer);
+    if (wrong) return reply({ error: wrong.code, message: wrong.message }, wrong.status);
 
     // an own review is shown by its status, whatever happened to the order since
     const { data: own, error } = await supabase.from('reviews').select('approved')
