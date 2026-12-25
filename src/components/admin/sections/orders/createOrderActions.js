@@ -1,5 +1,5 @@
 import { getStatusLabel } from '../../../../utils/helpers';
-import { rejectRefusalMessage } from '../../../../utils/orderCard';
+import { rejectRefusalMessage, undoNeedsBonusCheck } from '../../../../utils/orderCard';
 import { isPaymeOpen } from './orderStatusDisplay';
 import { notifyReferrerReward } from '../../../../services/telegram';
 
@@ -76,7 +76,9 @@ export function createOrderActions({ orders, approveOrder, undoApproval, rejectO
     if (!order) return;
     const reason = await confirm({
       title: 'Tasdiqni bekor qilish',
-      message: "Buyurtma rad etiladi: mahsulotlar omborga, ishlatilgan bonuslar mijozga qaytariladi, berilgan bonuslar olib qo'yiladi. Mijozdan olingan pulni o'zingiz qaytarasiz. Bu amalni ortga qaytarib bo'lmaydi.",
+      message: "Buyurtma rad etiladi: mahsulotlar omborga qaytariladi. " + (undoNeedsBonusCheck(order)
+        ? "Bu eski buyurtma: bonuslarning aniq miqdori yozilmagan, to'liq qaytarilmaydi — ularni qo'lda tekshirish kerak. "
+        : "Buyurtmada ishlatilgan bonuslar mijozga qaytariladi, berilgan bonuslar olib qo'yiladi. ") + "Mijozdan olingan pulni o'zingiz qaytarasiz. Bu amalni ortga qaytarib bo'lmaydi.",
       reasonLabel: 'Sabab',
       type: 'danger',
       confirmText: 'Tasdiqni bekor qilish',
@@ -84,8 +86,12 @@ export function createOrderActions({ orders, approveOrder, undoApproval, rejectO
     });
     if (!reason) return;
     try {
-      await undoApproval(orderId, reason);
-      toast.success("Tasdiq bekor qilindi, buyurtma rad etildi");
+      const result = await undoApproval(orderId, reason);
+      if (result?.refund?.needs_reconciliation) {
+        toast.warning("Tasdiq bekor qilindi, lekin hammasi avtomatik qaytarilmadi. Sverka talab qilinadi: buyurtma kartasini oching.");
+      } else {
+        toast.success("Tasdiq bekor qilindi, buyurtma rad etildi");
+      }
     } catch (error) {
       console.error('❌ Failed to undo approval:', error);
       toast.error(

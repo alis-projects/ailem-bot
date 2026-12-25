@@ -116,6 +116,28 @@ describe('after a manual approval', () => {
     expect(m.toast.success).toHaveBeenCalled();
   });
 
+  test.each([
+    ['used bonuses without a recorded amount', { bonus_points_used: 100, bonus_earned: 0 }, true],
+    ['earned bonuses without a record', { bonus_points_used: 0, bonus_earned: null }, true],
+    ['the amount taken at approval is recorded', { bonus_points_used: 100, approval_bonus_deducted: 30, bonus_earned: 0 }, false],
+    ['a reservation made at checkout', { bonus_points_used: 100, bonus_reservation: 'spent', bonus_earned: 0 }, false]
+  ])('the undo dialog promises only what will be returned: %s', async (_name, fields, warns) => {
+    show([ord('M1', 'approved', { ...MANUAL, ...fields })]);
+    await press(rowOf('M1').getByText('Tasdiqni bekor qilish'));
+    const text = screen.getByRole('dialog').textContent;
+    expect(text.includes("qo'lda tekshirish kerak")).toBe(warns);
+    expect(text.includes('ishlatilgan bonuslar mijozga qaytariladi')).toBe(!warns);
+  });
+
+  test('when the database asks for a bonus check, the message is a warning and not a success', async () => {
+    show([ord('M1', 'approved', { ...MANUAL, bonus_earned: 0 })], { undoApproval: vi.fn().mockResolvedValue({ result: 'undone', refund: { needs_reconciliation: true } }) });
+    await press(rowOf('M1').getByText('Tasdiqni bekor qilish'));
+    type('Pul tushmagan');
+    await press(dialog().getByRole('button', { name: 'Tasdiqni bekor qilish' }));
+    expect(m.toast.success).not.toHaveBeenCalled();
+    expect(m.toast.warning).toHaveBeenCalledWith(expect.stringContaining('Sverka'));
+  });
+
   test('a refused undo says the current status', async () => {
     show([ord('M1', 'approved', MANUAL)], { undoApproval: vi.fn().mockRejectedValue(refusal('not_approved', 'shipped')) });
     await press(rowOf('M1').getByText('Tasdiqni bekor qilish'));

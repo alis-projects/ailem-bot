@@ -66,6 +66,14 @@ export function isManualUnpaidApproval(order) {
   return pay.adminApprovedAt !== null && pay.paidAt === null;
 }
 
+// Undoing this approval leaves bonuses to an admin: the amounts taken or
+// credited were not recorded, so the database does not guess (refund_order)
+export function undoNeedsBonusCheck(order) {
+  const usedUnknown = Number(get(order, 'bonusPointsUsed', 'bonus_points_used')) > 0
+    && !order.bonus_reservation && order.approval_bonus_deducted == null;
+  return usedUnknown || order.bonus_earned == null;
+}
+
 // ---------------------------------------------------------------- delivery
 // orders.courier: a string ("BTS") or, in old orders, a JSON string
 // ('{"name":"BTS","duration":"Pickup"}')

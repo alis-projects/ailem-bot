@@ -177,6 +177,50 @@ describe.skipIf(!enabled)('local stack: approving unpaid orders', () => {
     }
   });
 
+  describe('an order from before the bonus reservation: points are taken at approval', () => {
+    // A direct insert leaves bonus_reservation NULL and the balance untouched
+    const makeOld = async (used, before) => {
+      await service.from('users').update({ bonus_points: before }).eq('id', buyerId);
+      const o = { id: crypto.randomUUID(), n: `${tag}-old-${orderIds.length + 1}` };
+      orderIds.push(o.id);
+      const { error } = await service.from('orders').insert({
+        id: o.id, order_number: o.n, user_id: buyerId, user_name: 'Unpaid Test', user_phone: '+998900000000', items: [{ productId, quantity: 1 }], delivery_info: { type: 'self_pickup' },
+        subtotal: 50000, delivery_fee: 0, bonus_points_used: used, bonus_discount: used, total: 50000 - used, status: 'pending'
+      });
+      if (error) throw error;
+      expect((await row(o.id)).bonus_reservation).toBeNull();
+      return o;
+    };
+    const history = async (o) => (await service.from('bonus_history').select('kind, amount').eq('order_id', o.id).in('kind', ['bonus_reserved', 'refund_returned']).order('id')).data;
+    afterAll(() => service.from('users').update({ bonus_points: 5000 }).eq('id', buyerId));
+
+    test.each([
+      ['the whole amount', 100, 700, 100],
+      ['only what was on the balance', 100, 30, 30],
+      ['nothing, when the balance was empty', 100, 0, 0]
+    ])('undo returns %s, once', async (_name, used, before, taken) => {
+      const o = await makeOld(used, before);
+      expect((await approve(o)).result).toBe('approved');
+      const { bonus_earned: earned } = await row(o.id);
+      expect(await balance(buyerId)).toBe(before - taken + earned);
+      const results = await Promise.all([undo(o), undo(o), undo(o)]);
+      expect(results.filter(r => r.result === 'undone')).toHaveLength(1);
+      expect(await balance(buyerId)).toBe(before);
+      expect((await row(o.id)).refund).toMatchObject({ bonus_returned: taken, needs_reconciliation: false, reconcile: [] });
+      expect(await history(o)).toEqual(taken ? [{ kind: 'bonus_reserved', amount: taken }, { kind: 'refund_returned', amount: taken }] : []);
+    });
+
+    test('approved before this migration: the amount is unknown, so nothing is guessed and a check is asked for', async () => {
+      const o = await makeOld(100, 700);
+      await approve(o);
+      await service.from('orders').update({ approval_bonus_deducted: null }).eq('id', o.id);
+      const result = await undo(o);
+      expect(result.refund).toMatchObject({ bonus_returned: 0, needs_reconciliation: true, reconcile: ['bonus_used_unconfirmed'] });
+      expect(await balance(buyerId)).toBe(600);
+      expect(await undo(o)).toMatchObject({ result: 'already_undone', refund: { needs_reconciliation: true } });
+    });
+  });
+
   test('undo returns the chosen variant', async () => {
     const variant = async () => (await service.from('products').select('variants').eq('id', variantId).single()).data.variants[0].stock;
     const o = await make({ quantity: 2, items: [{ productId: variantId, color: 'Oq', size: 'Katta', quantity: 2 }] });
