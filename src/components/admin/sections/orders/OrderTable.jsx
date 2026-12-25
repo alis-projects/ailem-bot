@@ -2,11 +2,12 @@ import { Package, Printer } from 'lucide-react';
 import { formatPrice, formatDate, getStatusLabel } from '../../../../utils/helpers';
 import { printShippingLabel } from '../../../../utils/shippingLabel';
 import { printPackingSlip } from '../../../../utils/packingSlip';
+import { isManualUnpaidApproval } from '../../../../utils/orderCard';
 import { needsPaymeReview, pillClass } from './orderStatusDisplay';
 
 export default function OrderTable({ filteredOrders, selection, actions, onOpenOrder }) {
   const { selectedOrders, visibleSelected, handleSelectAll, handleSelectOrder } = selection;
-  const { handleApprove, handleReject, handleMarkShipped, handleMarkDelivered, handleConfirmReturn } = actions;
+  const { handleApprove, handleUndoApproval, handleReject, handleMarkShipped, handleMarkDelivered, handleConfirmReturn } = actions;
 
   return (
     <div className="overflow-x-auto">
@@ -71,6 +72,9 @@ export default function OrderTable({ filteredOrders, selection, actions, onOpenO
                   <span className={`a-pill ${pillClass(order.status)}`}>
                     {getStatusLabel(order.status)}
                   </span>
+                  {isManualUnpaidApproval(order) && (
+                    <span className="a-pill a-pill-warn ml-1">{"To'lov tasdiqlanmagan"}</span>
+                  )}
                   {order.refund?.needs_reconciliation && (
                     <span className="a-pill a-pill-danger ml-1">Sverka talab qilinadi</span>
                   )}
@@ -127,6 +131,15 @@ export default function OrderTable({ filteredOrders, selection, actions, onOpenO
                         >
                           Jo'natildi
                         </button>
+                        {isManualUnpaidApproval(order) && (
+                          <button
+                            onClick={() => handleUndoApproval(order.id)}
+                            className="font-medium whitespace-nowrap"
+                            style={{ color: 'var(--danger)' }}
+                          >
+                            Tasdiqni bekor qilish
+                          </button>
+                        )}
                       </>
                     )}
                     {order.status === 'return_pending' && (

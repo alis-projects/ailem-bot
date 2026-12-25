@@ -37,7 +37,7 @@ describe.skipIf(!enabled)('local stack: admin_approve_order', () => {
   const balance = async () => (await service.from('users').select('bonus_points').eq('id', buyerId).single()).data.bonus_points;
   const row = async (n) => (await service.from('orders').select('*').eq('order_number', n).single()).data;
   const approve = async (ref) => {
-    const { data, error } = await admin.rpc('admin_approve_order', { p_ref: ref });
+    const { data, error } = await admin.rpc('admin_approve_order', { p_ref: ref, p_reason: 'Local test' });
     if (error) throw error;
     return data;
   };
@@ -157,8 +157,9 @@ describe.skipIf(!enabled)('local stack: admin_approve_order', () => {
       const bal = await balance();
       const [adm, pm] = await Promise.all([approve(o.n), payme('PerformTransaction', { id: tx })]);
       outcomes.push(`${adm.result}/${pm.result ? 'performed' : 'refused'}`);
-      // exactly one side fulfilled the order
-      expect([adm.result === 'approved', pm.result?.state === 2].filter(Boolean)).toHaveLength(1);
+      // the payment always wins: an open transaction is never approved by hand
+      expect(adm.result).not.toBe('approved');
+      expect(pm.result?.state).toBe(2);
       const r = await row(o.n);
       expect(r.status).toBe('approved');
       expect(r.fulfilled_at).not.toBeNull();
@@ -197,7 +198,11 @@ describe.skipIf(!enabled)('local stack: admin_approve_order', () => {
     await service.from('products').update({ stock: 20 }).eq('id', simpleId);
     const o = await reservedOrder(3000);
     const tx = `${tag}-late`;
+    // approval of an open transaction needs the review mark (guard-unpaid-order-approval.sql)
+    const markForReview = () => service.from('orders').update({ payme_review_required_at: new Date().toISOString() }).eq('order_number', o.n);
     expect((await payme('CreateTransaction', { id: tx, time: Date.now(), amount: o.total * 100, account: { order_id: o.payme_order_id } })).result?.state).toBe(1);
+    expect((await approve(o.n)).result).toBe('payment_open');
+    await markForReview();
     expect((await approve(o.n)).result).toBe('approved');
     const afterApprove = await snapshot(o.n);
     expect(afterApprove).toMatchObject({ status: 'approved', fulfilled: true, reservation: 'spent', stock: 19 });

@@ -285,7 +285,9 @@ export default function OrderDetails({ selectedOrder, onClose, bonusRecords, sta
               {selectedOrder.refundedAt && (
                 <div role="note" className="pt-2 mt-2 text-sm space-y-1" style={{ borderTop: '1px solid var(--border-strong)' }}>
                   <div className="font-medium" style={{ color: 'var(--text)' }}>
-                    Pul qaytarilgan ({selectedOrder.refund?.source?.startsWith('payme:') ? 'Payme' : selectedOrder.refund?.source || '—'}), {formatDate(selectedOrder.refundedAt)}
+                    {selectedOrder.refund?.kind === 'approval_undone'
+                      ? 'Tasdiq bekor qilingan (admin)'
+                      : <>Pul qaytarilgan ({selectedOrder.refund?.source?.startsWith('payme:') ? 'Payme' : selectedOrder.refund?.source || '—'})</>}, {formatDate(selectedOrder.refundedAt)}
                   </div>
                   <div className="a-muted">
                     Ombor: {selectedOrder.refund?.stock === 'returned'

@@ -218,7 +218,9 @@ describe.skipIf(!enabled)('local stack: stock is checked at checkout and reserve
     const o = await createOrder([{ productId: id, quantity: 1 }]);
     await createTx(o);
     expect((await stockOf(id)).stock).toBe(0);
-    const { data, error } = await admin.rpc('admin_approve_order', { p_ref: o.orderNumber });
+    // an open transaction can be approved only when it is marked for review
+    await service.from('orders').update({ payme_review_required_at: new Date().toISOString() }).eq('order_number', o.orderNumber);
+    const { data, error } = await admin.rpc('admin_approve_order', { p_ref: o.orderNumber, p_reason: 'Local test' });
     expect(error).toBeNull();
     expect(data.result).toBe('approved');
     expect((await stockOf(id)).stock).toBe(0);
@@ -232,10 +234,10 @@ describe.skipIf(!enabled)('local stack: stock is checked at checkout and reserve
     const id = await product(1);
     const a = await createOrder([{ productId: id, quantity: 1 }]);
     const b = await createOrder([{ productId: id, quantity: 1 }]);
-    expect((await admin.rpc('admin_approve_order', { p_ref: a.orderNumber })).data.result).toBe('approved');
+    expect((await admin.rpc('admin_approve_order', { p_ref: a.orderNumber, p_reason: 'Local test' })).data.result).toBe('approved');
     expect((await stockOf(id)).stock).toBe(0);
     expect((await row(a)).stock_reservation).toBeNull();
-    expect((await admin.rpc('admin_approve_order', { p_ref: b.orderNumber })).data.result).toBe('insufficient_stock');
+    expect((await admin.rpc('admin_approve_order', { p_ref: b.orderNumber, p_reason: 'Local test' })).data.result).toBe('insufficient_stock');
     expect((await row(b)).status).toBe('pending');
     // and a Payme transaction for b is refused too
     expect((await createTx(b)).error).toMatchObject({ code: -31052 });

@@ -1,8 +1,12 @@
 import { getStatusLabel } from '../../../../utils/helpers';
 import { rejectRefusalMessage } from '../../../../utils/orderCard';
+import { isPaymeOpen } from './orderStatusDisplay';
 import { notifyReferrerReward } from '../../../../services/telegram';
 
-export function createOrderActions({ orders, approveOrder, rejectOrder, updateOrderStatus, confirmReturn, confirm, toast }) {
+export const APPROVE_REASON_LABEL = "Sabab (masalan: naqd to'landi, kartaga o'tkazildi)";
+const PAYMENT_OPEN = "Mijoz Payme orqali to'lovni boshlagan, u hali tugamagan. To'lov o'tsa, buyurtma o'zi tasdiqlanadi. Buyurtma kerak bo'lmasa — «Rad etish» ni bosing.";
+
+export function createOrderActions({ orders, approveOrder, undoApproval, rejectOrder, updateOrderStatus, confirmReturn, confirm, toast }) {
   // Readable reason when the database refused an approval (nothing changed)
   const approveErrorMessage = (error) => {
     if (error?.code === 'insufficient_stock') {
@@ -11,6 +15,8 @@ export function createOrderActions({ orders, approveOrder, rejectOrder, updateOr
       ).join('; ');
       return `Omborda yetarli mahsulot yo'q, buyurtma o'zgartirilmadi. ${list}`;
     }
+    if (error?.code === 'payment_open') return PAYMENT_OPEN;
+    if (error?.code === 'reason_required') return 'Sababini yozing (kamida 3 belgi)';
     if (error?.code === 'already_fulfilled' || error?.code === 'not_pending') {
       return `Buyurtma allaqachon qayta ishlangan (${error.status ? getStatusLabel(error.status) : 'holat o\'zgargan'}). Ro'yxatni yangilang.`;
     }
@@ -36,26 +42,58 @@ export function createOrderActions({ orders, approveOrder, rejectOrder, updateOr
   const handleApprove = async (orderId) => {
     const order = orders.find(o => o.id === orderId);
     if (!order) return;
+    if (isPaymeOpen(order)) {
+      toast.error(PAYMENT_OPEN);
+      return;
+    }
 
-    const confirmed = await confirm({
+    const reason = await confirm({
       title: 'Buyurtmani tasdiqlash',
-      message: 'Buyurtmani tasdiqlamoqchimisiz? Ombordagi mahsulotlar kamaytiriladi va bonus ballar beriladi.',
-      type: 'success',
+      message: "Bu buyurtma uchun onlayn to'lov tasdiqlanmagan. Pulni boshqa yo'l bilan olgan bo'lsangizgina tasdiqlang. Ombordagi mahsulotlar kamaytiriladi va bonus ballar beriladi.",
+      reasonLabel: APPROVE_REASON_LABEL,
+      type: 'warning',
       confirmText: 'Tasdiqlash',
       cancelText: 'Bekor qilish'
     });
 
-    if (confirmed) {
+    if (reason) {
       try {
         // Stock, bonuses and status are applied by the database in one
         // transaction (admin_approve_order); the customer is notified there too.
-        const { referrer } = await approveOrder(orderId);
+        const { referrer } = await approveOrder(orderId, reason);
         toast.success('Buyurtma muvaffaqiyatli tasdiqlandi');
         await notifyReferrer(referrer);
       } catch (error) {
         console.error('❌ Failed to approve order:', error);
         toast.error(approveErrorMessage(error));
       }
+    }
+  };
+
+  // A manual approval made by mistake: only before shipping, once
+  const handleUndoApproval = async (orderId) => {
+    const order = orders.find(o => o.id === orderId);
+    if (!order) return;
+    const reason = await confirm({
+      title: 'Tasdiqni bekor qilish',
+      message: "Buyurtma rad etiladi: mahsulotlar omborga, ishlatilgan bonuslar mijozga qaytariladi, berilgan bonuslar olib qo'yiladi. Mijozdan olingan pulni o'zingiz qaytarasiz. Bu amalni ortga qaytarib bo'lmaydi.",
+      reasonLabel: 'Sabab',
+      type: 'danger',
+      confirmText: 'Tasdiqni bekor qilish',
+      cancelText: 'Yopish'
+    });
+    if (!reason) return;
+    try {
+      await undoApproval(orderId, reason);
+      toast.success("Tasdiq bekor qilindi, buyurtma rad etildi");
+    } catch (error) {
+      console.error('❌ Failed to undo approval:', error);
+      toast.error(
+        error?.code === 'not_manual' ? "To'lov Payme yoki Click orqali tasdiqlangan — pulni ularning kabineti orqali qaytaring."
+          : error?.code === 'not_approved' ? `Buyurtma holati: ${getStatusLabel(error.status)}. Tasdiqni bekor qilib bo'lmaydi.`
+          : error?.code === 'reason_required' ? 'Sababini yozing (kamida 3 belgi)'
+          : "Tasdiqni bekor qilishda xatolik. Qayta urinib ko'ring."
+      );
     }
   };
 
@@ -164,5 +202,5 @@ export function createOrderActions({ orders, approveOrder, rejectOrder, updateOr
     }
   };
 
-  return { handleApprove, handleReject, handleMarkShipped, handleMarkDelivered, handleConfirmReturn, notifyReferrer };
+  return { handleApprove, handleUndoApproval, handleReject, handleMarkShipped, handleMarkDelivered, handleConfirmReturn, notifyReferrer };
 }

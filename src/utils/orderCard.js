@@ -59,6 +59,13 @@ export function paymentInfo(order) {
   };
 }
 
+// Approved by an admin while neither Payme nor Click confirmed the money
+export function isManualUnpaidApproval(order) {
+  if (!['approved', 'shipped', 'delivered'].includes(order?.status)) return false;
+  const pay = paymentInfo(order);
+  return pay.adminApprovedAt !== null && pay.paidAt === null;
+}
+
 // ---------------------------------------------------------------- delivery
 // orders.courier: a string ("BTS") or, in old orders, a JSON string
 // ('{"name":"BTS","duration":"Pickup"}')
@@ -203,7 +210,7 @@ export function rejectRefusalMessage(error, order) {
     if (pay.paidBy === 'Payme' || paymeState === 2) {
       return `Buyurtma holati: ${label}. To'lov Payme orqali tasdiqlangan, uni rad etib bo'lmaydi. Pulni qaytarish uchun Payme Business kabinetini oching — Ailem qaytarish natijasini o'zi qayta ishlaydi (ombor va bonuslar).${unchanged}`;
     }
-    return `Buyurtma holati: ${label}. Naqd yoki qo'lda to'langan buyurtmani admin paneldan qaytarish hozircha mavjud emas.${unchanged}`;
+    return `Buyurtma holati: ${label}. ${status === 'approved' && pay.adminApprovedAt ? "Buyurtmani admin tasdiqlagan. Qaytarish uchun «Tasdiqni bekor qilish» ni bosing." : "Naqd yoki qo'lda to'langan buyurtmani admin paneldan qaytarish hozircha mavjud emas."}${unchanged}`;
   }
   if (error?.code === 'not_pending') return `Buyurtma holati: ${label}. Rad etib bo'lmaydi.`;
   return "Buyurtmani rad etishda xatolik. Qayta urinib ko'ring.";

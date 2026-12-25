@@ -126,6 +126,7 @@ function AdminDataSession({ adminId, children }) {
   // status change, stock deduction and bonuses in ONE transaction, exactly once
   // (the same fulfillment Payme/Click use). Throws an Error with .code
   // 'insufficient_stock' (+ .items) / 'already_fulfilled' / 'not_pending' /
+  // 'payment_open' (the customer is paying through Payme) / 'reason_required' /
   // 'not_found' when nothing was changed. Returns { referrer } when a referral
   // commission was credited (for the Telegram notification).
   // Bonus balances change in the database on approve (buyer + referrer
@@ -141,9 +142,9 @@ function AdminDataSession({ adminId, children }) {
     }
   };
 
-  const approveOrder = async (orderId) => {
+  const approveOrder = async (orderId, reason) => {
     const order = orders.find(o => o.id === orderId || o.dbId === orderId);
-    const result = await ordersAPI.approveAsAdmin(order?.dbId || orderId);
+    const result = await ordersAPI.approveAsAdmin(order?.dbId || orderId, reason);
     if (result?.result !== 'approved') {
       const err = new Error(`approve_${result?.result || 'failed'}`);
       err.code = result?.result || 'failed';
@@ -175,6 +176,43 @@ function AdminDataSession({ adminId, children }) {
       }
     }
     return { referrer: result.referrer || null };
+  };
+
+  // Undo of a manual approval, decided in the database (admin_undo_approval).
+  // Throws with .code 'not_approved' / 'not_manual' / 'reason_required' /
+  // 'not_found' when nothing changed; a repeated undo is not an error.
+  const undoApproval = async (orderId, reason) => {
+    const order = orders.find(o => o.id === orderId || o.dbId === orderId);
+    const ref = order?.dbId || orderId;
+    const result = await ordersAPI.undoApproval(ref, reason);
+    const done = result?.result === 'undone' || result?.result === 'already_undone';
+    try {
+      const fresh = await ordersAPI.getById(ref);
+      setOrders(prev => prev.map(o => (o.id === orderId || o.dbId === orderId) ? fresh : o));
+    } catch (e) {
+      console.error('Failed to reload order after undoing its approval:', e);
+    }
+    if (!done) {
+      const err = new Error(`undo_approval_${result?.result || 'failed'}`);
+      err.code = result?.result || 'failed';
+      err.status = result?.status;
+      throw err;
+    }
+    try {
+      await refreshCatalog();
+    } catch (e) {
+      console.error('Failed to reload products after undoing an approval:', e);
+    }
+    await refreshUsers();
+    if (order && result.result === 'undone') {
+      try {
+        const { notifyUserOrderStatus } = await import('../services/telegram');
+        await notifyUserOrderStatus(order, 'rejected');
+      } catch (notifError) {
+        console.error('❌ Failed to send customer notification:', notifError);
+      }
+    }
+    return result;
   };
 
   // «Rad etish» is decided in the database (admin_reject_order): only a
@@ -315,6 +353,7 @@ function AdminDataSession({ adminId, children }) {
     addOrder,
     updateOrderStatus,
     approveOrder,
+    undoApproval,
     rejectOrder,
     confirmReturn,
     getBonusRecords,
