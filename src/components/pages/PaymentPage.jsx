@@ -5,7 +5,7 @@ import { formatPrice, saveToLocalStorage, loadFromLocalStorage, removeFromLocalS
 import { useCart } from '../../hooks/useCart';
 import { UserContext } from '../../context/UserContext';
 import { useToast } from '../../context/ToastContext';
-import { checkoutAPI, buildCheckoutRequest } from '../../services/api';
+import { checkoutAPI, buildCheckoutRequest, checkoutCustomer } from '../../services/api';
 
 import { useCartQuote, CALCULATING_LABEL } from '../../hooks/useCartQuote';
 import { generatePaymeLink } from '../../services/payme';
@@ -15,6 +15,9 @@ import { deliveryFeeLabel, deliveryFeeNote } from '../../utils/deliveryCharge';
 // Errors the buyer fixes in the cart: sold out, or the product/variant is no
 // longer on sale (hidden or removed after it was added to the cart)
 const CART_FIX_CODES = new Set(['OUT_OF_STOCK', 'PRODUCT_UNAVAILABLE', 'VARIANT_UNAVAILABLE']);
+// The session has ended or already belongs to another customer. An earlier try
+// may have stored the order, so the attempt is kept for its own customer.
+const SIGN_IN_CODES = new Set(['SESSION_REQUIRED', 'CUSTOMER_CHANGED']);
 // Same as the unpaid bonus reservation in add-order-bonus-reservation.sql.
 const CHECKOUT_ATTEMPT_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
@@ -54,7 +57,28 @@ function attemptTimeLeft(attempt) {
   return age >= 0 ? CHECKOUT_ATTEMPT_MAX_AGE_MS - age : 0;
 }
 
+const BackToCart = ({ children, onNavigate }) => (
+  <div className="flex flex-col items-center justify-center h-screen">
+    <p className="text-xl text-gray-500 mb-4">{children}</p>
+    <button onClick={() => onNavigate('cart')} className="text-accent font-semibold hover:underline">
+      {t('payment.backToCart')}
+    </button>
+  </div>
+);
+
+// checkoutData (address, bonus choice, attempt) belongs to the customer who
+// filled in the checkout. After a sign-in as somebody else it is not used; it
+// stays saved, so an unfinished attempt is still there for its own customer.
 const PaymentPage = ({ checkoutData, onNavigate }) => {
+  const { user } = useContext(UserContext);
+  const customerId = checkoutCustomer(user);
+  if (!checkoutData || (user && checkoutData.customerId !== customerId)) {
+    return <BackToCart onNavigate={onNavigate}>{t('payment.noCheckoutData')}</BackToCart>;
+  }
+  return <CustomerPayment key={customerId} checkoutData={checkoutData} onNavigate={onNavigate} />;
+};
+
+const CustomerPayment = ({ checkoutData, onNavigate }) => {
   const { cartItems } = useCart();
   const { user } = useContext(UserContext);
   const toast = useToast();
@@ -91,7 +115,7 @@ const PaymentPage = ({ checkoutData, onNavigate }) => {
   const quoteFailure = fromCreate ? createResult.error : live.error;
   const pending = !fromCreate && live.pending;
   const quoteError = quoteFailure ? checkoutErrorMessage(quoteFailure, cartItems) : null;
-  const sessionRequired = quoteFailure?.code === 'SESSION_REQUIRED';
+  const signInRequired = SIGN_IN_CODES.has(quoteFailure?.code);
   const needsCheckout = CART_FIX_CODES.has(quoteFailure?.code) || quoteFailure?.code === 'CHECKOUT_ATTEMPT_CONFLICT';
 
   // The amount the buyer agreed to: the total they saw on the checkout page.
@@ -164,13 +188,13 @@ const PaymentPage = ({ checkoutData, onNavigate }) => {
           setCreateResult({ run: sentRun, quote: e.quote, error: null });
           return;
         }
-        // Session expired, sold out / unavailable meanwhile (the buyer edits
+        // Session expired or changed, sold out / unavailable meanwhile (the buyer edits
         // the cart) or the pickup tariff removed: no order was stored
         if (
-          e.code === 'SESSION_REQUIRED' || CART_FIX_CODES.has(e.code) ||
+          SIGN_IN_CODES.has(e.code) || CART_FIX_CODES.has(e.code) ||
           e.code === 'DELIVERY_RATE_UNAVAILABLE' || e.code === 'CHECKOUT_ATTEMPT_CONFLICT'
         ) {
-          if (e.code !== 'SESSION_REQUIRED') forgetAttempt(attemptKey);
+          if (!SIGN_IN_CODES.has(e.code)) forgetAttempt(attemptKey);
           setRetryAttempt(null);
           setCreateResult({ run: sentRun, quote: null, error: e });
           return;
@@ -220,20 +244,8 @@ const PaymentPage = ({ checkoutData, onNavigate }) => {
   };
 
 
-  if (!checkoutData || retryExpired) {
-    return (
-      <div className="flex flex-col items-center justify-center h-screen">
-        <p className="text-xl text-gray-500 mb-4">
-          {retryExpired ? "To'lovga urinish muddati tugadi. Buyurtmani qayta rasmiylashtiring." : t('payment.noCheckoutData')}
-        </p>
-        <button
-          onClick={() => onNavigate('cart')}
-          className="text-accent font-semibold hover:underline"
-        >
-          {t('payment.backToCart')}
-        </button>
-      </div>
-    );
+  if (retryExpired) {
+    return <BackToCart onNavigate={onNavigate}>{"To'lovga urinish muddati tugadi. Buyurtmani qayta rasmiylashtiring."}</BackToCart>;
   }
 
   if (retryAttempt) {
@@ -271,7 +283,7 @@ const PaymentPage = ({ checkoutData, onNavigate }) => {
         {quoteError && (
           <div role="alert" className="bg-red-50 border border-red-200 text-red-700 rounded-lg p-3 text-sm">
             Buyurtmani hisoblab bo'lmadi: {quoteError}
-            {sessionRequired && (
+            {signInRequired && (
               <button type="button" onClick={() => onNavigate('login')} className="block mt-2 font-semibold underline">
                 Telegram orqali kirish
               </button>

@@ -210,9 +210,27 @@ describe.skipIf(!enabled)('users protection (local)', () => {
     }
   });
 
+  test("S5 a page that shows A while the session is B's: no order, no bonus spent, no review", async () => {
+    await service.from('users').update({ bonus_points: 5000 }).in('id', [A, B]);
+    const body = { account: 'user', items: [{ productId, quantity: 1 }], delivery: { courier: "O'zi olib ketish", fullName: 'Sec Buyer', phone: '+998 90 000 00 05' }, useBonusPoints: true };
+    const send = (path, more, customer) => call(path, { method: 'POST', cookie: cookieB, customer, body: { ...body, ...more } });
+    const { total } = (await send('/api/orders', { mode: 'quote' }, B)).json.quote;
+    const count = async () => (await service.from('orders').select('id', { count: 'exact', head: true }).eq('user_id', B)).count;
+    const before = await count();
+    for (const [path, more] of [
+      ['/api/cart/quote'], ['/api/orders', { mode: 'quote' }], ['/api/orders', { mode: 'create', expectedTotal: total }],
+      ['/api/reviews', { productId, rating: 5, comment: 'Juda yaxshi mahsulot' }]
+    ]) {
+      expect(await send(path, more, A)).toMatchObject({ status: 409, json: { error: 'CUSTOMER_CHANGED' } });
+      expect(await send(path, more)).toMatchObject({ status: 400, json: { error: 'CUSTOMER_REQUIRED' } });
+    }
+    expect(await count()).toBe(before);
+    expect(await bonus(B)).toBe(5000);
+  });
+
   test('S5 orders: own list by session; status by ref — full for the owner, no delivery details for others', async () => {
     const req = { account: 'user', items: [{ productId, quantity: 1 }], delivery: { courier: "O'zi olib ketish", fullName: 'Sec Buyer', phone: '+998 90 000 00 05' }, useBonusPoints: false };
-    const post = async (b) => call('/api/orders', { method: 'POST', cookie: cookieA, body: b });
+    const post = async (b) => call('/api/orders', { method: 'POST', cookie: cookieA, customer: A, body: b });
     const q = (await post({ ...req, mode: 'quote' })).json.quote;
     const c = await post({ ...req, mode: 'create', expectedTotal: q.total });
     expect(c.status).toBe(201);

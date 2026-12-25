@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { randomUUID } from 'node:crypto';
 import { createServerSupabaseClient } from '../../../src/lib/supabase-server';
+import { wrongCustomer } from '../../../src/lib/http/customerOwner';
 import { rateLimit } from '../../../src/lib/rate-limit';
 import { getSessionUser } from '../../../src/lib/customerSession';
 import {
@@ -14,7 +15,8 @@ import {
 //
 // Order of checks — nothing large is read before the cheap ones pass:
 //   1. rate limit; Content-Length (if sent) ≤ REVIEW_PHOTO_MAX_BODY
-//   2. session (401) — the body is not read for strangers
+//   2. session (401) of the customer the page shows (409 CUSTOMER_CHANGED) —
+//      the body is not read for strangers
 //   3. body read with a hard cap of REVIEW_PHOTO_MAX_BODY (also without or
 //      with a wrong Content-Length), then parsed
 //   4. right to review (403 / 409), pending photos limit
@@ -41,6 +43,8 @@ export async function POST(request) {
     const supabase = createServerSupabaseClient({ noStore: true });
     const customer = await getSessionUser(request, supabase);
     if (!customer) return fail('login_required', 401);
+    const wrong = wrongCustomer(request, customer);
+    if (wrong) return fail(wrong.code, wrong.status);
 
     const body = await readBodyLimited(request, REVIEW_PHOTO_MAX_BODY);
     if (!body) return fail('too_large', 413);

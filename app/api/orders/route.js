@@ -20,7 +20,9 @@
 // WHO is buying never comes from the request body. account: 'user' requires
 // the server-verified session cookie (src/lib/customerSession.js, issued by
 // /api/auth/telegram-login): the order and the bonus balance belong to that
-// session's user, or the request is refused with 401 SESSION_REQUIRED.
+// session's user, or the request is refused with 401 SESSION_REQUIRED. The
+// header X-Ailem-Customer says whom the page shows (src/lib/http/customerOwner.js):
+// 409 CUSTOMER_CHANGED when somebody else is signed in now, nothing stored.
 // account: 'guest' places an order with a server-generated guest id, no
 // account link and no bonus discount.
 import { NextResponse } from 'next/server';
@@ -28,6 +30,7 @@ import { randomInt, randomUUID } from 'crypto';
 import { newStatusToken } from '../../../src/lib/orderStatusToken';
 import { attemptedOrderStatusToken, checkoutAttempt, CHECKOUT_ATTEMPT_KEY_RE } from '../../../src/lib/orderAttempt';
 import { getAdminDb } from '../../../src/lib/http/auth';
+import { wrongCustomer } from '../../../src/lib/http/customerOwner';
 import { jsonError } from '../../../src/lib/http/response';
 import { rateLimit } from '../../../src/lib/rate-limit';
 import { priceOrder, PricingError } from '../../../src/lib/orderPricing';
@@ -36,7 +39,7 @@ import { getSessionSecret, getSessionUser } from '../../../src/lib/customerSessi
 
 export const dynamic = 'force-dynamic';
 
-const STATUS_BY_CODE = { SESSION_REQUIRED: 401, OUT_OF_STOCK: 409, DELIVERY_RATE_UNAVAILABLE: 409 };
+const STATUS_BY_CODE = { SESSION_REQUIRED: 401, CUSTOMER_CHANGED: 409, OUT_OF_STOCK: 409, DELIVERY_RATE_UNAVAILABLE: 409 };
 
 const bad = (code, message, status = 400, { details, ...extra } = {}) =>
   jsonError(code, status, { details, body: { message, ...extra } });
@@ -48,6 +51,8 @@ async function loadBuyer(request, supabase, account) {
   if (account === 'user' && !user) {
     throw new PricingError('SESSION_REQUIRED', 'Sessiya muddati tugagan. Iltimos, Telegram orqali qayta kiring');
   }
+  const wrong = user && wrongCustomer(request, user);
+  if (wrong) throw new PricingError(wrong.code, wrong.message);
   return user;
 }
 

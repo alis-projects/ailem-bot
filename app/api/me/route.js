@@ -10,14 +10,16 @@
 //     merge, cleanup after payment, ordinary saves): cartOperationApplied is false and the cart
 //     stays as it is when that id was already applied.
 //     Other fields need the header X-Ailem-Customer (the customer the page
-//     shows): 409 CUSTOMER_CHANGED when somebody else is signed in now, 400
-//     CUSTOMER_REQUIRED without it. The app may leave it out.
+//     shows, src/lib/http/customerOwner.js): 409 CUSTOMER_CHANGED when
+//     somebody else is signed in now, 400 CUSTOMER_REQUIRED without it.
+//     The app may leave it out.
 //
 // Customers never read or write `users` from the browser (RLS: admin only,
 // secure-users.sql). The identity comes from the session cookie, never from
 // the request. Bonus balance, role, totals and referrals are NOT writable here.
 import { NextResponse } from 'next/server';
 import { withCustomer } from '../../../src/lib/http/auth';
+import { wrongCustomer } from '../../../src/lib/http/customerOwner';
 import { rateLimit } from '../../../src/lib/rate-limit';
 import { jsonError } from '../../../src/lib/http/response';
 import { SELF_COLUMNS, cartVersion, referralCount, validatePatch } from '../../../src/lib/selfService';
@@ -66,20 +68,16 @@ async function saveCartIfUnchanged(supabase, id, expectedVersion, cart, operatio
   return result === true ? 'applied' : 'conflict';
 }
 
-// A browser has one session cookie for all tabs, so a page may still show the
-// customer who was signed in before. A Bearer token belongs to one customer.
-// A header, not a field: the previous release ignores it after a rollback.
 const CART_FIELDS = ['cart', 'expectedCartVersion', 'cartOperationId'];
-function wrongCustomer(request, customer, patch) {
-  const shown = request.headers.get('x-ailem-customer');
-  if (shown) return shown === String(customer.id) ? null : bad('CUSTOMER_CHANGED', 'Hisob almashgan. Sahifani yangilang', 409);
+function refuseWrongCustomer(request, customer, patch) {
   // The cart version already names the customer
-  if (request.headers.has('authorization') || Object.keys(patch).every(k => CART_FIELDS.includes(k))) return null;
-  return bad('CUSTOMER_REQUIRED', 'Sahifani yangilang');
+  if (!request.headers.has('x-ailem-customer') && Object.keys(patch).every(k => CART_FIELDS.includes(k))) return null;
+  const wrong = wrongCustomer(request, customer);
+  return wrong && bad(wrong.code, wrong.message, wrong.status);
 }
 
 const updateProfile = withCustomer(async (request, { supabase, customer, patch }) => {
-  const refused = wrongCustomer(request, customer, patch);
+  const refused = refuseWrongCustomer(request, customer, patch);
   if (refused) return refused;
   const { referred_by: referralCode, guestFavorites, expectedCartVersion, cartOperationId, ...profileFields } = patch;
   // First, so that a conflict changes nothing else in the request

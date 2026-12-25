@@ -15,13 +15,16 @@ class CheckoutError extends Error {
   }
 }
 
-async function postCheckout(path, payload, { signal, attemptKey } = {}) {
+// customerId (whose page this is) travels in a header: the session may already
+// belong to somebody else, then the server refuses (CUSTOMER_CHANGED)
+async function postCheckout(path, { customerId, ...payload }, { signal, attemptKey } = {}) {
   let res;
   try {
     res = await fetch(path, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
+        ...(customerId && { 'X-Ailem-Customer': customerId }),
         ...(attemptKey && { 'Idempotency-Key': attemptKey })
       },
       body: JSON.stringify(payload),
@@ -39,12 +42,12 @@ async function postCheckout(path, payload, { signal, attemptKey } = {}) {
 export const checkoutAPI = {
   // READ-ONLY amounts for the checkout screen (app/api/cart/quote): per-line
   // status, goods subtotal, delivery, bonus, and `total` only for a priceable
-  // order. request: { account, items, delivery?: { courier, pickupPointId? }, useBonusPoints }
+  // order. request: { account, customerId?, items, delivery?: { courier, pickupPointId? }, useBonusPoints }
   async cartQuote(request, { signal } = {}) {
     const { quote } = await postCheckout('/api/cart/quote', request, { signal });
     return quote;
   },
-  // request: { account, items: [{productId, color, size, quantity}], delivery, useBonusPoints }
+  // request: { account, customerId?, items: [{productId, color, size, quantity}], delivery, useBonusPoints }
   async quote(request, { signal } = {}) {
     const { quote } = await postCheckout('/api/orders', { ...request, mode: 'quote' }, { signal });
     return quote;
@@ -61,6 +64,8 @@ export const checkoutAPI = {
 // account: 'user' for a signed-in customer — the server takes the identity
 // from the httpOnly session cookie, never from an id in this request.
 export const checkoutAccount = (user) => (user && !user.isGuest && user.telegramId ? 'user' : 'guest');
+// the customer a checkout belongs to: null for a guest
+export const checkoutCustomer = (user) => (checkoutAccount(user) === 'user' ? user.id : null);
 export const checkoutItems = (cartItems) => (cartItems || []).map(item => ({
   productId: item.id,
   // permanent variant id when the cart line has one; old saved carts send
@@ -74,6 +79,7 @@ export const checkoutItems = (cartItems) => (cartItems || []).map(item => ({
 export function buildCheckoutRequest(user, cartItems, checkoutData) {
   return {
     account: checkoutAccount(user),
+    ...(checkoutCustomer(user) && { customerId: user.id }),
     items: checkoutItems(cartItems),
     delivery: {
       courier: checkoutData?.courier,

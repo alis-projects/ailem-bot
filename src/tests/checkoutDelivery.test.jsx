@@ -15,6 +15,7 @@ vi.mock('../services/api', async () => {
   const actual = await vi.importActual('../services/api');
   return {
     checkoutAccount: actual.checkoutAccount,
+    checkoutCustomer: actual.checkoutCustomer,
     checkoutItems: actual.checkoutItems,
     usersAPI: { updateSelf: vi.fn(() => Promise.resolve()) },
     checkoutAPI: {

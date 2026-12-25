@@ -12,7 +12,9 @@
 //     -> 200 { quote: { account, lines, subtotal, delivery, bonus, problems, valid, total } }
 //
 //   account   'user' needs the session cookie (else 401 SESSION_REQUIRED),
-//             'guest' ignores it, omitted: the session's user when there is one
+//             'guest' ignores it, omitted: the session's user when there is one.
+//             A priced user must be the one in the header X-Ailem-Customer
+//             (src/lib/http/customerOwner.js: 409 CUSTOMER_CHANGED)
 //   lines     per cart line: status 'ok' | 'out_of_stock' (with the summed
 //             requested quantity and the available stock) | 'bad_quantity' |
 //             'unavailable' | 'variant_unavailable'
@@ -31,6 +33,7 @@
 //             create re-prices anyway, so expectedTotal catches any change.
 import { NextResponse } from 'next/server';
 import { createServerSupabaseClient } from '../../../../src/lib/supabase-server';
+import { wrongCustomer } from '../../../../src/lib/http/customerOwner';
 import { rateLimit } from '../../../../src/lib/rate-limit';
 import { quoteCart, PricingError } from '../../../../src/lib/orderPricing';
 import { loadPricingData, parseLines, readBonusBalance, resolveDelivery } from '../../../../src/lib/orderRequest';
@@ -65,6 +68,10 @@ export async function POST(request) {
   try {
     const user = account === 'guest' ? null : await getSessionUser(request, supabase);
     if (account === 'user' && !user) return bad('SESSION_REQUIRED', 'Sessiya muddati tugagan. Iltimos, Telegram orqali qayta kiring', 401);
+
+    // the balance is private: only for the customer the page shows
+    const wrong = user && wrongCustomer(request, user);
+    if (wrong) return bad(wrong.code, wrong.message, wrong.status);
 
     const lines = parseLines(body?.items, { allowEmpty: true });
 

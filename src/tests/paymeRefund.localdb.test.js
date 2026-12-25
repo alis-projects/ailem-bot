@@ -5,6 +5,7 @@
 import crypto from 'crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import { createClient } from '@supabase/supabase-js';
+import { pageOf } from './helpers/customerPage';
 
 const env = {
   app: process.env.LOCAL_APP_URL, url: process.env.LOCAL_DB_URL, anon: process.env.LOCAL_DB_ANON_KEY,
@@ -23,7 +24,7 @@ describe.skipIf(!enabled)('Payme refund of a paid order (local)', () => {
   let client = 0;
   const ip = () => `10.55.${Math.floor(++client / 250) % 250}.${client % 250}`;
   const api = async (body) => {
-    const res = await fetch(`${env.app}/api/orders`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-forwarded-for': ip(), cookie }, body: JSON.stringify(body) });
+    const res = await fetch(`${env.app}/api/orders`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-forwarded-for': ip(), ...pageOf(cookie) }, body: JSON.stringify(body) });
     const json = await res.json();
     if (res.status === 201) created.push(json.order.orderNumber);
     return { status: res.status, json };
