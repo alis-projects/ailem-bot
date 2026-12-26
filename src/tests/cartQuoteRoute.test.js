@@ -69,6 +69,7 @@ vi.mock('../lib/supabase-server', () => ({
 import { POST as cartQuote } from '../../app/api/cart/quote/route';
 import { POST as orders } from '../../app/api/orders/route';
 import { SESSION_COOKIE, signSession } from '../lib/customerSession';
+import { pageOf } from './helpers/customerPage';
 
 const SECRET = 'test-secret-'.padEnd(48, 'x');
 process.env.CUSTOMER_SESSION_SECRET = SECRET;
@@ -85,7 +86,7 @@ let ip = 0;
 const call = async (handler, url, body, cookie = COOKIE) => {
   const res = await handler(new Request(`http://localhost${url}`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'x-forwarded-for': `10.1.0.${++ip}`, ...(cookie ? { cookie } : {}) },
+    headers: { 'Content-Type': 'application/json', 'x-forwarded-for': `10.1.0.${++ip}`, ...pageOf(cookie) },
     body: typeof body === 'string' ? body : JSON.stringify(body)
   }));
   return { status: res.status, json: await res.json() };

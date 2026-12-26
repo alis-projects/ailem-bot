@@ -9,6 +9,7 @@
 import crypto from 'crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import { createClient } from '@supabase/supabase-js';
+import { pageOf } from './helpers/customerPage';
 
 const env = {
   app: process.env.LOCAL_APP_URL, url: process.env.LOCAL_DB_URL, anon: process.env.LOCAL_DB_ANON_KEY,
@@ -46,7 +47,7 @@ describe.skipIf(!enabled)('cart conflicts and order cancellation (local)', () =>
     return { ...o, bonus: u.bonus_points, stock: p.stock };
   };
   const place = async (account = 'user') => {
-    const headers = account === 'user' ? { cookie } : {};
+    const headers = account === 'user' ? pageOf(cookie) : {};
     const body = {
       account, items: [{ productId, quantity: 1 }], useBonusPoints: account === 'user',
       delivery: { courier: "O'zi olib ketish", fullName: 'Sinov', phone: '+998900000000' }

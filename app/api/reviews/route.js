@@ -1,12 +1,14 @@
 import { NextResponse } from 'next/server';
 import { createServerSupabaseClient } from '../../../src/lib/supabase-server';
+import { wrongCustomer } from '../../../src/lib/http/customerOwner';
 import { rateLimit } from '../../../src/lib/rate-limit';
 import { getSessionUser } from '../../../src/lib/customerSession';
 import { REVIEW_PHOTOS_PER_REVIEW, isUuid, reviewEligibility, reviewPhotoUrl } from '../../../src/lib/reviewPhotos';
 
 // POST /api/reviews — a signed-in customer reviews a product they received.
 //
-// The server decides who wrote it (session cookie), whether the purchase is
+// The server decides who wrote it (session cookie, which must belong to the
+// customer the page shows: src/lib/http/customerOwner.js), whether the purchase is
 // real (a delivered / completed order of this customer with the product) and
 // that the review waits for moderation (approved = false). Clients cannot
 // write public.reviews directly (secure-reviews-delivery.sql).
@@ -42,6 +44,8 @@ export async function POST(request) {
     const supabase = createServerSupabaseClient({ noStore: true });
     const customer = await getSessionUser(request, supabase);
     if (!customer) return NextResponse.json({ error: 'login_required' }, { status: 401 });
+    const wrong = wrongCustomer(request, customer);
+    if (wrong) return NextResponse.json({ error: wrong.code, message: wrong.message }, { status: wrong.status });
 
     const allowed = await reviewEligibility(supabase, customer, productId);
     if (!allowed.ok) return NextResponse.json({ error: allowed.error }, { status: allowed.status });

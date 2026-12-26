@@ -23,12 +23,13 @@ export const reviewsAPI = {
   // Customer: submit a review through the server (/api/reviews). The server
   // takes the author from the session, checks the purchase and stores it as
   // waiting for moderation. Throws with .code (login_required,
-  // purchase_required, already_reviewed, invalid_*).
-  async submit({ productId, orderId, rating, comment, photoIds = [] }) {
+  // purchase_required, already_reviewed, invalid_*, CUSTOMER_CHANGED when the
+  // session already belongs to somebody other than customerId).
+  async submit({ customerId, productId, orderId, rating, comment, photoIds = [] }) {
     const res = await fetch('/api/reviews', {
       method: 'POST',
       credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'X-Ailem-Customer': customerId },
       body: JSON.stringify({ productId, orderId, rating, comment, photoIds })
     });
     const json = await res.json().catch(() => ({}));
@@ -44,12 +45,14 @@ export const reviewsAPI = {
   // Customer: upload one photo for a review of this product (server checks
   // the session, the right to review, size and real format). → { id, url }
   // Throws with .code (login_required, purchase_required, already_reviewed,
-  // too_large, unsupported_type, too_many_photos, failed).
-  async uploadPhoto(file, productId) {
+  // too_large, unsupported_type, too_many_photos, CUSTOMER_CHANGED, failed).
+  async uploadPhoto(file, productId, customerId) {
     const form = new FormData();
     form.append('productId', productId);
     form.append('file', file);
-    const res = await fetch('/api/review-photos', { method: 'POST', credentials: 'same-origin', body: form });
+    const res = await fetch('/api/review-photos', {
+      method: 'POST', credentials: 'same-origin', headers: { 'X-Ailem-Customer': customerId }, body: form
+    });
     const json = await res.json().catch(() => ({}));
     if (!res.ok) {
       const err = new Error(json.error || `review-photos: ${res.status}`);

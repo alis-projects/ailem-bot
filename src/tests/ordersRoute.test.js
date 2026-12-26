@@ -55,6 +55,7 @@ vi.mock('../lib/supabase-server', () => ({
 
 import { GET, POST } from '../../app/api/orders/route';
 import { SESSION_COOKIE, signSession } from '../lib/customerSession';
+import { pageOf } from './helpers/customerPage';
 
 const SECRET = 'test-secret-'.padEnd(48, 'x');
 process.env.CUSTOMER_SESSION_SECRET = SECRET;
@@ -74,7 +75,7 @@ const post = async (body, cookie = MY_SESSION(), attemptKey) => {
   const res = await POST(new Request('http://localhost/api/orders', {
     method: 'POST',
     // a different client per request keeps the rate limiter out of the way
-    headers: { 'Content-Type': 'application/json', 'x-forwarded-for': `10.0.0.${++ip}`, ...(cookie ? { cookie } : {}),
+    headers: { 'Content-Type': 'application/json', 'x-forwarded-for': `10.0.0.${++ip}`, ...pageOf(cookie),
       ...(attemptKey !== undefined ? { 'Idempotency-Key': attemptKey } : {}) },
     body: typeof body === 'string' ? body : JSON.stringify(body)
   }));

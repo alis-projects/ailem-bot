@@ -46,6 +46,7 @@ export function StorefrontCatalogProvider({ children }) {
 
   const addReview = async (productId, review) => {
     const created = await reviewsAPI.submit({
+      customerId: userId,
       productId,
       orderId: review.orderId || null,
       rating: review.rating,

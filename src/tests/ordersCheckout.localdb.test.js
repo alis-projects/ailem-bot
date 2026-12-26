@@ -17,6 +17,7 @@
 import crypto from 'crypto';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { createClient } from '@supabase/supabase-js';
+import { pageOf } from './helpers/customerPage';
 
 const env = {
   app: process.env.LOCAL_APP_URL,
@@ -48,7 +49,7 @@ describe.skipIf(!enabled)('local stack: server-priced, session-bound customer or
   const api = async (body, sessionCookie = cookie) => {
     const res = await fetch(`${env.app}/api/orders`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-forwarded-for': clientIp(), ...(sessionCookie ? { cookie: sessionCookie } : {}) },
+      headers: { 'Content-Type': 'application/json', 'x-forwarded-for': clientIp(), ...pageOf(sessionCookie) },
       body: JSON.stringify(body)
     });
     const json = await res.json();
