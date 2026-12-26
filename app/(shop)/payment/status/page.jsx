@@ -31,8 +31,8 @@ function PaymentStatusForOrder({ orderId, paymentMethod, onNavigate }) {
   // (before GlobalEffects tidies pendingPayment), kept for this tab and the
   // fragment is removed from the address bar.
   const [{ token: statusToken, fromHash }] = useState(() => readStatusToken(orderId));
-  // this browser started the payment (pendingPayment, or what GlobalEffects
-  // keeps for the tab before removing it) — only to clear the own cart
+  // the payment as this browser started it (pendingPayment, or what
+  // GlobalEffects keeps for the tab) — only to clear the payer's own cart
   const [ownPayment] = useState(() => readOwnPayment(orderId));
   useEffect(() => {
     if (!statusToken) return;
@@ -45,8 +45,7 @@ function PaymentStatusForOrder({ orderId, paymentMethod, onNavigate }) {
       orderId={orderId}
       paymentMethod={paymentMethod}
       statusToken={statusToken}
-      ownPending={ownPayment !== null}
-      paidItems={ownPayment?.items ?? null}
+      ownPayment={ownPayment}
       onNavigate={onNavigate}
     />
   );

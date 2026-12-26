@@ -142,15 +142,11 @@ export function endAccountCart() {
   emptyGuest();
 }
 
-// items: lines of the order request, or null for a payment started before this
-// release (then the whole cart goes, as it did). Other lines, and quantities
-// above the paid ones, stay.
+// items: lines of the order. Other lines, and quantities above the paid ones, stay.
 export function takePaidOrder(customerId, orderId, items) {
   const cleared = read(CLEARED) ?? [];
   if (cleared.includes(orderId)) return;
-  const lines = items
-    ? toLines(items.map(i => ({ id: i.productId, variantId: i.variantId, selectedColor: i.color, selectedSize: i.size, quantity: i.quantity })))
-    : readCart(customerId);
+  const lines = toLines(items.map(i => ({ id: i.productId, variantId: i.variantId, selectedColor: i.color, selectedSize: i.size, quantity: i.quantity })));
   const op = { id: `paid:${orderId}`, type: 'paid', lines };
   if (customerId === null) {
     writeGuest(applyOperation(readGuest(), op));
