@@ -1,12 +1,17 @@
 import { NextResponse } from 'next/server';
 import { withCustomer } from '../../../../src/lib/http/auth';
+import { wrongCustomer } from '../../../../src/lib/http/customerOwner';
 import { jsonError } from '../../../../src/lib/http/response';
 
 // GET /api/me/reviews — the signed-in customer's own reviews, including those
 // still waiting for moderation (the public catalog only has approved ones).
+// Only for the customer the page shows, header X-Ailem-Customer
+// (src/lib/http/customerOwner.js): 409 CUSTOMER_CHANGED, 400 CUSTOMER_REQUIRED.
 export const dynamic = 'force-dynamic';
 
-const loadReviews = withCustomer(async (_request, { supabase, customer }) => {
+const loadReviews = withCustomer(async (request, { supabase, customer }) => {
+  const wrong = wrongCustomer(request, customer);
+  if (wrong) return jsonError(wrong.code, wrong.status, { body: { message: wrong.message } });
   const { data, error } = await supabase
     .from('reviews')
     .select('id, product_id, order_id, user_id, user_name, rating, comment, images, verified, approved, created_at, products:product_id (name, image)')

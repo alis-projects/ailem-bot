@@ -2,6 +2,7 @@ import { useContext } from 'react';
 import { t } from "../../utils/translation-fallback";
 import { Package, ChevronLeft } from 'lucide-react';
 import { useOrders } from '../../hooks/useOrders';
+import CustomerChanged from '../common/CustomerChanged';
 import { formatPrice, formatDate, getStatusColor } from '../../utils/helpers';
 import { UserContext } from '../../context/UserContext';
 import { CatalogContext } from '../../context/CatalogContext';
@@ -10,7 +11,7 @@ import { itemProductId, RECEIVED_STATUSES } from '../../utils/myReviews';
 const OrderHistoryPage = ({ onNavigate }) => {
   const { user } = useContext(UserContext);
   const { reviews } = useContext(CatalogContext);
-  const { getUserOrders } = useOrders();
+  const { getUserOrders, customerChanged } = useOrders();
   const userOrders = getUserOrders();
 
   // Get user's reviews
@@ -33,7 +34,7 @@ const OrderHistoryPage = ({ onNavigate }) => {
 
       {/* Content */}
       <div className="p-4">
-        {userOrders.length === 0 ? (
+        {customerChanged ? <CustomerChanged onNavigate={onNavigate} /> : userOrders.length === 0 ? (
           <div className="bg-white rounded-xl p-12 text-center">
             <Package className="w-20 h-20 text-gray-300 mx-auto mb-4" />
             <h3 className="text-lg font-semibold text-gray-800 mb-2">{t('orders.empty')}</h3>

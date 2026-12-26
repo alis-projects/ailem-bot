@@ -32,7 +32,7 @@ test('guest: offer to sign in and come back to the product; no server call', asy
 
 test('delivered, no review: «Sharh yozish» opens the review page', async () => {
   expect(await show(customer, 'can_write')).toBe('can_write');
-  expect(m.getEligibility).toHaveBeenCalledWith(product.id);
+  expect(m.getEligibility).toHaveBeenCalledWith(product.id, expect.any(String));
   fireEvent.click(screen.getByRole('button', { name: 'Sharh yozish' }));
   expect(nav).toHaveBeenCalledWith('writeReview', { productId: product.id, productName: 'Choyshab', productImage: '/c.jpg' });
 });

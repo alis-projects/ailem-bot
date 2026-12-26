@@ -416,4 +416,15 @@ describe('PaymentPage', () => {
     await act(async () => { fireEvent.click(pay); });
     expect(bodyOf(createCalls()[1])).toMatchObject({ mode: 'create', expectedTotal: 220000 });
   });
+
+  test.each([['his own payment', user.id], ["somebody else's payment", 'anna']])('empty cart, %s: the record is left to GlobalEffects', async (_name, customerId) => {
+    m.cart = [];
+    const saved = { orderId: 'ORD-1', paymentMethod: 'payme', customerId, timestamp: Date.now() };
+    localStorage.setItem('pendingPayment', JSON.stringify(saved));
+    const onNavigate = vi.fn();
+    renderPage(user, onNavigate);
+    await act(async () => {});
+    expect(onNavigate).not.toHaveBeenCalled();
+    expect(JSON.parse(localStorage.getItem('pendingPayment'))).toEqual(saved);
+  });
 });

@@ -57,7 +57,7 @@ describe('customer order reads', () => {
   });
 
   test('both owner endpoints return the same complete order without the hash', async () => {
-    const headers = { cookie: ownCookie() };
+    const headers = { cookie: ownCookie(), 'x-ailem-customer': customer.id };
     const [list, status] = await Promise.all([
       listOrders(request('/api/me/orders', headers)),
       orderStatus(request('/api/orders/status?ref=' + order.id, headers)),

@@ -32,7 +32,7 @@ export function StorefrontCatalogProvider({ children }) {
     }
     let cancelled = false;
     setOwnReviews({ userId, reviews: [] });
-    reviewsAPI.getMine().then(reviews => {
+    reviewsAPI.getMine(userId).then(reviews => {
       if (!cancelled) {
         setOwnReviews(previous => {
           const current = previous?.userId === userId ? previous.reviews : [];

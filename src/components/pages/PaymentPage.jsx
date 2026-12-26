@@ -10,7 +10,6 @@ import { checkoutAPI, buildCheckoutRequest, checkoutCustomer } from '../../servi
 import { useCartQuote, CALCULATING_LABEL } from '../../hooks/useCartQuote';
 import { generatePaymeLink } from '../../services/payme';
 import { statusReturnUrl } from '../../utils/orderStatusToken';
-import { isSomebodyElses } from '../../utils/ownPayment';
 import { deliveryFeeLabel, deliveryFeeNote } from '../../utils/deliveryCharge';
 
 // Errors the buyer fixes in the cart: sold out, or the product/variant is no
@@ -131,24 +130,6 @@ const CustomerPayment = ({ checkoutData, onNavigate }) => {
   useEffect(() => {
     if (quote && confirmedTotal === null) setConfirmedTotal(quote.total);
   }, [quote, confirmedTotal]);
-
-  // Check if user just returned from a payment and redirect to status page
-  useEffect(() => {
-    const pendingPayment = loadFromLocalStorage('pendingPayment');
-
-    if (pendingPayment?.orderId && cartItems.length === 0 && !isSomebodyElses(pendingPayment, checkoutCustomer(user))) {
-      const { orderId, paymentMethod, timestamp } = pendingPayment;
-
-      // Only redirect if payment was initiated recently (within 1 hour)
-      const oneHourAgo = Date.now() - 60 * 60 * 1000;
-      if (timestamp > oneHourAgo) {
-        removeFromLocalStorage('pendingPayment');
-        onNavigate('paymentStatus', { orderId, paymentMethod });
-      } else {
-        removeFromLocalStorage('pendingPayment');
-      }
-    }
-  }, [cartItems.length, user, onNavigate]);
 
   const [processingPayment, setProcessingPayment] = useState(false);
 

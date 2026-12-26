@@ -63,20 +63,25 @@ export const reviewsAPI = {
     return json.photo;
   },
 
-  // Customer: own reviews incl. those waiting for moderation ([] when signed out)
   // What the product page's review block shows this visitor (same rule as
   // POST /api/reviews): 'login' | 'can_write' | 'pending' | 'published' |
   // 'not_received'. Throws when the state is unknown (network / server).
-  async getEligibility(productId) {
-    const res = await fetch(`/api/reviews/eligibility?productId=${encodeURIComponent(productId)}`, { credentials: 'same-origin', cache: 'no-store' });
+  // customerId: whose page this is; 'login' when somebody else is signed in now.
+  async getEligibility(productId, customerId) {
+    const res = await fetch(`/api/reviews/eligibility?productId=${encodeURIComponent(productId)}`, {
+      credentials: 'same-origin', cache: 'no-store', headers: { 'X-Ailem-Customer': customerId }
+    });
+    if (res.status === 409) return 'login';
     if (!res.ok) throw new Error(`reviews/eligibility: ${res.status}`);
     const { state } = await res.json();
     if (!['login', 'can_write', 'pending', 'published', 'not_received'].includes(state)) throw new Error('reviews/eligibility: bad state');
     return state;
   },
 
-  async getMine() {
-    const res = await fetch('/api/me/reviews', { credentials: 'same-origin', cache: 'no-store' });
+  // Customer: own reviews incl. those waiting for moderation ([] when signed
+  // out). customerId: whose page this is; somebody else's session is refused.
+  async getMine(customerId) {
+    const res = await fetch('/api/me/reviews', { credentials: 'same-origin', cache: 'no-store', headers: { 'X-Ailem-Customer': customerId } });
     if (res.status === 401) return [];
     if (!res.ok) throw new Error(`me/reviews: ${res.status}`);
     const { reviews } = await res.json();

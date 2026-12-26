@@ -1,11 +1,12 @@
 import { useOrders } from '../../hooks/useOrders';
+import CustomerChanged from '../common/CustomerChanged';
 import { t } from '../../utils/translation-fallback';
 import { formatPrice, formatDate, getStatusColor } from '../../utils/helpers';
 import { useBackButton } from '../../hooks/useBackButton';
 import { deliveryFeeLabel, deliveryFeeNote } from '../../utils/deliveryCharge';
 
 const OrderDetailsPage = ({ orderId, onNavigate }) => {
-  const { getOrderById, orders } = useOrders();
+  const { getOrderById, orders, customerChanged } = useOrders();
   const order = getOrderById(orderId);
 
   // Use native Telegram BackButton
@@ -62,6 +63,10 @@ const OrderDetailsPage = ({ orderId, onNavigate }) => {
 
     return 'N/A';
   };
+
+  if (customerChanged) {
+    return <div className="p-4 pt-20"><CustomerChanged onNavigate={onNavigate} /></div>;
+  }
 
   if (!order) {
     return (

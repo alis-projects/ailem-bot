@@ -237,20 +237,26 @@ describe.skipIf(!enabled)('users protection (local)', () => {
     const ref = c.json.order.orderNumber;
     orders.push(ref);
 
-    const mine = await call('/api/me/orders', { cookie: cookieA });
+    const mine = await call('/api/me/orders', { cookie: cookieA, customer: A });
     expect(mine.json.orders.map(o => o.order_number)).toContain(ref);
-    expect((await call('/api/me/orders', { cookie: cookieB })).json.orders.map(o => o.order_number)).not.toContain(ref);
+    expect((await call('/api/me/orders', { cookie: cookieB, customer: B })).json.orders.map(o => o.order_number)).not.toContain(ref);
     expect((await call('/api/me/orders')).status).toBe(401);
 
-    const own = await call(`/api/orders/status?ref=${ref}`, { cookie: cookieA });
+    const own = await call(`/api/orders/status?ref=${ref}`, { cookie: cookieA, customer: A });
     expect(own.status).toBe(200);
     expect(own.json.access).toBe('owner');
     expect(own.json.order.delivery_info).toMatchObject({ fullName: 'Sec Buyer' });
     expect(own.json.order).not.toHaveProperty('status_token_hash');
-    for (const cookie of [cookieB, undefined]) {
-      const other = await call(`/api/orders/status?ref=${ref}`, { cookie });
+    // the last two: A's session, but the page shows B or does not say whom it shows
+    for (const page of [{ cookie: cookieB, customer: B }, {}, { cookie: cookieA, customer: B }, { cookie: cookieA }]) {
+      const other = await call(`/api/orders/status?ref=${ref}`, page);
       expect(other.status).toBe(200);
       expect(other.json).toEqual({ access: 'public', order: { order_number: ref, status: 'pending' } });
+    }
+    for (const path of ['/api/me/orders', '/api/me/reviews', `/api/reviews/eligibility?productId=${productId}`]) {
+      expect(await call(path, { cookie: cookieA, customer: B })).toMatchObject({ status: 409, json: { error: 'CUSTOMER_CHANGED' } });
+      expect(await call(path, { cookie: cookieA })).toMatchObject({ status: 400, json: { error: 'CUSTOMER_REQUIRED' } });
+      expect((await call(path, { cookie: cookieA, customer: A })).status).toBe(200);
     }
 
     const token = c.json.order.statusToken;

@@ -19,6 +19,7 @@ vi.mock('../hooks/useAppNavigate', () => ({ useAppNavigate: () => m.navigate }))
 import { ordersAPI } from '../services/api';
 import PaymentStatusRoute from '../../app/(shop)/payment/status/page';
 import { UserContext } from '../context/UserContext';
+import { rememberStatusToken } from '../utils/orderStatusToken';
 import { rememberOwnPayment } from '../utils/ownPayment';
 import PaymentStatusPage from '../components/pages/PaymentStatusPage';
 
@@ -75,7 +76,7 @@ test('missing order ID can appear and disappear without changing hook order', as
 
   view.rerender(asGuest(<PaymentStatusPage orderId="ORD-1-2" onNavigate={m.navigate} />));
   expect(await screen.findByRole('heading', { name: 'Muvaffaqiyatli' })).toBeVisible();
-  expect(ordersAPI.getSelfByRef).toHaveBeenCalledExactlyOnceWith('ORD-1-2', null);
+  expect(ordersAPI.getSelfByRef).toHaveBeenCalledExactlyOnceWith('ORD-1-2', null, null);
 
   view.rerender(asGuest(<PaymentStatusPage orderId={null} onNavigate={m.navigate} />));
   expect(screen.getByRole('heading', { name: "To'lov havolasi noto'g'ri" })).toBeVisible();
@@ -107,8 +108,8 @@ test('a changed order URL uses its own token and ignores the previous approved r
   const second = 'ORD-3-4';
   const firstToken = 'a'.repeat(43);
   const secondToken = 'b'.repeat(43);
-  localStorage.setItem('pendingPayment', JSON.stringify({ orderId: first, statusToken: firstToken }));
-  sessionStorage.setItem('orderStatusToken:' + second, secondToken);
+  localStorage.setItem('pendingPayment', JSON.stringify({ orderId: first, statusToken: firstToken, customerId: null }));
+  rememberStatusToken(second, secondToken, null);
 
   let resolveFirst;
   const firstResult = new Promise(resolve => { resolveFirst = resolve; });
@@ -119,12 +120,12 @@ test('a changed order URL uses its own token and ignores the previous approved r
 
   m.searchParams = new URLSearchParams('order=' + first + '&method=payme');
   const view = render(asGuest(<PaymentStatusRoute />));
-  await waitFor(() => expect(ordersAPI.getSelfByRef).toHaveBeenCalledWith(first, firstToken));
+  await waitFor(() => expect(ordersAPI.getSelfByRef).toHaveBeenCalledWith(first, firstToken, null));
 
   m.searchParams = new URLSearchParams('order=' + second + '&method=payme');
   view.rerender(asGuest(<PaymentStatusRoute />));
   expect(await screen.findByText(second)).toBeVisible();
-  expect(ordersAPI.getSelfByRef).toHaveBeenLastCalledWith(second, secondToken);
+  expect(ordersAPI.getSelfByRef).toHaveBeenLastCalledWith(second, secondToken, null);
 
   await act(async () => resolveFirst(approved('token')));
   expect(screen.queryByText(first)).not.toBeInTheDocument();
