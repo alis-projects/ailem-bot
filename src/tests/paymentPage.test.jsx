@@ -76,7 +76,10 @@ describe('PaymentPage', () => {
       expect(new Headers(call[1].headers).get('Idempotency-Key')).toBe(attemptKey);
       expect(bodyOf(call)).toMatchObject({ mode: 'create', expectedTotal: 200000 });
     }
-    expect(JSON.parse(localStorage.getItem('pendingPayment'))).toMatchObject({ attemptKey, orderId: order.orderNumber, statusToken: 'status-proof' });
+    expect(JSON.parse(localStorage.getItem('pendingPayment'))).toMatchObject({
+      attemptKey, orderId: order.orderNumber, statusToken: 'status-proof',
+      items: [{ productId: P1, quantity: 2 }]   // only these leave the cart once it is paid
+    });
   });
 
   test.each(['approved', 'rejected'])('a retry returning a %s order opens its status page instead of Payme', async status => {

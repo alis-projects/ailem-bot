@@ -11,13 +11,16 @@ export async function referralCount(supabase, code) {
   if (error) throw error;
   return count ?? 0;
 }
-// Names one exact state of the account cart. The app sends back the version it
-// last saw, and its save is refused if the cart has changed since. The input is
+// Names one exact state of one customer's cart: a tab that still shows the
+// previous customer cannot save into the account signed in since. Clients send back the version they
+// last saw, and the save is refused if the cart has changed since. The input is
 // always the stored jsonb, whose key order is fixed by Postgres.
-export const cartVersion = (storedCart) =>
-  createHash('sha256').update(JSON.stringify(storedCart ?? [])).digest('hex');
+export const cartVersion = (customerId, storedCart) =>
+  createHash('sha256').update(JSON.stringify([String(customerId), storedCart ?? []])).digest('hex');
 
 const CART_VERSION_RE = /^[a-f0-9]{64}$/;
+// Named by the browser: merge:<uuid>, paid:<order number>
+const CART_OPERATION_RE = /^[A-Za-z0-9:_-]{1,100}$/;
 const MAX_CART_ITEMS = 100;
 const MAX_FAVORITES = 500;
 const MAX_JSON_BYTES = 64 * 1024;
@@ -27,7 +30,7 @@ const PHONE_RE = /^\+?\d{7,15}$/;
 // Validate the allowed customer profile changes.
 export function validatePatch(body) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) return { error: 'BAD_REQUEST' };
-  const allowed = ['cart', 'expectedCartVersion', 'favorites', 'guestFavorites', 'phone', 'referredBy'];
+  const allowed = ['cart', 'expectedCartVersion', 'cartOperationId', 'favorites', 'guestFavorites', 'phone', 'referredBy'];
   const keys = Object.keys(body);
   if (!keys.length || keys.some(k => !allowed.includes(k))) return { error: 'BAD_REQUEST' };
   const out = {};
@@ -35,11 +38,17 @@ export function validatePatch(body) {
     if (!Array.isArray(body.cart) || body.cart.length > MAX_CART_ITEMS) return { error: 'BAD_CART' };
     if (body.cart.some(i => !i || typeof i !== 'object' || Array.isArray(i))) return { error: 'BAD_CART' };
     if (JSON.stringify(body.cart).length > MAX_JSON_BYTES) return { error: 'BAD_CART' };
+    // Pages opened before versions existed: whose cart it is cannot be known
+    if (!('expectedCartVersion' in body)) return { error: 'CART_VERSION_REQUIRED' };
     out.cart = body.cart;
   }
   if ('expectedCartVersion' in body) {
     if (!('cart' in body) || typeof body.expectedCartVersion !== 'string' || !CART_VERSION_RE.test(body.expectedCartVersion)) return { error: 'BAD_CART' };
     out.expectedCartVersion = body.expectedCartVersion;
+  }
+  if ('cartOperationId' in body) {
+    if (!('expectedCartVersion' in body) || typeof body.cartOperationId !== 'string' || !CART_OPERATION_RE.test(body.cartOperationId)) return { error: 'BAD_CART' };
+    out.cartOperationId = body.cartOperationId;
   }
   if ('favorites' in body && 'guestFavorites' in body) return { error: 'BAD_FAVORITES' };
   for (const field of ['favorites', 'guestFavorites']) {

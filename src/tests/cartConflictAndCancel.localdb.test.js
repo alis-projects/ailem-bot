@@ -1,7 +1,7 @@
 // @vitest-environment node
 // Account cart conflicts and cancelling an unpaid order, against a RUNNING
 // local app and the local Supabase stack with add-customer-cart-and-cancel.sql
-// applied. Skipped without the LOCAL_* variables; refuses non-local URLs.
+// and add-customer-cart-operations.sql applied. Skipped without the LOCAL_* variables; refuses non-local URLs.
 //   LOCAL_APP_URL, LOCAL_DB_URL, LOCAL_DB_SERVICE_ROLE_KEY, LOCAL_DB_ANON_KEY,
 //   LOCAL_PAYME_KEY, LOCAL_BOT_TOKEN
 // Run it with --no-file-parallelism next to ordersCheckout.localdb.test.js:
@@ -96,13 +96,57 @@ describe.skipIf(!enabled)('cart conflicts and order cancellation (local)', () =>
     }
   });
 
+  test('a one-time cart change is applied once, whatever happened since', async () => {
+    const A = { id: 'A', quantity: 1 }, G = { id: 'G', quantity: 1 }, APP = { id: 'APP', quantity: 1 };
+    const id = `merge:${crypto.randomUUID()}`;
+    const save = (cart, version, operation) => call('/api/me', {
+      method: 'PATCH', body: { cart, expectedCartVersion: version, ...(operation && { cartOperationId: operation }) }
+    });
+    const start = (await call('/api/me')).json.user.cart_version;
+    // the same request twice at once (a retry while the first is still running)
+    const twice = await Promise.all([save([A, G], start, id), save([A, G], start, id)]);
+    expect(twice.map(r => r.status)).toEqual([200, 200]);
+    expect(twice.map(r => r.json.cartOperationApplied).sort()).toEqual([false, true]);
+    // G is deleted and APP added in the app; the browser that lost its answer repeats the merge
+    const merged = (await call('/api/me')).json.user.cart_version;
+    expect((await save([A, APP], merged)).status).toBe(200);
+    const repeated = await save([A, G], start, id);
+    expect(repeated).toMatchObject({ status: 200, json: { cartOperationApplied: false } });
+    expect(repeated.json.user.cart).toEqual([A, APP]);
+    // a new operation on an old version is refused and stays possible
+    const other = `paid:${tag}`;
+    expect((await save([], start, other)).status).toBe(409);
+    expect((await save([APP], repeated.json.user.cart_version, other)).json).toMatchObject({ cartOperationApplied: true, user: { cart: [APP] } });
+  });
+
+  test('ids of ordinary saves are removed after 30 days, the others stay', async () => {
+    const old = new Date(Date.now() - 31 * 86_400_000).toISOString();
+    const ids = [`save:old-${tag}`, `save:new-${tag}`, `merge:old-${tag}`];
+    const { error } = await service.from('customer_cart_operations').insert([
+      { user_id: userId, operation_id: ids[0], created_at: old },
+      { user_id: userId, operation_id: ids[1], created_at: new Date().toISOString() },
+      { user_id: userId, operation_id: ids[2], created_at: old }
+    ]);
+    expect(error).toBeNull();
+    const version = (await call('/api/me')).json.user.cart_version;
+    const saved = await call('/api/me', { method: 'PATCH', body: { cart: [], expectedCartVersion: version, cartOperationId: `save:now-${tag}` } });
+    expect(saved.json.cartOperationApplied).toBe(true);
+    const { data } = await service.from('customer_cart_operations').select('operation_id').eq('user_id', userId).in('operation_id', ids);
+    expect(data.map(o => o.operation_id).sort()).toEqual([ids[1], ids[2]].sort());
+  });
+
+  test('browsers cannot reach the one-time cart changes directly', async () => {
+    expect((await anon.from('customer_cart_operations').select('*')).error).toBeTruthy();
+    expect((await anon.rpc('apply_customer_cart_operation', { p_user_id: userId, p_operation_id: 'x', p_expected: [], p_cart: [] })).error).toBeTruthy();
+  });
+
   test('an old copy of the cart cannot overwrite a newer one', async () => {
     const A = { id: 'A', quantity: 1, cartItemId: 1734000000000.1234 }, B = { id: 'B', quantity: 1 }, SITE = { id: 'SITE', quantity: 2 };
     const seen = (await call('/api/me')).json.user.cart_version;
     const first = await call('/api/me', { method: 'PATCH', body: { cart: [A], expectedCartVersion: seen } });
     expect(first.status).toBe(200);
     // the website adds a line; the app still holds the version before it
-    await call('/api/me', { method: 'PATCH', body: { cart: [A, SITE] } });
+    expect((await call('/api/me', { method: 'PATCH', body: { cart: [A, SITE], expectedCartVersion: first.json.user.cart_version } })).status).toBe(200);
     const stale = { cart: [A, B], expectedCartVersion: first.json.user.cart_version };
     expect(await call('/api/me', { method: 'PATCH', body: stale })).toMatchObject({ status: 409, json: { error: 'CART_CONFLICT' } });
     const now = (await call('/api/me')).json.user;

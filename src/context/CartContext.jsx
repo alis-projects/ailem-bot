@@ -1,176 +1,119 @@
 import { createContext, useState, useEffect, useContext, useRef, useCallback } from 'react';
-import { saveToLocalStorage, loadFromLocalStorage } from '../utils/helpers';
-import { usersAPI } from '../services/api';
 import { UserContext } from './UserContext';
+import { addLines, findLine, sameLine, toLines } from '../utils/cartLines';
+import {
+  CART_KEYS, changeCart, guestLinesLeft, hasUnsavedChanges, readCart, syncAccountCart, takePaidOrder
+} from '../utils/cartStore';
 
-const withoutBulkPricing = ({ volume_pricing, variants, ...item }) => ({
-  ...item,
-  ...(variants !== undefined && {
-    variants: Array.isArray(variants)
-      ? variants.map(variant => {
-        if (!variant) return variant;
-        const { volume_pricing, ...data } = variant;
-        return data;
-      })
-      : variants
-  })
-});
+const SAVE_DELAY_MS = 500;
+const sameJson = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 export const CartContext = createContext();
 
+// The cart itself lives in src/utils/cartStore.js, shared by all tabs; this
+// shows it and decides when to exchange it with the account cart.
 export const CartProvider = ({ children }) => {
   const { user } = useContext(UserContext);
+  // undefined until the user is known, null for a guest
+  const customerId = user?.id ? (user.isGuest ? null : user.id) : undefined;
   const [cartItems, setCartItems] = useState([]);
-  const [cartLoaded, setCartLoaded] = useState(false);
+  const [syncFailed, setSyncFailed] = useState(false);
+  const [leftOutLines, setLeftOutLines] = useState(0);
+  const shownCustomer = useRef(customerId);
+  const timer = useRef(null);
 
-  // Load cart from Supabase or localStorage on user change
-  useEffect(() => {
-    if (!user?.id) return;
+  const refresh = useCallback(() => {
+    const next = customerId === undefined ? [] : readCart(customerId);
+    setCartItems(prev => (sameJson(prev, next) ? prev : next));
+    setLeftOutLines(customerId ? guestLinesLeft(customerId) : 0);
+  }, [customerId]);
 
-    const userId = user.id; // Capture ID to avoid closure issues
-
-    const loadCart = async () => {
-      try {
-        // For logged-in users, load from Supabase.
-        // getSelf (RPC) reads only the caller's own row — customers use the anon
-        // key, for which blanket SELECT on `users` is blocked by RLS.
-        if (!user?.isGuest) {
-          const userData = await usersAPI.getSelf();
-          const dbCart = (userData?.cart || []).map(withoutBulkPricing);
-          const localCart = loadFromLocalStorage('cart', []).map(withoutBulkPricing);
-
-          // Use localStorage if it has data, otherwise use database
-          const userCart = localCart.length > 0 ? localCart : dbCart;
-          console.log('📥 Loading cart:', { local: localCart.length, db: dbCart.length, using: userCart.length });
-          setCartItems(userCart);
-
-          // If we used localStorage, sync it back to database
-          if (localCart.length > 0 && JSON.stringify(localCart) !== JSON.stringify(dbCart)) {
-            usersAPI.updateCart(userId, localCart)
-              .then(() => {
-                console.log('🔄 Synced localStorage cart to Supabase');
-                // Clear localStorage after successful sync
-                saveToLocalStorage('cart', []);
-              })
-              .catch(err => console.error('❌ Failed to sync cart to Supabase:', err));
-          }
-        } else {
-          // Guest user - load from localStorage only
-          const guestCart = loadFromLocalStorage('cart', []).map(withoutBulkPricing);
-          setCartItems(guestCart);
-        }
-      } catch (err) {
-        console.error('❌ Failed to load cart:', err);
-        // Fallback to localStorage
-        const savedCart = loadFromLocalStorage('cart', []).map(withoutBulkPricing);
-        setCartItems(savedCart);
-      } finally {
-        setCartLoaded(true);
-      }
-    };
-
-    loadCart();
-  }, [user?.id]); // Only depend on user.id, not entire user object
-
-  // Save cart to localStorage immediately, debounce Supabase sync
-  const syncTimer = useRef(null);
-  useEffect(() => {
-    if (!cartLoaded || !user?.id) return;
-
-    const userId = user.id;
-
-    // Save to localStorage immediately (fast, no network)
-    saveToLocalStorage('cart', cartItems);
-
-    // Debounce Supabase sync - wait 500ms after last change
-    if (!user?.isGuest) {
-      clearTimeout(syncTimer.current);
-      syncTimer.current = setTimeout(() => {
-        usersAPI.updateCart(userId, cartItems)
-          .then(() => console.log('💾 Cart synced to Supabase'))
-          .catch(err => {
-            console.error('❌ Failed to sync cart to Supabase:', err);
-            console.log('💾 Cart saved to localStorage as fallback');
-          });
-      }, 500);
+  const sync = useCallback(async () => {
+    clearTimeout(timer.current);
+    if (!customerId) return;
+    let failed = false;
+    try {
+      await syncAccountCart(customerId);
+    } catch (error) {
+      console.error('Cart sync failed:', error);
+      failed = hasUnsavedChanges(customerId);
     }
+    if (shownCustomer.current !== customerId) return;
+    setSyncFailed(failed);
+    refresh();
+  }, [customerId, refresh]);
 
-    return () => clearTimeout(syncTimer.current);
-  }, [cartItems, user?.id, cartLoaded]);
+  useEffect(() => {
+    shownCustomer.current = customerId;
+    setSyncFailed(false);
+    refresh();
+    sync();
+    const onStorage = ({ key }) => { if (key === null || CART_KEYS.includes(key)) refresh(); };
+    const onVisible = () => { if (document.visibilityState === 'visible') sync(); };
+    window.addEventListener('storage', onStorage);
+    window.addEventListener('online', sync);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      shownCustomer.current = undefined;
+      clearTimeout(timer.current);
+      window.removeEventListener('storage', onStorage);
+      window.removeEventListener('online', sync);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [customerId, refresh, sync]);
+
+  // Stored at once, sent to the account after a short pause
+  const change = useCallback((edit) => {
+    if (customerId === undefined) return;
+    edit(customerId);
+    refresh();
+    clearTimeout(timer.current);
+    if (customerId) timer.current = setTimeout(sync, SAVE_DELAY_MS);
+  }, [customerId, refresh, sync]);
 
   const addToCart = (product, quantity = 1, selectedColor = null, selectedSize = null, variantPrice = null, variantId = null) => {
-    setCartItems(prev => {
-      // Same line = same product and the same variant (by its permanent id
-      // when known; old lines without one by colour + size)
-      const existingItemIndex = prev.findIndex(
-        item =>
-          item.id === product.id && (
-            variantId && item.variantId
-              ? item.variantId === variantId
-              : item.selectedColor === selectedColor && item.selectedSize === selectedSize
-          )
-      );
-
-      if (existingItemIndex > -1) {
-        // Update quantity if item exists
-        const updated = [...prev];
-        updated[existingItemIndex].quantity += quantity;
-        return updated;
-      } else {
-        // Add new item with variant price if available
-        // Use variantPrice if provided, otherwise fall back to product price
-        const effectivePrice = variantPrice !== null ? variantPrice : product.price;
-
-        return [...prev, {
-          ...withoutBulkPricing(product),
-          price: effectivePrice, // Override price with variant price
-          variantPrice: variantPrice, // Store original variant price for reference
-          basePrice: product.price, // Store base product price
-          quantity,
-          selectedColor,
-          selectedSize,
-          variantId: variantId || null, // permanent variant id (sent to checkout)
-          cartItemId: Date.now() + Math.random() // Unique ID for cart item
-        }];
-      }
-    });
+    const [line] = toLines([{
+      ...product,
+      price: variantPrice !== null ? variantPrice : product.price,
+      variantPrice, // the variant's own price, for reference
+      basePrice: product.price,
+      quantity,
+      selectedColor,
+      selectedSize,
+      variantId: variantId || null, // permanent variant id (sent to checkout)
+      cartItemId: Date.now() + Math.random()
+    }]);
+    if (line) change(id => changeCart(id, lines => addLines(lines, [line])));
   };
 
-  const removeFromCart = (cartItemId) => {
-    setCartItems(prev => prev.filter(item => item.cartItemId !== cartItemId));
+  const setQuantity = (cartItemId, quantity) => {
+    const shown = cartItems.find(item => item.cartItemId === cartItemId);
+    if (!shown) return;
+    change(id => changeCart(id, lines => {
+      const line = findLine(lines, shown);
+      if (quantity < 1) return lines.filter(l => !sameLine(l, shown));
+      return line ? lines.map(l => (l === line ? { ...l, quantity } : l)) : [...lines, { ...shown, quantity }];
+    }));
   };
+  const removeFromCart = (cartItemId) => setQuantity(cartItemId, 0);
 
-  const updateQuantity = (cartItemId, newQuantity) => {
-    if (newQuantity < 1) {
-      removeFromCart(cartItemId);
-      return;
-    }
+  const clearPaidOrder = useCallback((orderId, items) => {
+    change(id => takePaidOrder(id, orderId, items));
+  }, [change]);
 
-    setCartItems(prev =>
-      prev.map(item =>
-        item.cartItemId === cartItemId
-          ? { ...item, quantity: newQuantity }
-          : item
-      )
-    );
-  };
-
-  const clearCart = useCallback(() => {
-    setCartItems([]);
-  }, []);
-
-  const getCartItemsCount = () => {
-    return cartItems.reduce((count, item) => count + item.quantity, 0);
-  };
+  const getCartItemsCount = () => cartItems.reduce((count, item) => count + item.quantity, 0);
 
   return (
     <CartContext.Provider value={{
       cartItems,
       addToCart,
       removeFromCart,
-      updateQuantity,
-      clearCart,
-      getCartItemsCount
+      updateQuantity: setQuantity,
+      clearPaidOrder,
+      getCartItemsCount,
+      syncFailed,      // changes are kept in this browser but not in the account
+      leftOutLines,    // guest lines that did not fit into the account cart
+      retrySync: sync
     }}>
       {children}
     </CartContext.Provider>

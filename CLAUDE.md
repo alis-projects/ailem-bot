@@ -198,10 +198,10 @@ PaymentPage:
   ↓ user completes / cancels
 PaymentStatusPage:
   4. Poll order status every 3s (up to 6 times)
-  5. On 'approved': clearCart() + redirect (bonus reservation is settled by the DB trigger, not the browser)
+  5. On 'approved': clearPaidOrder() (only the paid lines) + redirect (bonus reservation is settled by the DB trigger, not the browser)
   6. On 'rejected': show failure, cart stays intact
 ```
-**Rule**: Never call `clearCart()` in `PaymentPage`. Bonus points are never changed by the browser: they are reserved on the server when the order is created, spent once on payment/approval and released on reject/cancel/expiry (`supabase-migrations/add-order-bonus-reservation.sql`). Stock works the same way from Payme CreateTransaction: `orders.stock_reservation` held → consumed on payment/approval (never deducted twice) or → released (returned) on reject/cancel (`supabase-migrations/add-stock-reservation.sql`).
+**Rule**: Never call `clearPaidOrder()` in `PaymentPage`. Bonus points are never changed by the browser: they are reserved on the server when the order is created, spent once on payment/approval and released on reject/cancel/expiry (`supabase-migrations/add-order-bonus-reservation.sql`). Stock works the same way from Payme CreateTransaction: `orders.stock_reservation` held → consumed on payment/approval (never deducted twice) or → released (returned) on reject/cancel (`supabase-migrations/add-stock-reservation.sql`).
 
 ### Hidden Products Filter
 ```javascript
@@ -294,7 +294,7 @@ https://api.telegram.org/bot{TOKEN}/setWebhook?url=https://www.ailem.uz/api/supp
 | `/api/support/message` | POST | Send user message + forward to Telegram |
 | `/api/support/messages` | GET | Poll messages by session_id |
 | `/api/support/webhook` | POST | Receive Telegram replies from admin |
-| `/api/me` | GET/PATCH | Signed-in customer's own row (session cookie); PATCH only cart / favorites / phone / referredBy. The app sends `expectedCartVersion` (= `user.cart_version` it last saw) with `cart`: 409 `CART_CONFLICT` if the cart changed since (RPC `update_customer_cart`); the website still saves without it |
+| `/api/me` | GET/PATCH | Signed-in customer's own row (session cookie); PATCH only cart / favorites / phone / referredBy. `cart` needs `expectedCartVersion` (= `user.cart_version` last seen; it belongs to one customer): without it 400 `CART_VERSION_REQUIRED`, 409 `CART_CONFLICT` if the cart or the signed-in customer changed since (RPC `update_customer_cart`). With `cartOperationId` (guest cart merge, paid order cleanup) the save happens once per id (RPC `apply_customer_cart_operation`), `cartOperationApplied: false` if it already had |
 | `/api/orders/cancel` | POST | Buyer cancels an unpaid order `{ ref }` (session or `x-order-token`); one transaction in RPC `cancel_unpaid_customer_order` → `rejected`, bonus released by the trigger; 409 `PAYMENT_IN_PROGRESS` once Payme/Click has started |
 | `/api/me/orders` | GET | Signed-in customer's own orders |
 | `/api/orders/status` | GET | Order status by ref: owner gets the full order, others only status fields (no delivery details) |

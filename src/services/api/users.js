@@ -5,6 +5,8 @@ import { fetchAllRows } from './shared';
 // USERS API
 // ============================================
 
+const requestTimeout = () => ({ signal: AbortSignal.timeout?.(15_000) });
+
 export const usersAPI = {
   // Helper function to map database fields to app format
   _mapUserFromDB(user) {
@@ -26,8 +28,10 @@ export const usersAPI = {
   // The signed-in customer's own row, through the server (/api/me) which takes
   // the identity from the httpOnly session cookie — customers never read
   // `users` directly (RLS: admin only, secure-users.sql). null when signed out.
-  async getSelf() {
-    const res = await fetch('/api/me', { credentials: 'same-origin', cache: 'no-store' });
+  // timeout: give up after a while, so that a hanging request does not hold up
+  // the cart of the other tabs
+  async getSelf({ timeout = false } = {}) {
+    const res = await fetch('/api/me', { credentials: 'same-origin', cache: 'no-store', ...(timeout && requestTimeout()) });
     if (res.status === 401) return null;
     if (!res.ok) throw new Error(`me: ${res.status}`);
     const { user } = await res.json();
@@ -36,12 +40,13 @@ export const usersAPI = {
 
   // Change the signed-in customer's own cart / favorites / phone / referredBy
   // (the only fields the server accepts). Throws on refusal.
-  async updateSelf(fields) {
+  async updateSelf(fields, options = {}) {
     const res = await fetch('/api/me', {
       method: 'PATCH',
       credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(fields)
+      body: JSON.stringify(fields),
+      ...options
     });
     const json = await res.json().catch(() => ({}));
     if (!res.ok) {
@@ -52,7 +57,8 @@ export const usersAPI = {
     }
     return json.user ? {
       ...this._mapUserFromDB(json.user),
-      ...(typeof json.referralAttached === 'boolean' ? { referralAttached: json.referralAttached } : {})
+      ...(typeof json.referralAttached === 'boolean' ? { referralAttached: json.referralAttached } : {}),
+      ...(typeof json.cartOperationApplied === 'boolean' ? { cartOperationApplied: json.cartOperationApplied } : {})
     } : null;
   },
 
@@ -107,8 +113,10 @@ export const usersAPI = {
     return this.updateSelf({ favorites });
   },
 
-  async updateCart(_userId, cart) {
-    return this.updateSelf({ cart });
+  // { cart, expectedCartVersion, cartOperationId? }: throws CART_CONFLICT when
+  // the account cart is no longer that version (src/utils/cartStore.js)
+  async saveCart(change) {
+    return this.updateSelf(change, requestTimeout());
   },
 
   // Get all users (admin)

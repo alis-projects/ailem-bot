@@ -6,6 +6,7 @@ import { UserContext } from '../context/UserContext';
 import { loadFromLocalStorage, removeFromLocalStorage, saveToLocalStorage } from '../utils/helpers';
 import { useToast } from '../context/ToastContext';
 import { rememberStatusToken } from '../utils/orderStatusToken';
+import { rememberOwnPayment } from '../utils/ownPayment';
 
 const REFERRAL_TTL = 30 * 24 * 60 * 60 * 1000;
 const PENDING_REFERRAL = 'pendingReferral';
@@ -67,7 +68,7 @@ export default function GlobalEffects() {
       const pending = loadFromLocalStorage('pendingPayment');
       if (pending && String(pending.orderId) === String(urlOrderId)) {
         rememberStatusToken(urlOrderId, pending.statusToken);
-        try { sessionStorage.setItem(`ownPayment:${urlOrderId}`, '1'); } catch { /* storage blocked */ }
+        rememberOwnPayment(pending);
         removeFromLocalStorage('pendingPayment');
       }
       if (window.location.pathname !== '/payment/status') {
@@ -83,7 +84,7 @@ export default function GlobalEffects() {
       const oneHourAgo = Date.now() - 60 * 60 * 1000;
       if (timestamp > oneHourAgo) {
         rememberStatusToken(orderId, statusToken);
-        try { sessionStorage.setItem(`ownPayment:${orderId}`, '1'); } catch { /* storage blocked */ }
+        rememberOwnPayment(pendingPayment);
         removeFromLocalStorage('pendingPayment');
         router.push(
           `/payment/status?order=${encodeURIComponent(orderId)}&method=${encodeURIComponent(paymentMethod)}`
