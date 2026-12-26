@@ -3,7 +3,7 @@
 ## Project Overview
 
 **Ailem** — E-commerce platform for home textiles (Uzbekistan). A website (www.ailem.uz) for desktop and mobile browsers, with a web admin panel. It is **not** a Telegram Mini App any more: Telegram is used only for customer login (Login Widget), order notifications and the support chat. A Flutter customer app and a Flutter POS app (cashiers) are planned; they will use the same Supabase backend and server API.
-- **Version**: 2.0.0 | **Language**: Uzbek (Latin) | **Currency**: UZS | **Domain**: www.ailem.uz
+- **Version**: 2.1.0 | **Language**: Uzbek (Latin) | **Currency**: UZS | **Domain**: www.ailem.uz
 - **Platform**: Next.js 16 App Router (SSR-capable, currently force-dynamic) | **Hosting**: Hetzner (Docker, GitHub Actions CI/CD) | **DB**: Supabase (Mumbai, ap-south-1)
 - **Telegram bot**: `@ailemuzbot` (login, notifications, support — not a Mini App)
 
@@ -370,6 +370,6 @@ https://api.telegram.org/bot{TOKEN}/setWebhook?url=https://www.ailem.uz/api/supp
 
 ---
 
-**Last Updated**: 2026-12-07 (website, not a Telegram Mini App)
-**Version**: 2.0.0
+**Last Updated**: 2026-12-26 (website, not a Telegram Mini App)
+**Version**: 2.1.0
 **Maintained By**: Ailem Development Team
