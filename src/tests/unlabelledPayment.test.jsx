@@ -134,6 +134,65 @@ describe('the status page without the key in its address', () => {
   });
 });
 
+describe('the record waits for its buyer while others open the status page', () => {
+  test.each([
+    ['Bob, no key', bob, ''],
+    ['a guest, no key', guest, ''],
+    ['Bob with the return link', bob, `#t=${proof.token}`],
+    ['a guest with the return link', guest, `#t=${proof.token}`]
+  ])('%s: Anna still gets her order from the home page, once', async (_name, visitor, hash) => {
+    pending();
+    await load(STATUS + hash, visitor);
+    expect(cart.clearPaidOrder).not.toHaveBeenCalled();
+    expect(savedPending()).toMatchObject({ orderId: REF });
+
+    await load('/', anna);
+    expect(nav.router.push).toHaveBeenCalledExactlyOnceWith(STATUS);
+    expect(cart.clearPaidOrder).toHaveBeenCalledWith(REF, expect.any(Array));
+    expect(savedPending()).toBeNull();
+    await load('/', anna);
+    expect(nav.router.push).toHaveBeenCalledOnce();
+  });
+
+  test('Anna opens the status page herself: the record is done, the home page does not send her back', async () => {
+    pending();
+    await load(STATUS, anna);
+    expect(cart.clearPaidOrder).toHaveBeenCalledWith(REF, expect.any(Array));
+    expect(savedPending()).toBeNull();
+    await load('/', anna);
+    expect(nav.router.push).not.toHaveBeenCalled();
+  });
+
+  test('she has left the page before the server answers: the record is done all the same', async () => {
+    pending();
+    const answer = fetch.getMockImplementation();
+    let release;
+    const gate = new Promise(resolve => { release = resolve; });
+    fetch.mockImplementation(async (...args) => { await gate; return answer(...args); });
+    await load(STATUS, anna);
+    await load('/orders', anna);
+    release();
+    await settle();
+    expect(savedPending()).toBeNull();
+    expect(nav.router.push).not.toHaveBeenCalled();
+  });
+
+  test('a newer payment saved while the server was asked stays', async () => {
+    pending();
+    const answer = fetch.getMockImplementation();
+    fetch.mockImplementation(async (...args) => { pending({ customerId: ANNA, timestamp: Date.now() + 1000 }); return answer(...args); });
+    await load(STATUS, anna);
+    expect(savedPending()).toMatchObject({ orderId: REF, customerId: ANNA });
+  });
+
+  test('after an hour it is removed, whoever is there', async () => {
+    pending({ timestamp: Date.now() - 61 * 60 * 1000 });
+    await load(STATUS, bob);
+    await load('/', bob);
+    expect(savedPending()).toBeNull();
+  });
+});
+
 describe('the return link with the key', () => {
   test.each([['the same browser', true], ['another browser', false]])('a guest in %s sees the amount, also after a reload', async (_name, same) => {
     if (same) pending();

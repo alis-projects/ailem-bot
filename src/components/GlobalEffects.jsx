@@ -12,6 +12,21 @@ import { checkoutCustomer, ordersAPI } from '../services/api';
 const REFERRAL_TTL = 30 * 24 * 60 * 60 * 1000;
 const PENDING_REFERRAL = 'pendingReferral';
 
+// A payment saved without its customer: is it the shown customer's? Only the
+// server can tell, asked without the saved token. onOwn runs at once with the
+// check that the same payment is still saved, so two answers cannot both use it.
+async function whenOwnPayment(saved, customerId, onOwn) {
+  if (!customerId) return;   // nobody can vouch for a guest
+  try {
+    const order = await ordersAPI.getSelfByRef(saved.orderId, null, customerId);
+    const now = loadFromLocalStorage('pendingPayment');
+    const same = now?.orderId === saved.orderId && now.timestamp === saved.timestamp;
+    if (same && isPaidBy(saved, customerId, order)) onOwn();
+  } catch (error) {
+    console.error('Pending payment check failed:', error);
+  }
+}
+
 // Global side effects extracted from App.jsx
 // Runs once at app startup — handles referrals, pending payments, image protection
 export default function GlobalEffects() {
@@ -74,7 +89,12 @@ export default function GlobalEffects() {
       if (pending && String(pending.orderId) === String(urlOrderId)) {
         rememberStatusToken(urlOrderId, pending.statusToken, pending.customerId);
         rememberOwnPayment(pending);
-        if (customerId !== undefined && !isSomebodyElses(pending, customerId)) removeFromLocalStorage('pendingPayment');
+        // Whoever opened this page, the record is done only for its customer
+        if (pending.customerId === undefined) {
+          whenOwnPayment(pending, customerId, () => removeFromLocalStorage('pendingPayment'));
+        } else if (pending.customerId === customerId) {
+          removeFromLocalStorage('pendingPayment');
+        }
       }
       if (window.location.pathname !== '/payment/status') {
         router.push(`/payment/status?order=${encodeURIComponent(urlOrderId)}&method=${encodeURIComponent(urlPaymentMethod)}`);
@@ -98,13 +118,9 @@ export default function GlobalEffects() {
           );
         };
         if (pendingPayment.customerId !== undefined) return openStatus();
-        if (customerId === null) return;   // nobody can vouch for a guest
 
         let left = false;
-        ordersAPI.getSelfByRef(orderId, null, customerId).then(order => {
-          const same = loadFromLocalStorage('pendingPayment')?.orderId === orderId;
-          if (!left && same && isPaidBy(pendingPayment, customerId, order)) openStatus();
-        }).catch(error => console.error('Pending payment check failed:', error));
+        whenOwnPayment(pendingPayment, customerId, () => { if (!left) openStatus(); });
         return () => { left = true; };
       } else {
         removeFromLocalStorage('pendingPayment');
