@@ -6,7 +6,14 @@ import { CatalogContext } from '../../context/CatalogContext';
 import { useBackButton } from '../../hooks/useBackButton';
 import { useToast } from '../../context/ToastContext';
 
-const WriteReviewPage = ({ onNavigate, pageData }) => {
+// The text and photos belong to one customer: a sign-in as somebody else (in
+// another tab) starts an empty review
+const WriteReviewPage = (props) => {
+  const { user } = useContext(UserContext);
+  return <CustomerReview key={user?.isGuest ? null : user?.id} {...props} />;
+};
+
+const CustomerReview = ({ onNavigate, pageData }) => {
   const { user } = useContext(UserContext);
   const { addReview } = useContext(CatalogContext);
   const toast = useToast();
@@ -28,6 +35,7 @@ const WriteReviewPage = ({ onNavigate, pageData }) => {
   const PHOTO_MAX_BYTES = 5 * 1024 * 1024;
   const UPLOAD_ERRORS = {
     login_required: 'Iltimos, tizimga kiring',
+    CUSTOMER_CHANGED: 'Hisob almashgan. Sahifani yangilang',
     purchase_required: 'Faqat qabul qilingan buyurtmadagi mahsulotga rasm qo\'shish mumkin',
     already_reviewed: 'Bu mahsulotga sharh yozgansiz',
     too_large: 'Rasm 5 MB dan katta bo\'lmasligi kerak',
@@ -56,7 +64,7 @@ const WriteReviewPage = ({ onNavigate, pageData }) => {
     const added = [];
     try {
       for (const file of files) {
-        const photo = await reviewsAPI.uploadPhoto(file, productId);
+        const photo = await reviewsAPI.uploadPhoto(file, productId, user.id);
         added.push({ id: photo.id, preview: URL.createObjectURL(file) });
       }
     } catch (error) {
@@ -107,6 +115,7 @@ const WriteReviewPage = ({ onNavigate, pageData }) => {
       setIsSubmitting(false);
       const msg = {
         login_required: 'Iltimos, tizimga kiring',
+        CUSTOMER_CHANGED: 'Hisob almashgan. Sahifani yangilang',
         purchase_required: 'Faqat qabul qilingan buyurtmadagi mahsulotga sharh yozish mumkin',
         already_reviewed: 'Bu mahsulotga sharh yozgansiz',
         invalid_comment: 'Sharh kamida 10 ta belgi bo\'lishi kerak',

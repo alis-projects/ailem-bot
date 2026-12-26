@@ -16,6 +16,7 @@ const P1 = '00000000-0000-4000-8000-000000000001';
 const user = { id: '00000000-0000-4000-8000-0000000000a1', telegramId: '555', name: 'Buyer', phone: '+998900000000', isGuest: false };
 // Client-side numbers deliberately wrong: they must not be shown or charged
 const checkoutData = {
+  customerId: user.id,
   fullName: 'Buyer', phone: '+998 90 000 00 00', courier: "O'zi olib ketish", type: 'self_pickup',
   address: 'Yunusobod-19', useBonusPoints: false, subtotal: 1000, deliveryFee: 0, bonusDiscount: 0, total: 1000
 };
@@ -36,7 +37,7 @@ beforeEach(() => {
 const render = (component) => renderComponent(component, { wrapper: ToastProvider });
 
 const renderPage = (u = user, onNavigate = vi.fn()) => render(
-  <UserContext.Provider value={{ user: u }}><PaymentPage checkoutData={checkoutData} onNavigate={onNavigate} /></UserContext.Provider>
+  <UserContext.Provider value={{ user: u }}><PaymentPage checkoutData={{ ...checkoutData, customerId: u.isGuest ? null : u.id }} onNavigate={onNavigate} /></UserContext.Provider>
 );
 const bodyOf = (call) => JSON.parse(call[1].body);
 
@@ -76,7 +77,11 @@ describe('PaymentPage', () => {
       expect(new Headers(call[1].headers).get('Idempotency-Key')).toBe(attemptKey);
       expect(bodyOf(call)).toMatchObject({ mode: 'create', expectedTotal: 200000 });
     }
-    expect(JSON.parse(localStorage.getItem('pendingPayment'))).toMatchObject({ attemptKey, orderId: order.orderNumber, statusToken: 'status-proof' });
+    expect(JSON.parse(localStorage.getItem('pendingPayment'))).toMatchObject({
+      attemptKey, orderId: order.orderNumber, statusToken: 'status-proof',
+      customerId: user.id,
+      items: [{ productId: P1, quantity: 2 }]   // only these leave the cart once it is paid
+    });
   });
 
   test.each(['approved', 'rejected'])('a retry returning a %s order opens its status page instead of Payme', async status => {
@@ -317,7 +322,7 @@ describe('PaymentPage', () => {
 
   // The quote belongs to the current request (cart lines, user, checkout data)
   const deferred = () => { let resolve; const promise = new Promise(r => { resolve = r; }); return { promise, resolve }; };
-  const page = (u = user) => <UserContext.Provider value={{ user: u }}><PaymentPage checkoutData={{ ...checkoutData, quotedTotal: 200000 }} onNavigate={vi.fn()} /></UserContext.Provider>;
+  const page = () => <UserContext.Provider value={{ user }}><PaymentPage checkoutData={{ ...checkoutData, quotedTotal: 200000 }} onNavigate={vi.fn()} /></UserContext.Provider>;
   const quoteCalls = () => fetchMock.mock.calls.filter(c => bodyOf(c).mode === 'quote');
   const createCalls = () => fetchMock.mock.calls.filter(c => bodyOf(c).mode === 'create');
 
@@ -373,21 +378,6 @@ describe('PaymentPage', () => {
     expect(screen.getByRole('alert')).toHaveTextContent(/300\s?000/);
   });
 
-  test('another signed-in user: the quote is requested again and Payme waits for it', async () => {
-    const late = deferred();
-    fetchMock
-      .mockImplementationOnce(() => json(200, { quote: quote(200000) }))
-      .mockImplementationOnce(() => late.promise);
-    const view = render(page());
-    await waitFor(() => expect(screen.getByTestId('pay-button')).toBeEnabled());
-    view.rerender(page({ ...user, id: '00000000-0000-4000-8000-0000000000b2', telegramId: '777' }));
-    expect(screen.getByTestId('pay-button')).toBeDisabled();
-    expect(screen.getByTestId('payment-total')).toHaveTextContent('Hisoblanmoqda…');
-    await waitFor(() => expect(quoteCalls()).toHaveLength(2));
-    await act(async () => { late.resolve({ ok: true, status: 200, json: () => Promise.resolve({ quote: quote(200000) }) }); });
-    await waitFor(() => expect(screen.getByTestId('pay-button')).toBeEnabled());
-  });
-
   test('after TOTAL_MISMATCH and confirmation, 2 → 3 → 2 does not bring the create result back: Payme waits for the new answer', async () => {
     const back = deferred();
     fetchMock
@@ -425,5 +415,16 @@ describe('PaymentPage', () => {
     const pay = await waitForPayButton();
     await act(async () => { fireEvent.click(pay); });
     expect(bodyOf(createCalls()[1])).toMatchObject({ mode: 'create', expectedTotal: 220000 });
+  });
+
+  test.each([['his own payment', user.id], ["somebody else's payment", 'anna']])('empty cart, %s: the record is left to GlobalEffects', async (_name, customerId) => {
+    m.cart = [];
+    const saved = { orderId: 'ORD-1', paymentMethod: 'payme', customerId, timestamp: Date.now() };
+    localStorage.setItem('pendingPayment', JSON.stringify(saved));
+    const onNavigate = vi.fn();
+    renderPage(user, onNavigate);
+    await act(async () => {});
+    expect(onNavigate).not.toHaveBeenCalled();
+    expect(JSON.parse(localStorage.getItem('pendingPayment'))).toEqual(saved);
   });
 });

@@ -35,8 +35,8 @@ describe.skipIf(!enabled)('users protection (local)', () => {
     const body = await res.json();
     return { cookie: res.headers.get('set-cookie').split(';')[0], user: body.user };
   };
-  const call = async (path, { method = 'GET', cookie, body, headers = {} } = {}) => {
-    const res = await fetch(`${env.app}${path}`, { method, headers: { 'Content-Type': 'application/json', 'x-forwarded-for': ip(), ...(cookie ? { cookie } : {}), ...headers }, body: body === undefined ? undefined : JSON.stringify(body) });
+  const call = async (path, { method = 'GET', cookie, customer, body, headers = {} } = {}) => {
+    const res = await fetch(`${env.app}${path}`, { method, headers: { 'Content-Type': 'application/json', 'x-forwarded-for': ip(), ...(cookie ? { cookie } : {}), ...(customer && { 'x-ailem-customer': customer }), ...headers }, body: body === undefined ? undefined : JSON.stringify(body) });
     return { status: res.status, json: await res.json().catch(() => null) };
   };
   const bonus = async (id) => (await service.from('users').select('bonus_points').eq('id', id).single()).data.bonus_points;
@@ -141,7 +141,7 @@ describe.skipIf(!enabled)('users protection (local)', () => {
     expect(me.status).toBe(200);
     expect(me.json.user).toMatchObject({ id: A, telegram_id: Number(tgA), bonus_points: 1250 });
     const cart = [{ id: productId, productId, name: 'x', quantity: 2, price: 100000 }];
-    const p = await call('/api/me', { method: 'PATCH', cookie: cookieA, body: { cart, favorites: [productId], phone: '+998 90 123 45 67' } });
+    const p = await call('/api/me', { method: 'PATCH', cookie: cookieA, customer: A, body: { cart, expectedCartVersion: me.json.user.cart_version, favorites: [productId], phone: '+998 90 123 45 67' } });
     expect(p.status).toBe(200);
     expect(p.json.user).toMatchObject({ cart, favorites: [String(productId)], phone: '+998901234567' });
     // money / identity fields are refused, the row is unchanged
@@ -150,22 +150,41 @@ describe.skipIf(!enabled)('users protection (local)', () => {
     }
     expect(await bonus(A)).toBe(1250);
     // B cannot touch A: identity comes from the cookie, never from the body
-    await call('/api/me', { method: 'PATCH', cookie: cookieB, body: { cart: [] } });
+    const meB = (await call('/api/me', { cookie: cookieB })).json.user;
+    expect((await call('/api/me', { method: 'PATCH', cookie: cookieB, body: { cart: [], expectedCartVersion: meB.cart_version } })).status).toBe(200);
+    // a tab still showing B while A is signed in: refused, also when both carts are the same
+    await service.from('users').update({ cart }).eq('id', B);
+    const versionB = (await call('/api/me', { cookie: cookieB })).json.user.cart_version;
+    for (const more of [{}, { cartOperationId: `save:${tgA}` }]) {
+      expect(await call('/api/me', { method: 'PATCH', cookie: cookieA, body: { cart: [], expectedCartVersion: versionB, ...more } }))
+        .toMatchObject({ status: 409, json: { error: 'CART_CONFLICT' } });
+    }
+    expect(await call('/api/me', { method: 'PATCH', cookie: cookieA, body: { cart: [] } })).toMatchObject({ status: 400, json: { error: 'CART_VERSION_REQUIRED' } });
     expect((await call('/api/me', { cookie: cookieA })).json.user.cart).toEqual(cart);
+    // a page still showing A while B is signed in, or a page that does not say whose it is
+    const rowB = async () => (await service.from('users').select('favorites, phone, referred_by').eq('id', B).single()).data;
+    const beforeB = await rowB();
+    for (const body of [{ favorites: [productId] }, { guestFavorites: [productId] }, { phone: '+998900000009' }, { referredBy: 'x' }]) {
+      expect(await call('/api/me', { method: 'PATCH', cookie: cookieB, customer: A, body })).toMatchObject({ status: 409, json: { error: 'CUSTOMER_CHANGED' } });
+      expect(await call('/api/me', { method: 'PATCH', cookie: cookieB, body })).toMatchObject({ status: 400, json: { error: 'CUSTOMER_REQUIRED' } });
+    }
+    expect(await rowB()).toEqual(beforeB);
     // referredBy: set once, only to an existing code that is not one's own
     const codeA = me.json.user.referral_code;
-    expect((await call('/api/me', { method: 'PATCH', cookie: cookieB, body: { referredBy: 'no-such-code' } })).json.referralAttached).toBe(false);
+    expect((await call('/api/me', { method: 'PATCH', cookie: cookieB, customer: B, body: { referredBy: 'no-such-code' } })).json.referralAttached).toBe(false);
     expect((await call('/api/me', { cookie: cookieB })).json.user.referred_by).toBeNull();
-    const attach = () => call('/api/me', { method: 'PATCH', cookie: cookieB, body: { referredBy: codeA } });
+    const attach = () => call('/api/me', { method: 'PATCH', cookie: cookieB, customer: B, body: { referredBy: codeA } });
     const attempts = await Promise.all([attach(), attach()]);
     expect(attempts.map(response => response.json.referralAttached).sort()).toEqual([false, true]);
     expect((await call('/api/me', { cookie: cookieA })).json.user.referrals).toBe(1);
     expect((await attach()).json.referralAttached).toBe(false);
     expect((await call('/api/me', { cookie: cookieB })).json.user.referred_by).toBe(codeA);
-    await call('/api/me', { method: 'PATCH', cookie: cookieA, body: { referredBy: codeA } });
+    await call('/api/me', { method: 'PATCH', cookie: cookieA, customer: A, body: { referredBy: codeA } });
     expect((await call('/api/me', { cookie: cookieA })).json.user.referred_by).toBeNull();
-    // a forged cookie is a stranger
-    expect((await call('/api/me', { cookie: cookieA.replace(/.$/, c => (c === 'A' ? 'B' : 'A')) })).status).toBe(401);
+    // a forged cookie is a stranger. The first character of the signature is
+    // changed: two bits of the last one are unused, so changing it can leave
+    // the signature as it was
+    expect((await call('/api/me', { cookie: cookieA.replace(/\.(.)/, (_, c) => (c === 'A' ? '.B' : '.A')) })).status).toBe(401);
   });
 
   test('guest favorites extend the saved list with visible existing products only', async () => {
@@ -182,40 +201,64 @@ describe.skipIf(!enabled)('users protection (local)', () => {
       const legacy = visibilityFixtures.find(row => row.visible === null);
       const missing = crypto.randomUUID();
       const existing = crypto.randomUUID();
-      expect((await call('/api/me', { method: 'PATCH', cookie: cookieB, body: { favorites: [existing] } })).status).toBe(200);
+      expect((await call('/api/me', { method: 'PATCH', cookie: cookieB, customer: B, body: { favorites: [existing] } })).status).toBe(200);
       const body = { guestFavorites: [hidden.id, productId, existing, missing, legacy.id, productId] };
-      const merged = await call('/api/me', { method: 'PATCH', cookie: cookieB, body });
+      const merged = await call('/api/me', { method: 'PATCH', cookie: cookieB, customer: B, body });
       expect(merged.status).toBe(200);
       expect(merged.json.user.favorites).toEqual([existing, productId, legacy.id]);
-      expect((await call('/api/me', { method: 'PATCH', cookie: cookieB, body })).json.user.favorites).toEqual([existing, productId, legacy.id]);
+      expect((await call('/api/me', { method: 'PATCH', cookie: cookieB, customer: B, body })).json.user.favorites).toEqual([existing, productId, legacy.id]);
     } finally {
       await service.from('products').delete().in('id', visibilityFixtures.map(row => row.id));
     }
   });
 
+  test("S5 a page that shows A while the session is B's: no order, no bonus spent, no review", async () => {
+    await service.from('users').update({ bonus_points: 5000 }).in('id', [A, B]);
+    const body = { account: 'user', items: [{ productId, quantity: 1 }], delivery: { courier: "O'zi olib ketish", fullName: 'Sec Buyer', phone: '+998 90 000 00 05' }, useBonusPoints: true };
+    const send = (path, more, customer) => call(path, { method: 'POST', cookie: cookieB, customer, body: { ...body, ...more } });
+    const { total } = (await send('/api/orders', { mode: 'quote' }, B)).json.quote;
+    const count = async () => (await service.from('orders').select('id', { count: 'exact', head: true }).eq('user_id', B)).count;
+    const before = await count();
+    for (const [path, more] of [
+      ['/api/cart/quote'], ['/api/orders', { mode: 'quote' }], ['/api/orders', { mode: 'create', expectedTotal: total }],
+      ['/api/reviews', { productId, rating: 5, comment: 'Juda yaxshi mahsulot' }]
+    ]) {
+      expect(await send(path, more, A)).toMatchObject({ status: 409, json: { error: 'CUSTOMER_CHANGED' } });
+      expect(await send(path, more)).toMatchObject({ status: 400, json: { error: 'CUSTOMER_REQUIRED' } });
+    }
+    expect(await count()).toBe(before);
+    expect(await bonus(B)).toBe(5000);
+  });
+
   test('S5 orders: own list by session; status by ref — full for the owner, no delivery details for others', async () => {
     const req = { account: 'user', items: [{ productId, quantity: 1 }], delivery: { courier: "O'zi olib ketish", fullName: 'Sec Buyer', phone: '+998 90 000 00 05' }, useBonusPoints: false };
-    const post = async (b) => call('/api/orders', { method: 'POST', cookie: cookieA, body: b });
+    const post = async (b) => call('/api/orders', { method: 'POST', cookie: cookieA, customer: A, body: b });
     const q = (await post({ ...req, mode: 'quote' })).json.quote;
     const c = await post({ ...req, mode: 'create', expectedTotal: q.total });
     expect(c.status).toBe(201);
     const ref = c.json.order.orderNumber;
     orders.push(ref);
 
-    const mine = await call('/api/me/orders', { cookie: cookieA });
+    const mine = await call('/api/me/orders', { cookie: cookieA, customer: A });
     expect(mine.json.orders.map(o => o.order_number)).toContain(ref);
-    expect((await call('/api/me/orders', { cookie: cookieB })).json.orders.map(o => o.order_number)).not.toContain(ref);
+    expect((await call('/api/me/orders', { cookie: cookieB, customer: B })).json.orders.map(o => o.order_number)).not.toContain(ref);
     expect((await call('/api/me/orders')).status).toBe(401);
 
-    const own = await call(`/api/orders/status?ref=${ref}`, { cookie: cookieA });
+    const own = await call(`/api/orders/status?ref=${ref}`, { cookie: cookieA, customer: A });
     expect(own.status).toBe(200);
     expect(own.json.access).toBe('owner');
     expect(own.json.order.delivery_info).toMatchObject({ fullName: 'Sec Buyer' });
     expect(own.json.order).not.toHaveProperty('status_token_hash');
-    for (const cookie of [cookieB, undefined]) {
-      const other = await call(`/api/orders/status?ref=${ref}`, { cookie });
+    // the last two: A's session, but the page shows B or does not say whom it shows
+    for (const page of [{ cookie: cookieB, customer: B }, {}, { cookie: cookieA, customer: B }, { cookie: cookieA }]) {
+      const other = await call(`/api/orders/status?ref=${ref}`, page);
       expect(other.status).toBe(200);
       expect(other.json).toEqual({ access: 'public', order: { order_number: ref, status: 'pending' } });
+    }
+    for (const path of ['/api/me/orders', '/api/me/reviews', `/api/reviews/eligibility?productId=${productId}`]) {
+      expect(await call(path, { cookie: cookieA, customer: B })).toMatchObject({ status: 409, json: { error: 'CUSTOMER_CHANGED' } });
+      expect(await call(path, { cookie: cookieA })).toMatchObject({ status: 400, json: { error: 'CUSTOMER_REQUIRED' } });
+      expect((await call(path, { cookie: cookieA, customer: A })).status).toBe(200);
     }
 
     const token = c.json.order.statusToken;
@@ -228,12 +271,12 @@ describe.skipIf(!enabled)('users protection (local)', () => {
     expect(viaToken.json.order).not.toHaveProperty('delivery_info');
     expect((await call('/api/orders/status?ref=ORD-0-000')).status).toBe(404);
     const codeB = (await call('/api/me', { cookie: cookieB })).json.user.referral_code;
-    const attachA = () => call('/api/me', { method: 'PATCH', cookie: cookieA, body: { referredBy: codeB } });
+    const attachA = () => call('/api/me', { method: 'PATCH', cookie: cookieA, customer: A, body: { referredBy: codeB } });
     // A pending checkout does not count as a first purchase.
     expect((await attachA()).json.referralAttached).toBe(true);
     // Reset just the fixture's referral to exercise the same buyer after payment.
     expect((await service.from('users').update({ referred_by: null }).eq('id', A).select('id').single()).error).toBeNull();
-    const complete = await admin.rpc('admin_approve_order', { p_ref: ref });
+    const complete = await admin.rpc('admin_approve_order', { p_ref: ref, p_reason: 'Local test' });
     expect(complete.error).toBeNull();
     expect(complete.data.result).toBe('approved');
     expect((await attachA()).json.referralAttached).toBe(false);

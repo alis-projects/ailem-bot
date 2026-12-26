@@ -21,6 +21,8 @@ The `/admin` layout mounts `AdminDataProvider`, followed by the compatibility `A
 
 Key methods:
 - `updateOrderStatus(id, status)` — «Jo'natildi»/«Yetkazildi» only (approved → shipped → delivered), checked by the database via `admin_set_order_status` with the status the list shows; throws `.code` (`not_allowed` / `status_changed`) when refused; notifies the customer once. Payment, rejection and refunds use their own operations (`approveOrder`, `rejectOrder`, Payme, `confirmReturn`)
+- `approveOrder(id, reason)` — manual approval; the reason is required and journalled. Refused with `.code` `payment_open` while a Payme transaction is open (unless marked for review)
+- `undoApproval(id, reason)` — undoes a manual approval once, before shipping: stock and bonuses go back, the order becomes `rejected` (`guard-unpaid-order-approval.sql`)
 - `updateUserBonusPoints(userId, delta)` — delta is positive (add) or negative (deduct)
 - `refreshUsers()` — reload users from DB
 
@@ -46,9 +48,12 @@ User profile, favorites, bonus points.
 Shopping cart with variant support.
 
 - Cart item shape: `{ id, name, price, quantity, selectedColor, selectedSize, image, weight }`
-- Persistent in localStorage, synced to Supabase (debounced 500ms)
+- The cart lives in `src/utils/cartStore.js` (localStorage `cart` for a guest, `accountCart` for a signed-in customer), shared by all tabs; `CartContext` shows it and decides when to sync (500 ms after a change, on opening, on returning to the tab, when back online)
+- **The app changes the same account cart.** Every save names the version it is based on (`usersAPI.saveCart`, `expectedCartVersion`); on `CART_CONFLICT` the lines changed here are put on top of the current account cart. Never save the cart without a version and never add quantities up on a retry
+- Every save (`save:…`) and one-time change (`merge:…` guest cart at sign-in, `paid:…` taking out a paid order) carries a `cartOperationId`; the server applies each id once, so a lost answer cannot add quantities twice or bring back a deleted line
+- `syncFailed` / `leftOutLines` / `retrySync` — shown on the cart page
 - **Cart pricing**: cart lines keep the price at the time of adding. The server supplies current unit prices and totals via `POST /api/cart/quote`.
-- `clearCart()` — called from PaymentStatusPage **only** after order status = `'approved'`
+- `clearPaidOrder(orderNumber, items)` — called from PaymentStatusPage **only** after order status = `'approved'`; removes the paid quantities, keeps what was added since
 
 ## ToastContext
 

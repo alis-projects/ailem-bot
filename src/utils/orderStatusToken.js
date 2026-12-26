@@ -5,7 +5,9 @@
 // or app logs, not in Referer), and it is removed from the address bar on
 // arrival. In this tab it is kept in sessionStorage; in the same browser the
 // pendingPayment record (localStorage) also carries it, in case the payment
-// page drops the fragment.
+// page drops the fragment. A kept token serves only the customer it was kept
+// for: somebody else can sign in here. One that does not say whose it is (kept
+// before that was written down) is not used; the return link still works.
 import { loadFromLocalStorage } from './helpers';
 
 const TOKEN_RE = /^[A-Za-z0-9_-]{32,64}$/;
@@ -17,25 +19,27 @@ export function tokenFromHash(hash) {
   return t && TOKEN_RE.test(t) ? t : null;
 }
 
-// → { token, fromHash }
+const kept = (record, token) => (record?.customerId !== undefined && TOKEN_RE.test(String(token || '')) ? { token, customerId: record.customerId, fromHash: false } : null);
+
+// → { token, customerId, fromHash }; customerId: whom the token serves (null: a
+// guest). undefined for the link: it serves whoever opens it.
 export function readStatusToken(orderId) {
-  if (typeof window === 'undefined' || !orderId) return { token: null, fromHash: false };
+  const none = { token: null, customerId: undefined, fromHash: false };
+  if (typeof window === 'undefined' || !orderId) return none;
   const fromHash = tokenFromHash(window.location.hash);
-  if (fromHash) return { token: fromHash, fromHash: true };
+  if (fromHash) return { token: fromHash, customerId: undefined, fromHash: true };
   try {
-    const kept = sessionStorage.getItem(key(orderId));
-    if (kept && TOKEN_RE.test(kept)) return { token: kept, fromHash: false };
-  } catch { /* storage blocked */ }
+    const inTab = JSON.parse(sessionStorage.getItem(key(orderId)));
+    const found = kept(inTab, inTab?.token);
+    if (found) return found;
+  } catch { /* storage blocked, or a token kept before its customer was */ }
   const pending = loadFromLocalStorage('pendingPayment', null);
-  if (pending && String(pending.orderId) === String(orderId) && TOKEN_RE.test(String(pending.statusToken || ''))) {
-    return { token: pending.statusToken, fromHash: false };
-  }
-  return { token: null, fromHash: false };
+  return (String(pending?.orderId) === String(orderId) && kept(pending, pending.statusToken)) || none;
 }
 
-export function rememberStatusToken(orderId, token) {
-  if (!orderId || !token) return;
-  try { sessionStorage.setItem(key(orderId), token); } catch { /* storage blocked */ }
+export function rememberStatusToken(orderId, token, customerId) {
+  if (!orderId || !token || customerId === undefined) return;
+  try { sessionStorage.setItem(key(orderId), JSON.stringify({ token, customerId })); } catch { /* storage blocked */ }
 }
 
 // remove #… from the address bar without a navigation or a server request

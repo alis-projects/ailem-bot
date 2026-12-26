@@ -30,7 +30,7 @@ import { GET } from '../../app/api/reviews/eligibility/route';
 
 let n = 0;
 const call = async (productId = P) => {
-  const res = await GET(new Request(`http://localhost/api/reviews/eligibility?productId=${productId}`, { headers: { 'x-forwarded-for': `10.2.0.${++n % 250}` } }));
+  const res = await GET(new Request(`http://localhost/api/reviews/eligibility?productId=${productId}`, { headers: { 'x-forwarded-for': `10.2.0.${++n % 250}`, ...(m.sessionUser && { 'x-ailem-customer': m.sessionUser.id }) } }));
   return { status: res.status, cache: res.headers.get('cache-control'), body: await res.json() };
 };
 const order = (status, item) => ({ id: `o-${status}`, status, items: [item] });

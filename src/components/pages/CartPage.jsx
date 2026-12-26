@@ -17,7 +17,7 @@ import { useCartQuote, CALCULATING_LABEL } from '../../hooks/useCartQuote';
 const lineBlocks = (line) => Boolean(line) && line.status !== 'ok';
 
 const CartPage = ({ onNavigate }) => {
-  const { cartItems, updateQuantity, removeFromCart } = useCart();
+  const { cartItems, updateQuantity, removeFromCart, syncFailed, leftOutLines, retrySync } = useCart();
   const { products } = useContext(CatalogContext);
   const { toggleFavorite, isFavorite } = useContext(UserContext);
   const { addToCart } = useContext(CartContext);
@@ -110,6 +110,24 @@ const CartPage = ({ onNavigate }) => {
     </div>
   );
 
+  const syncBlock = (syncFailed || leftOutLines > 0) && (
+    <div className="space-y-2">
+      {syncFailed && (
+        <div role="alert" className="bg-yellow-50 border border-yellow-300 text-yellow-900 rounded-xl p-4 text-sm">
+          Savatdagi o'zgarishlar hisobingizga saqlanmadi. Ular shu brauzerda turibdi.
+          <button type="button" onClick={retrySync} className="block mt-2 font-semibold underline">
+            Qayta urinish
+          </button>
+        </div>
+      )}
+      {leftOutLines > 0 && (
+        <p role="note" className="bg-yellow-50 border border-yellow-300 text-yellow-900 rounded-xl p-4 text-sm">
+          {`Savatga 50 tagacha mahsulot turi sig'adi. Kirishdan oldin tanlangan ${leftOutLines} ta mahsulot qo'shilmadi: joy bo'shasa, qo'shiladi.`}
+        </p>
+      )}
+    </div>
+  );
+
   // A failed quote is shown with a retry for ANY non-empty cart — also when
   // the browser catalog hides every line (it may be stale; the retry can
   // bring them back)
@@ -127,6 +145,7 @@ const CartPage = ({ onNavigate }) => {
   if (visibleCartItems.length === 0) {
     return (
       <div className="pb-20 lg:pb-8">
+        {syncBlock && <div className="px-4 pt-4">{syncBlock}</div>}
         {unavailableBlock && <div className="px-4 pt-4">{unavailableBlock}</div>}
         {quoteErrorBlock && <div className="px-4 pt-4">{quoteErrorBlock}</div>}
         {unconfirmed && !quoteErrorBlock && (
@@ -178,6 +197,7 @@ const CartPage = ({ onNavigate }) => {
       <div className="px-4 py-4 lg:flex lg:gap-8 lg:items-start">
         {/* Cart Items */}
         <div className="space-y-4 mb-6 lg:flex-1 lg:mb-0">
+          {syncBlock}
           {unavailableBlock}
           {quoteErrorBlock}
           {visibleCartItems.map((item) => {

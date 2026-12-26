@@ -215,11 +215,11 @@ describe.skipIf(!enabled)('local stack: permanent variant ids', () => {
   test('admin manual approval of an id order deducts exactly that variant once', async () => {
     const o = await createViaApi([{ productId: A.id, variantId: idQoraA, quantity: 2 }]);
     const before = await vstock(A.id, idQoraA);
-    const { data, error } = await admin.rpc('admin_approve_order', { p_ref: o.n });
+    const { data, error } = await admin.rpc('admin_approve_order', { p_ref: o.n, p_reason: 'Local test' });
     expect(error).toBeNull();
     expect(data.result).toBe('approved');
     expect(await vstock(A.id, idQoraA)).toBe(before - 2);
-    expect((await admin.rpc('admin_approve_order', { p_ref: o.n })).data.result).toBe('already_fulfilled');
+    expect((await admin.rpc('admin_approve_order', { p_ref: o.n, p_reason: 'Local test' })).data.result).toBe('already_fulfilled');
     expect(await vstock(A.id, idQoraA)).toBe(before - 2);
   });
 
@@ -236,7 +236,7 @@ describe.skipIf(!enabled)('local stack: permanent variant ids', () => {
     const bad = await rawOrder([{ productId: A.id, variantId: idOqB, color: 'Oq', size: 'Katta', quantity: 1 }]);
     expect((await create(bad)).error?.code).toBe(-31052);
     const bad2 = await rawOrder([{ productId: A.id, variantId: unknown, color: 'Qora', size: 'Katta', quantity: 1 }]);
-    expect((await admin.rpc('admin_approve_order', { p_ref: bad2.n })).data).toMatchObject({ result: 'insufficient_stock', items: [{ reason: 'variant not found' }] });
+    expect((await admin.rpc('admin_approve_order', { p_ref: bad2.n, p_reason: 'Local test' })).data).toMatchObject({ result: 'insufficient_stock', items: [{ reason: 'variant not found' }] });
     expect(await stocks(A.id)).toEqual(beforeA);
     expect(await stocks(B.id)).toEqual(beforeB);
   });

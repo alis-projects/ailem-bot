@@ -17,6 +17,7 @@
 import crypto from 'crypto';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { createClient } from '@supabase/supabase-js';
+import { pageOf } from './helpers/customerPage';
 
 const env = {
   app: process.env.LOCAL_APP_URL,
@@ -48,7 +49,7 @@ describe.skipIf(!enabled)('local stack: server-priced, session-bound customer or
   const api = async (body, sessionCookie = cookie) => {
     const res = await fetch(`${env.app}/api/orders`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-forwarded-for': clientIp(), ...(sessionCookie ? { cookie: sessionCookie } : {}) },
+      headers: { 'Content-Type': 'application/json', 'x-forwarded-for': clientIp(), ...pageOf(sessionCookie) },
       body: JSON.stringify(body)
     });
     const json = await res.json();
@@ -416,7 +417,7 @@ describe.skipIf(!enabled)('local stack: server-priced, session-bound customer or
     expect(findErr).toBeNull();
     expect(found).toHaveLength(1);
     expect((await admin.from('orders').update({ status: 'approved' }).eq('id', found[0].id)).error?.message).toBe('order_status_transition');
-    expect((await admin.rpc('admin_approve_order', { p_ref: guestOrder.orderNumber })).data?.result).toBe('approved');
+    expect((await admin.rpc('admin_approve_order', { p_ref: guestOrder.orderNumber, p_reason: 'Local test' })).data?.result).toBe('approved');
     expect((await admin.rpc('admin_set_order_status', { p_ref: guestOrder.orderNumber, p_expected: 'approved', p_status: 'shipped' })).data?.result).toBe('ok');
     expect((await row(guestOrder.orderNumber)).status).toBe('shipped');
     // bonusOrder is PAID (scenario A): rejecting it is refused both ways — a

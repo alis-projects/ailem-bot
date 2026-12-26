@@ -14,7 +14,7 @@ import { useOrderDetails } from './orders/useOrderDetails';
 import { useOrderFilters } from './orders/useOrderFilters';
 
 const OrdersSection = ({ onImageClick, focusOrderId = null, onFocusOrderHandled }) => {
-  const { orders, approveOrder, rejectOrder, updateOrderStatus, loadAllData, confirmReturn, getBonusRecords, getOrderEvents } = useContext(AdminContext);
+  const { orders, approveOrder, undoApproval, rejectOrder, updateOrderStatus, loadAllData, confirmReturn, getBonusRecords, getOrderEvents } = useContext(AdminContext);
   const toast = useToast();
   const confirm = useConfirm();
   const filters = useOrderFilters(orders);
@@ -22,7 +22,7 @@ const OrdersSection = ({ onImageClick, focusOrderId = null, onFocusOrderHandled 
   const { selectedOrder, setSelectedOrder, bonusRecords, statusEvents } = useOrderDetails({
     orders, focusOrderId, onFocusOrderHandled, getBonusRecords, getOrderEvents
   });
-  const actions = createOrderActions({ orders, approveOrder, rejectOrder, updateOrderStatus, confirmReturn, confirm, toast });
+  const actions = createOrderActions({ orders, approveOrder, undoApproval, rejectOrder, updateOrderStatus, confirmReturn, confirm, toast });
   const bulk = useBulkOrderActions({
     orders, filteredOrders, approveOrder, rejectOrder, updateOrderStatus, notifyReferrer: actions.notifyReferrer, confirm, toast
   });

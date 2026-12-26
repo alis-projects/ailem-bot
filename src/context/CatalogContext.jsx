@@ -32,7 +32,7 @@ export function StorefrontCatalogProvider({ children }) {
     }
     let cancelled = false;
     setOwnReviews({ userId, reviews: [] });
-    reviewsAPI.getMine().then(reviews => {
+    reviewsAPI.getMine(userId).then(reviews => {
       if (!cancelled) {
         setOwnReviews(previous => {
           const current = previous?.userId === userId ? previous.reviews : [];
@@ -46,6 +46,7 @@ export function StorefrontCatalogProvider({ children }) {
 
   const addReview = async (productId, review) => {
     const created = await reviewsAPI.submit({
+      customerId: userId,
       productId,
       orderId: review.orderId || null,
       rating: review.rating,

@@ -3,6 +3,8 @@
  * Generates printable packing slips for warehouse staff to collect and pack items
  */
 
+import { html, PRINT_CSP } from './safeHtml';
+
 /**
  * Generate and print packing slip for a single order
  */
@@ -15,7 +17,7 @@ export function printPackingSlip(order) {
     return;
   }
 
-  printWindow.document.write(slipHTML);
+  printWindow.document.write(String(slipHTML));
   printWindow.document.close();
 
   // Wait for content to load before printing
@@ -35,16 +37,17 @@ export function printMultiplePackingSlips(orders) {
 
   const allSlips = orders.map((order, index) => {
     const pageBreak = index < orders.length - 1
-      ? '<div style="page-break-after: always;"></div>'
+      ? html`<div style="page-break-after: always;"></div>`
       : '';
-    return generatePackingSlipHTML(order, false) + pageBreak;
-  }).join('');
+    return html`${generatePackingSlipHTML(order, false)}${pageBreak}`;
+  });
 
-  const fullHTML = `
+  const fullHTML = html`
     <!DOCTYPE html>
     <html>
     <head>
       <meta charset="UTF-8">
+      ${PRINT_CSP}
       <title>Packing Slips</title>
       ${getStyles()}
     </head>
@@ -61,7 +64,7 @@ export function printMultiplePackingSlips(orders) {
     return;
   }
 
-  printWindow.document.write(fullHTML);
+  printWindow.document.write(String(fullHTML));
   printWindow.document.close();
 
   setTimeout(() => {
@@ -79,7 +82,7 @@ function generatePackingSlipHTML(order, includeDocType = true) {
   // Calculate totals
   const totalItems = items.reduce((sum, item) => sum + (item.quantity || 0), 0);
 
-  const slip = `
+  const slip = html`
     <div class="packing-slip">
       <div class="header">
         <div class="header-left">
@@ -114,7 +117,7 @@ function generatePackingSlipHTML(order, includeDocType = true) {
             if (item.size) variantInfo.push(item.size);
             const variant = variantInfo.length > 0 ? variantInfo.join(', ') : '-';
 
-            return `
+            return html`
               <tr>
                 <td class="col-no">${index + 1}</td>
                 <td class="col-product">${item.productName || item.name || 'N/A'}</td>
@@ -123,7 +126,7 @@ function generatePackingSlipHTML(order, includeDocType = true) {
                 <td class="col-check"></td>
               </tr>
             `;
-          }).join('')}
+          })}
         </tbody>
         <tfoot>
           <tr>
@@ -157,11 +160,12 @@ function generatePackingSlipHTML(order, includeDocType = true) {
   `;
 
   if (includeDocType) {
-    return `
+    return html`
       <!DOCTYPE html>
       <html>
       <head>
         <meta charset="UTF-8">
+        ${PRINT_CSP}
         <title>Packing Slip #${order.id}</title>
         ${getStyles()}
       </head>
@@ -179,7 +183,7 @@ function generatePackingSlipHTML(order, includeDocType = true) {
  * Get CSS styles for packing slip
  */
 function getStyles() {
-  return `
+  return html`
     <style>
       * {
         margin: 0;

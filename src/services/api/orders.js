@@ -123,10 +123,15 @@ export const ordersAPI = {
   // ---- Own-data reads for anon/customer contexts (RLS blocks blanket SELECT) ----
 
   // The signed-in customer's own orders, through the server (/api/me/orders).
-  async getUserOrdersSelf() {
-    const res = await fetch('/api/me/orders', { credentials: 'same-origin', cache: 'no-store' });
+  // customerId: whose page this is; the server refuses (CUSTOMER_CHANGED) when
+  // somebody else is signed in now.
+  async getUserOrdersSelf(customerId) {
+    const res = await fetch('/api/me/orders', { credentials: 'same-origin', cache: 'no-store', headers: { 'X-Ailem-Customer': customerId } });
     if (res.status === 401) return [];
-    if (!res.ok) throw new Error(`me/orders: ${res.status}`);
+    if (!res.ok) {
+      const { error } = await res.json().catch(() => ({}));
+      throw Object.assign(new Error(`me/orders: ${res.status}`), { code: error });
+    }
     const { orders } = await res.json();
     return (orders || []).map(order => this._mapOrderFromDB(order));
   },
@@ -136,11 +141,13 @@ export const ordersAPI = {
   // amounts to whoever has the order's status token (handed out when the
   // order was created, also in the Payme return link), and to anyone else
   // only the order number and status. → mapped order + .access
-  async getSelfByRef(ref, statusToken = null) {
+  // customerId: whose page this is (null for a guest); the owner's session
+  // counts only when it is the same customer.
+  async getSelfByRef(ref, statusToken = null, customerId = null) {
     const res = await fetch(`/api/orders/status?ref=${encodeURIComponent(String(ref))}`, {
       credentials: 'same-origin',
       cache: 'no-store',
-      headers: statusToken ? { 'x-order-token': statusToken } : {}
+      headers: { ...(statusToken && { 'x-order-token': statusToken }), ...(customerId && { 'X-Ailem-Customer': customerId }) }
     });
     if (res.status === 404) throw new Error(`Order not found: ${ref}`);
     if (!res.ok) throw new Error(`orders/status: ${res.status}`);
@@ -207,10 +214,11 @@ export const ordersAPI = {
     return this._mapOrderFromDB({ ...dbOrder, created_at: new Date().toISOString() });
   },
 
-  // Admin approval in one DB transaction (supabase-migrations/add-admin-approve-order.sql).
-  // ref: order UUID or order number. Returns the function result object.
-  async approveAsAdmin(ref) {
-    const { data, error } = await supabase.rpc('admin_approve_order', { p_ref: String(ref) });
+  // Admin approval in one DB transaction (supabase-migrations/guard-unpaid-order-approval.sql).
+  // ref: order UUID or order number; reason: why it is approved without an
+  // online payment (journal). Returns the function result object.
+  async approveAsAdmin(ref, reason) {
+    const { data, error } = await supabase.rpc('admin_approve_order', { p_ref: String(ref), p_reason: reason });
     if (error) throw error;
     if (data?.result === 'approved') {
       try {
@@ -226,6 +234,14 @@ export const ordersAPI = {
         console.error('Inventory alert dispatch failed:', error);
       }
     }
+    return data;
+  },
+
+  // Undo of a manual approval before shipping (admin_undo_approval): stock and
+  // bonuses go back once, the order becomes 'rejected'. Returns the result.
+  async undoApproval(ref, reason) {
+    const { data, error } = await supabase.rpc('admin_undo_approval', { p_ref: String(ref), p_reason: reason });
+    if (error) throw error;
     return data;
   },
 

@@ -8,6 +8,7 @@ import crypto from 'crypto';
 import { deflateSync } from 'zlib';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { createClient } from '@supabase/supabase-js';
+import { pageOf } from './helpers/customerPage';
 
 const env = {
   app: process.env.LOCAL_APP_URL, url: process.env.LOCAL_DB_URL, anon: process.env.LOCAL_DB_ANON_KEY,
@@ -54,11 +55,11 @@ describe.skipIf(!enabled)('local stack: review photos through the server', () =>
     const form = new FormData();
     form.append('productId', product);
     form.append('file', new Blob([bytes], { type }), name);
-    const res = await fetch(`${env.app}/api/review-photos`, { method: 'POST', headers: { 'x-forwarded-for': ip(), ...(who ? { cookie: cookies[who] } : {}) }, body: form });
+    const res = await fetch(`${env.app}/api/review-photos`, { method: 'POST', headers: { 'x-forwarded-for': ip(), ...pageOf(cookies[who]) }, body: form });
     return { status: res.status, body: await res.json().catch(() => null) };
   };
   const review = async (who, body) => {
-    const res = await fetch(`${env.app}/api/reviews`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-forwarded-for': ip(), cookie: cookies[who] }, body: JSON.stringify(body) });
+    const res = await fetch(`${env.app}/api/reviews`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-forwarded-for': ip(), ...pageOf(cookies[who]) }, body: JSON.stringify(body) });
     const json = await res.json().catch(() => null);
     if (json?.review?.id) reviews.push(json.review.id);
     return { status: res.status, body: json };
@@ -233,7 +234,7 @@ describe.skipIf(!enabled)('local stack: review photos through the server', () =>
     });
     const res = await fetch(`${env.app}/api/review-photos`, {
       method: 'POST', duplex: 'half', body,
-      headers: { 'content-type': 'multipart/form-data; boundary=x', 'x-forwarded-for': ip(), cookie: cookies.a }
+      headers: { 'content-type': 'multipart/form-data; boundary=x', 'x-forwarded-for': ip(), ...pageOf(cookies.a) }
     });
     expect(res.status).toBe(413);
     // a stranger's body is not read at all

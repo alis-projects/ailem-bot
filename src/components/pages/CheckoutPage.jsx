@@ -7,7 +7,7 @@ import { PickupPointsContext } from '../../context/PickupPointsContext';
 import { formatPrice } from '../../utils/helpers';
 import { useBackButton } from '../../hooks/useBackButton';
 import CustomDropdown from '../common/CustomDropdown';
-import { usersAPI, checkoutAccount, checkoutItems } from '../../services/api';
+import { usersAPI, checkoutAccount, checkoutCustomer, checkoutItems } from '../../services/api';
 import { useCartQuote, CALCULATING_LABEL } from '../../hooks/useCartQuote';
 import { useToast } from '../../context/ToastContext';
 import {
@@ -59,7 +59,14 @@ const TASHKENT_DISTRICTS = [
   'Olmazor'
 ];
 
+// What is typed here belongs to one customer: a sign-in as somebody else (in
+// another tab) starts an empty form
 const CheckoutPage = ({ onNavigate }) => {
+  const { user } = useContext(UserContext);
+  return <CustomerCheckout key={checkoutCustomer(user)} onNavigate={onNavigate} />;
+};
+
+const CustomerCheckout = ({ onNavigate }) => {
   const { cartItems } = useCart();
   const { user } = useContext(UserContext);
   const toast = useToast();
@@ -196,6 +203,7 @@ const CheckoutPage = ({ onNavigate }) => {
       : { courier: pickupCourier };
   const quoteRequest = cartItems.length === 0 ? null : {
     account,
+    ...(account === 'user' && { customerId: user.id }),
     items: checkoutItems(cartItems),
     ...(quoteDelivery ? { delivery: quoteDelivery } : {}),
     useBonusPoints: account === 'user' && useBonusPoints
@@ -273,7 +281,7 @@ const CheckoutPage = ({ onNavigate }) => {
       const cleanPhone = formData.phone.replace(/\s/g, ''); // Remove spaces
       if (!user.phone || user.phone !== cleanPhone) {
         try {
-          await usersAPI.updateSelf({ phone: cleanPhone });
+          await usersAPI.updateSelf({ phone: cleanPhone }, { customerId: user.id });
           console.log('✅ Phone number saved to user profile');
         } catch (error) {
           console.error('❌ Failed to save phone number:', error);
@@ -337,6 +345,7 @@ const CheckoutPage = ({ onNavigate }) => {
         subtotal: quote.subtotal,
         deliveryFee: quote.delivery.fee,
         total: quote.total,
+        customerId: checkoutCustomer(user), // PaymentPage uses this only for the same customer
         // A new checkout starts a new attempt; a reload on /payment reuses it.
         attemptKey: crypto.randomUUID(),
         // the amount the buyer saw here; PaymentPage asks again if it changes
@@ -675,7 +684,7 @@ const CheckoutPage = ({ onNavigate }) => {
             {!pending && quoteError && (
               <div role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">
                 Summani hisoblab bo'lmadi: {quoteError.message}
-                {quoteError.code === 'SESSION_REQUIRED' ? (
+                {['SESSION_REQUIRED', 'CUSTOMER_CHANGED'].includes(quoteError.code) ? (
                   <button type="button" onClick={() => onNavigate('login')} className="block mt-2 font-semibold underline">
                     Telegram orqali kirish
                   </button>

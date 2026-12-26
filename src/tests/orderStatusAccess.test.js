@@ -26,9 +26,10 @@ const ORDER = {
   status_token_hash: tok.hash
 };
 let n = 0;
-const call = async ({ ref = ORDER.order_number, token } = {}) => {
+const call = async ({ ref = ORDER.order_number, token, shown } = {}) => {
   const headers = { 'x-forwarded-for': `10.1.0.${++n % 250}` };
   if (token !== undefined) headers['x-order-token'] = token;
+  if (shown) headers['x-ailem-customer'] = shown; // the customer the page shows
   const res = await GET(new Request(`http://localhost/api/orders/status?ref=${encodeURIComponent(ref)}`, { headers }));
   return { status: res.status, cache: res.headers.get('cache-control'), body: await res.json() };
 };
@@ -75,7 +76,7 @@ describe('GET /api/orders/status', () => {
   test('the signed-in owner: whole order, never the token hash', async () => {
     m.row = { ...ORDER, user_id: 'u-1' };
     m.sessionUser = { id: 'u-1' };
-    const r = await call();
+    const r = await call({ shown: 'u-1' });
     expect(r.body.access).toBe('owner');
     expect(r.body.order).toMatchObject({ id: ORDER.id, total: 200000, delivery_info: ORDER.delivery_info });
     expect(r.body.order.status_token_hash).toBeUndefined();
@@ -84,7 +85,7 @@ describe('GET /api/orders/status', () => {
   test('another signed-in customer: number and status only', async () => {
     m.row = { ...ORDER, user_id: 'u-1' };
     m.sessionUser = { id: 'u-2' };
-    expect((await call()).body.access).toBe('public');
+    expect((await call({ shown: 'u-2' })).body.access).toBe('public');
   });
 
   test('unknown or malformed ref → 404', async () => {

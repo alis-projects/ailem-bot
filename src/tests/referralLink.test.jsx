@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   toast: { success: vi.fn() },
   params: new URLSearchParams()
 }));
+vi.mock('../hooks/useCart', () => ({ useCart: () => ({ clearPaidOrder: vi.fn() }) }));
 vi.mock('next/navigation', () => ({
   useRouter: () => mocks.router,
   useSearchParams: () => mocks.params

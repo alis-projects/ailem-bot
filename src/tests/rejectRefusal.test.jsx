@@ -26,15 +26,16 @@ const RETURNING = { status: 'return_pending', paymentMethod: 'payme', paymeState
 
 const PAYME_TEXT = (label) => `Buyurtma holati: ${label}. To'lov Payme orqali tasdiqlangan, uni rad etib bo'lmaydi. Pulni qaytarish uchun Payme Business kabinetini oching — Ailem qaytarish natijasini o'zi qayta ishlaydi (ombor va bonuslar). Holat o'zgartirilmadi.`;
 const NOT_AVAILABLE = (label) => `Buyurtma holati: ${label}. Naqd yoki qo'lda to'langan buyurtmani admin paneldan qaytarish hozircha mavjud emas. Holat o'zgartirilmadi.`;
+const UNDO = "Buyurtma holati: Tasdiqlangan. Buyurtmani admin tasdiqlagan. Qaytarish uchun «Tasdiqni bekor qilish» ni bosing. Holat o'zgartirilmadi.";
 
 describe('message by case', () => {
   test('Payme payment confirmed → Payme Business cabinet', () => {
     expect(rejectRefusalMessage({ code: 'already_processed', status: 'approved' }, PAYME_PAID)).toBe(PAYME_TEXT('Tasdiqlangan'));
     expect(rejectRefusalMessage({ code: 'already_processed', status: 'shipped' }, PAYME_SHIPPED)).toBe(PAYME_TEXT("Jo'natilgan"));
   });
-  test('cash / manual / admin-approved without a Payme confirmation → not available yet', () => {
+  test('cash → not available yet; approved by an admin without a Payme confirmation → undo', () => {
     expect(rejectRefusalMessage({ code: 'already_processed', status: 'completed' }, CASH)).toBe(NOT_AVAILABLE('Bajarilgan'));
-    expect(rejectRefusalMessage({ code: 'already_processed', status: 'approved' }, MANUAL)).toBe(NOT_AVAILABLE('Tasdiqlangan'));
+    expect(rejectRefusalMessage({ code: 'already_processed', status: 'approved' }, MANUAL)).toBe(UNDO);
     expect(rejectRefusalMessage({ code: 'already_processed', status: 'approved' }, SCREENSHOT)).toBe(NOT_AVAILABLE('Tasdiqlangan'));
   });
   test('refund already started / finished → current status', () => {
@@ -60,6 +61,6 @@ describe('in «Buyurtmalar»: the list was stale, the order is reloaded after th
     return m.toast.error.mock.calls.at(-1)[0];
   };
   test('paid through Payme meanwhile', async () => { expect(await run(PAYME_PAID)).toBe(PAYME_TEXT('Tasdiqlangan')); });
-  test('approved manually meanwhile', async () => { expect(await run(MANUAL)).toBe(NOT_AVAILABLE('Tasdiqlangan')); });
+  test('approved manually meanwhile', async () => { expect(await run(MANUAL)).toBe(UNDO); });
   test('refunded meanwhile', async () => { expect(await run(REFUNDED)).toContain('Buyurtma holati: Qaytarilgan. Pul qaytarish allaqachon'); });
 });

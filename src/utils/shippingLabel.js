@@ -1,6 +1,8 @@
 // Shipping Label Generator
 // Creates printable HTML shipping labels for orders
 
+import { html, PRINT_CSP } from './safeHtml';
+
 /**
  * Calculate total weight of order items
  */
@@ -22,7 +24,7 @@ export function printShippingLabel(order) {
   const labelHTML = generateLabelHTML(order);
 
   const printWindow = window.open('', '_blank', 'width=400,height=600');
-  printWindow.document.write(labelHTML);
+  printWindow.document.write(String(labelHTML));
   printWindow.document.close();
 
   // Auto-print after a short delay to ensure rendering
@@ -42,17 +44,18 @@ export function printMultipleLabels(orders) {
 
   const allLabels = orders.map((order, index) => {
     const pageBreak = index < orders.length - 1
-      ? '<div style="page-break-after: always;"></div>'
+      ? html`<div style="page-break-after: always;"></div>`
       : '';
-    return generateLabelHTML(order, false) + pageBreak;
-  }).join('');
+    return html`${generateLabelHTML(order, false)}${pageBreak}`;
+  });
 
   const printWindow = window.open('', '_blank', 'width=400,height=600');
-  printWindow.document.write(`
+  printWindow.document.write(String(html`
     <!DOCTYPE html>
     <html>
     <head>
       <meta charset="UTF-8">
+      ${PRINT_CSP}
       <title>Shipping Labels</title>
       ${getStyles()}
     </head>
@@ -60,7 +63,7 @@ export function printMultipleLabels(orders) {
       ${allLabels}
     </body>
     </html>
-  `);
+  `));
   printWindow.document.close();
 
   setTimeout(() => {
@@ -127,7 +130,7 @@ function generateLabelHTML(order, includeDocType = true) {
     address += deliveryInfo.city;
   }
 
-  const label = `
+  const label = html`
     <div class="label">
       <div class="header">
         <div class="header-center">
@@ -176,11 +179,12 @@ function generateLabelHTML(order, includeDocType = true) {
   `;
 
   if (includeDocType) {
-    return `
+    return html`
       <!DOCTYPE html>
       <html>
       <head>
         <meta charset="UTF-8">
+        ${PRINT_CSP}
         <title>Shipping Label #${order.id}</title>
         ${getStyles()}
       </head>
@@ -198,7 +202,7 @@ function generateLabelHTML(order, includeDocType = true) {
  * Get CSS styles for the label
  */
 function getStyles() {
-  return `
+  return html`
     <style>
       * {
         margin: 0;

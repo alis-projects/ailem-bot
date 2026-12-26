@@ -5,6 +5,7 @@
 import crypto from 'crypto';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { createClient } from '@supabase/supabase-js';
+import { pageOf } from './helpers/customerPage';
 
 const env = {
   app: process.env.LOCAL_APP_URL, url: process.env.LOCAL_DB_URL, anon: process.env.LOCAL_DB_ANON_KEY,
@@ -24,7 +25,7 @@ describe.skipIf(!enabled)('order status transitions (local)', () => {
   let n = 0;
   const ip = () => `10.93.${Math.floor(++n / 250) % 250}.${n % 250}`;
   const api = async (body) => {
-    const res = await fetch(`${env.app}/api/orders`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-forwarded-for': ip(), cookie }, body: JSON.stringify(body) });
+    const res = await fetch(`${env.app}/api/orders`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-forwarded-for': ip(), ...pageOf(cookie) }, body: JSON.stringify(body) });
     const json = await res.json();
     if (res.status === 201) created.push(json.order.orderNumber);
     return json;
@@ -113,7 +114,7 @@ describe.skipIf(!enabled)('order status transitions (local)', () => {
   test('T2 manual payment: pending → admin_approve_order → shipped → delivered', async () => {
     await refill();
     const o = await order(1, false);
-    expect((await admin.rpc('admin_approve_order', { p_ref: o.ref })).data.result).toBe('approved');
+    expect((await admin.rpc('admin_approve_order', { p_ref: o.ref, p_reason: 'Local test' })).data.result).toBe('approved');
     const s0 = await snap(o.ref);
     expect(await set(o.ref, 'approved', 'shipped')).toMatchObject({ result: 'ok' });
     expect(await set(o.ref, 'shipped', 'delivered')).toMatchObject({ result: 'ok' });

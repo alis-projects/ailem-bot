@@ -198,10 +198,11 @@ PaymentPage:
   ↓ user completes / cancels
 PaymentStatusPage:
   4. Poll order status every 3s (up to 6 times)
-  5. On 'approved': clearCart() + redirect (bonus reservation is settled by the DB trigger, not the browser)
+  5. On 'approved': clearPaidOrder() (only the paid lines) + redirect (bonus reservation is settled by the DB trigger, not the browser)
   6. On 'rejected': show failure, cart stays intact
 ```
-**Rule**: Never call `clearCart()` in `PaymentPage`. Bonus points are never changed by the browser: they are reserved on the server when the order is created, spent once on payment/approval and released on reject/cancel/expiry (`supabase-migrations/add-order-bonus-reservation.sql`). Stock works the same way from Payme CreateTransaction: `orders.stock_reservation` held → consumed on payment/approval (never deducted twice) or → released (returned) on reject/cancel (`supabase-migrations/add-stock-reservation.sql`).
+**Whose cart**: `pendingPayment` names the customer who started the payment. The paid lines leave the cart only after `approved` and only while that customer is shown (`isPaidBy`, `src/utils/ownPayment.js`); if the payer is unknown, the cart stays. The record waits for the payer: nobody else is redirected to that order, and its status token serves only that customer. A record without `customerId` (from an older release) is no proof: no redirect until the server answers `access: owner` to a request without the token, and its token is never used. The payer's opened status page marks the record (`openedBy`: no more redirects); only `GlobalEffects` acts on the record: it asks the server on load and on every navigation, takes the paid lines out and removes the record once the order is no longer `pending`, or after an hour. So leaving that page early, or a late confirmation, does not keep the paid lines in the cart. The return link itself (`#t=`) works for whoever opens it.
+**Rule**: Never call `clearPaidOrder()` in `PaymentPage`. Bonus points are never changed by the browser: they are reserved on the server when the order is created, spent once on payment/approval and released on reject/cancel/expiry (`supabase-migrations/add-order-bonus-reservation.sql`). Stock works the same way from Payme CreateTransaction: `orders.stock_reservation` held → consumed on payment/approval (never deducted twice) or → released (returned) on reject/cancel (`supabase-migrations/add-stock-reservation.sql`).
 
 ### Hidden Products Filter
 ```javascript
@@ -294,9 +295,12 @@ https://api.telegram.org/bot{TOKEN}/setWebhook?url=https://www.ailem.uz/api/supp
 | `/api/support/message` | POST | Send user message + forward to Telegram |
 | `/api/support/messages` | GET | Poll messages by session_id |
 | `/api/support/webhook` | POST | Receive Telegram replies from admin |
-| `/api/me` | GET/PATCH | Signed-in customer's own row (session cookie); PATCH only cart / favorites / phone / referredBy |
+| `/api/me` | GET/PATCH | Signed-in customer's own row (session cookie); PATCH only cart / favorites / phone / referredBy. From a browser, everything but the cart needs the header `X-Ailem-Customer` = the customer the page shows (`usersAPI.updateSelf(fields, { customerId })`): 409 `CUSTOMER_CHANGED` if somebody else is signed in now, 400 `CUSTOMER_REQUIRED` without it. `cart` needs `expectedCartVersion` (= `user.cart_version` last seen; it belongs to one customer): without it 400 `CART_VERSION_REQUIRED`, 409 `CART_CONFLICT` if the cart or the signed-in customer changed since (RPC `update_customer_cart`). With `cartOperationId` (guest cart merge, paid order cleanup) the save happens once per id (RPC `apply_customer_cart_operation`), `cartOperationApplied: false` if it already had |
+| `/api/orders/cancel` | POST | Buyer cancels an unpaid order `{ ref }` (session or `x-order-token`); one transaction in RPC `cancel_unpaid_customer_order` → `rejected`, bonus released by the trigger; 409 `PAYMENT_IN_PROGRESS` once Payme/Click has started |
 | `/api/me/orders` | GET | Signed-in customer's own orders |
 | `/api/orders/status` | GET | Order status by ref: owner gets the full order, others only status fields (no delivery details) |
+
+**Whose page is this? (`src/lib/http/customerOwner.js`)** All tabs share one session cookie, so a page can still show one customer while the session belongs to another. `/api/me` (PATCH), `/api/orders` and `/api/cart/quote` with a signed-in buyer, `/api/reviews` and `/api/review-photos` compare the header `X-Ailem-Customer` (the customer the page shows) with the session: 409 `CUSTOMER_CHANGED`, or 400 `CUSTOMER_REQUIRED` without it. Reads of orders and reviews do the same (`GET /api/me/orders`, `/api/me/reviews`, `/api/reviews/eligibility`); `/api/orders/status` then answers as to a stranger. A Bearer request may omit it; guest orders do not need it. A new browser route that reads or writes the customer's data needs the same check. Checkout data and forms belong to one customer: `checkoutData.customerId`, `key` in CheckoutPage / PaymentPage / WriteReviewPage.
 
 **`users` is admin-only (RLS, `secure-users.sql`).** Customers never touch `users` from the browser — only through the routes above. `bonus_points` changes only via SECURITY DEFINER functions (`admin_adjust_bonus` for admins, payment/order functions on the server).
 | `/api/telegram/send` | POST | Admin-only (Supabase JWT + `admin_users`) proxy for `sendMessage`/`sendPhoto` |

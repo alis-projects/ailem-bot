@@ -70,7 +70,7 @@ export function auditEntryView(log, usersById) {
     const STOCK = { returned: 'hammasi omborga qaytarildi', partly_returned: 'qisman qaytarildi', not_returned: 'omborga qaytarilmadi' };
     const r = clean(meta.result);
     if (r) details.push({ key: 'stock', label: 'Ombor', text: STOCK[r] || r });
-    details.push({ key: 'step', label: 'Bosqich', text: meta.step === 'return_received' ? "«Qabul qilindi» (tovar qaytib keldi)" : String(meta.source || '').startsWith('payme') ? "Payme orqali pul qaytarildi" : "pul qaytarildi" });
+    details.push({ key: 'step', label: 'Bosqich', text: meta.step === 'return_received' ? "«Qabul qilindi» (tovar qaytib keldi)" : String(meta.source || '').startsWith('payme') ? "Payme orqali pul qaytarildi" : String(meta.source || '').startsWith('admin_undo') ? 'admin tasdiqni bekor qildi' : "pul qaytarildi" });
     const missed = Array.isArray(meta.stock_missed) ? meta.stock_missed : [];
     if (missed.length) {
       details.push({ key: 'missed', label: 'Qaytarilmagan', text: missed.map(m => {

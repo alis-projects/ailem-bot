@@ -1,14 +1,16 @@
 import { useState, useEffect, useContext } from 'react';
 import { t } from "../../utils/translation-fallback";
 import { CheckCircle, Loader, LogIn } from 'lucide-react';
-import { ordersAPI } from '../../services/api';
+import { checkoutCustomer, ordersAPI } from '../../services/api';
 import { useCart } from '../../hooks/useCart';
 import { UserContext } from '../../context/UserContext';
+import { isPaidBy, isSomebodyElses } from '../../utils/ownPayment';
 
 const MAX_CHECKS = 6;
 const CHECK_DELAY_MS = 3000;
 
-function PaymentStatusPage({ orderId, onNavigate, ...props }) {
+function PaymentStatusPage({ orderId, onNavigate, statusToken = null, ownPayment = null, ...props }) {
+  const { user } = useContext(UserContext);
   if (!orderId) {
     return (
       <div className="min-h-screen flex flex-col items-center justify-center p-6">
@@ -33,11 +35,25 @@ function PaymentStatusPage({ orderId, onNavigate, ...props }) {
     );
   }
 
-  return <OrderPaymentStatus key={orderId} orderId={orderId} onNavigate={onNavigate} {...props} />;
+  // What was read for one customer is not shown to the next one. The key that
+  // came back with a customer's own payment is not used for somebody else.
+  const customerId = user ? checkoutCustomer(user) : undefined;
+  const othersPayment = Boolean(ownPayment?.customerId) && isSomebodyElses(ownPayment, customerId);
+  return (
+    <OrderPaymentStatus
+      key={`${orderId} ${customerId}`}
+      orderId={orderId}
+      customerId={customerId}
+      statusToken={othersPayment ? null : statusToken}
+      ownPayment={ownPayment}
+      onNavigate={onNavigate}
+      {...props}
+    />
+  );
 }
 
-function OrderPaymentStatus({ orderId, paymentMethod, statusToken = null, ownPending = false, onNavigate }) {
-  const { clearCart } = useCart();
+function OrderPaymentStatus({ orderId, customerId, paymentMethod, statusToken, ownPayment, onNavigate }) {
+  const { clearPaidOrder } = useCart();
   const { user } = useContext(UserContext);
   const [status, setStatus] = useState('checking');
   const [order, setOrder] = useState(null);
@@ -51,7 +67,7 @@ function OrderPaymentStatus({ orderId, paymentMethod, statusToken = null, ownPen
   };
 
   useEffect(() => {
-    if (status !== 'checking') return;
+    if (status !== 'checking' || customerId === undefined) return;
 
     let cancelled = false;
     let timer;
@@ -60,13 +76,10 @@ function OrderPaymentStatus({ orderId, paymentMethod, statusToken = null, ownPen
       if (cancelled) return;
 
       try {
-        const result = await ordersAPI.getSelfByRef(orderId, statusToken);
+        const result = await ordersAPI.getSelfByRef(orderId, statusToken, customerId);
         if (cancelled) return;
 
         if (result.status === 'approved') {
-          // Access to the order comes from the server. Only the browser that
-          // started this payment may clear its cart, even for a public result.
-          if (ownPending === true) clearCart();
           setOrder(result);
           setStatus('success');
           return;
@@ -96,7 +109,18 @@ function OrderPaymentStatus({ orderId, paymentMethod, statusToken = null, ownPen
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [status, orderId, statusToken, ownPending, clearCart]);
+  }, [status, orderId, statusToken, customerId]);
+
+  // Access to the order comes from the server. The paid lines leave the cart
+  // only in the browser that started this payment, and only while the customer
+  // who started it is shown; lines added since stay. If that customer signs in
+  // here later, it happens then.
+  useEffect(() => {
+    if (status !== 'success' || !ownPayment) return;
+    // the lines of an older record are not kept here; the server shows its owner the order
+    const items = ownPayment.items ?? order.items;
+    if (items && isPaidBy(ownPayment, customerId, order)) clearPaidOrder(orderId, items);
+  }, [status, order, orderId, ownPayment, customerId, clearPaidOrder]);
 
   useEffect(() => {
     if (status !== 'success' || user?.isGuest || order?.access !== 'owner') return;

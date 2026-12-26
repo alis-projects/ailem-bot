@@ -15,6 +15,7 @@ vi.mock('../services/api', async () => {
   const actual = await vi.importActual('../services/api');
   return {
     checkoutAccount: actual.checkoutAccount,
+    checkoutCustomer: actual.checkoutCustomer,
     checkoutItems: actual.checkoutItems,
     usersAPI: { updateSelf: vi.fn(() => Promise.resolve()) },
     checkoutAPI: {
@@ -202,4 +203,17 @@ test('a quote error: shown with a retry, and no way forward', async () => {
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Qayta urinish' })); });
   await settle();
   expect(m.calls.length).toBe(2);
+});
+
+test('a new phone is saved for the customer this page shows', async () => {
+  const { usersAPI } = await import('../services/api');
+  renderCheckout({ ...member, phone: '' });
+  await act(async () => {});
+  await answer(q({ account: 'user' }));
+  choose('checkout.chooseCourier', "O'zi olib ketish");
+  await settle();
+  await answer(q({ account: 'user', delivery: { courier: "O'zi olib ketish", fee: 0 }, valid: true, total: 200000 }));
+  fireEvent.change(document.querySelector('input[name="phone"]'), { target: { name: 'phone', value: '+998 90 111 22 33' } });
+  await act(async () => { fireEvent.click(continueButton()); });
+  expect(usersAPI.updateSelf).toHaveBeenCalledWith({ phone: '+998901112233' }, { customerId: 'u1' });
 });

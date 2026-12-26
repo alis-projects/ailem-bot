@@ -21,7 +21,7 @@ function useReviewState(productId, user) {
     if (!productId) return undefined;
     let active = true;
     setState(null);
-    reviewsAPI.getEligibility(productId)
+    reviewsAPI.getEligibility(productId, user.id)
       .then(s => { if (active) setState(s); })
       .catch(() => { if (active) setState(null); });
     return () => { active = false; };

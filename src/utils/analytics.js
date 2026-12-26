@@ -80,7 +80,7 @@ function paymentActivity(orders, approvals, bonusHistory) {
     if (entry.kind === 'earned') {
       const at = timestamp(entry.created_at);
       if (at != null) bonuses.push({ at, earned: amount(entry.amount) });
-    } else if (entry.kind === 'bonus_reserved' && (order.bonus_reservation === 'spent' || amount(order.refund?.bonus_returned) > 0)) {
+    } else if (entry.kind === 'bonus_reserved' && (order.bonus_reservation === 'spent' || amount(order.approval_bonus_deducted) > 0 || amount(order.refund?.bonus_returned) > 0)) {
       const at = paidAtByOrder.get(entry.order_id);
       if (at != null) bonuses.push({ at, spent: amount(entry.amount) });
     }

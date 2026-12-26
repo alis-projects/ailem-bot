@@ -3,6 +3,7 @@ import { t } from "../../utils/translation-fallback";
 import { ChevronLeft, Star, Package, Clock, CheckCircle } from 'lucide-react';
 import { UserContext } from '../../context/UserContext';
 import { useOrders } from '../../hooks/useOrders';
+import CustomerChanged from '../common/CustomerChanged';
 import { CatalogContext } from '../../context/CatalogContext';
 import { formatDate } from '../../utils/helpers';
 import { buildMyReviews, RECEIVED_STATUSES } from '../../utils/myReviews';
@@ -13,7 +14,7 @@ import { buildMyReviews, RECEIVED_STATUSES } from '../../utils/myReviews';
 //   «E'lon qilingan»      — own approved reviews (visible in the shop)
 const MyReviewsPage = ({ onNavigate }) => {
   const { user } = useContext(UserContext);
-  const { getUserOrders } = useOrders();
+  const { getUserOrders, customerChanged } = useOrders();
   const { reviews, products } = useContext(CatalogContext);
   const userOrders = getUserOrders();
   const receivedOrders = userOrders.filter(order => RECEIVED_STATUSES.includes(order.status));
@@ -37,6 +38,7 @@ const MyReviewsPage = ({ onNavigate }) => {
       </div>
 
       <div className="p-4 space-y-6">
+        {customerChanged && <CustomerChanged onNavigate={onNavigate} />}
         {toWrite.length > 0 && (
           <section data-group="to-write">
             <h2 className="text-lg font-bold text-gray-900 mb-3">
@@ -90,7 +92,7 @@ const MyReviewsPage = ({ onNavigate }) => {
           </div>
         )}
 
-        {receivedOrders.length === 0 && pending.length === 0 && published.length === 0 && (
+        {!customerChanged && receivedOrders.length === 0 && pending.length === 0 && published.length === 0 && (
           <div className="bg-white rounded-xl p-12 text-center">
             <Package className="w-16 h-16 text-gray-300 mx-auto mb-3" />
             <p className="text-gray-500 mb-2">Yetkazilgan buyurtmalar yo'q</p>

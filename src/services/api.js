@@ -2,7 +2,7 @@ export { essentialDataAPI, categoriesAPI, productsAPI, productSaveError, isDefin
 export { pickupPointsAPI, shippingRatesAPI } from './api/delivery';
 export { fetchAllRows } from './api/shared';
 export { usersAPI } from './api/users';
-export { checkoutAPI, checkoutAccount, checkoutItems, buildCheckoutRequest } from './api/checkout';
+export { checkoutAPI, checkoutAccount, checkoutCustomer, checkoutItems, buildCheckoutRequest } from './api/checkout';
 export { ordersAPI } from './api/orders';
 export { reviewsAPI } from './api/reviews';
 export { extractOwnedStoragePath, storageAPI } from './api/storage';
