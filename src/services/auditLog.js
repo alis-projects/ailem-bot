@@ -19,6 +19,7 @@ export const AUDIT_ACTIONS = {
 
   // Order actions
   ORDER_APPROVE: 'order.approve',
+  ORDER_APPROVE_UNDO: 'order.approve_undo',
   ORDER_REJECT: 'order.reject',
   ORDER_RETURN_RECEIVED: 'order.return_received',
   ORDER_SHIP: 'order.ship',
@@ -224,6 +225,7 @@ const AUDIT_ACTION_LABELS = {
   [AUDIT_ACTIONS.PRODUCT_PUBLISH]: "Mahsulot e'lon qilindi",
   [AUDIT_ACTIONS.CUSTOMER_ANNOUNCEMENT_PUBLISH]: "Ilova bildirishnomasi e'lon qilindi",
   [AUDIT_ACTIONS.ORDER_APPROVE]: 'Buyurtma tasdiqlandi',
+  [AUDIT_ACTIONS.ORDER_APPROVE_UNDO]: 'Buyurtma tasdig\'i bekor qilindi',
   [AUDIT_ACTIONS.ORDER_REJECT]: 'Buyurtma rad etildi',
   [AUDIT_ACTIONS.ORDER_RETURN_RECEIVED]: 'Qaytarilgan tovar qabul qilindi',
   [AUDIT_ACTIONS.ORDER_SHIP]: "Buyurtma jo'natildi",

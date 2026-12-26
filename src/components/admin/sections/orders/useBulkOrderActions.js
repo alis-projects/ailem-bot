@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { APPROVE_REASON_LABEL } from './createOrderActions';
 
 export function useBulkOrderActions({ orders, filteredOrders, approveOrder, rejectOrder, updateOrderStatus, notifyReferrer, confirm, toast }) {
   const [selectedOrders, setSelectedOrders] = useState([]);
@@ -58,10 +59,12 @@ export function useBulkOrderActions({ orders, filteredOrders, approveOrder, reje
 
     const lines = [`«${spec.label}» ${applicable.length} ta buyurtmaga qo'llanadi.`];
     if (notApplicable) lines.push(`${notApplicable} tasi holati mos emas — o'tkazib yuboriladi.`);
+    if (action === 'Approve') lines.push("Bu buyurtmalar uchun onlayn to'lov tasdiqlanmagan: pulni boshqa yo'l bilan olgan bo'lsangizgina tasdiqlang.");
     if (hiddenSelectedCount) lines.push(`Filtrda ko'rinmaydigan ${hiddenSelectedCount} ta tanlangan buyurtmaga tegilmaydi.`);
     const confirmed = await confirm({
       title: 'Ommaviy amal',
       message: lines.join(' '),
+      reasonLabel: action === 'Approve' ? APPROVE_REASON_LABEL : null,
       type: action === 'Reject' ? 'danger' : 'info',
       confirmText: `${spec.label} (${applicable.length})`,
       cancelText: 'Bekor qilish'
@@ -80,7 +83,7 @@ export function useBulkOrderActions({ orders, filteredOrders, approveOrder, reje
         try {
           if (action === 'Approve') {
             // same as a single approval: the referrer hears about the commission
-            const res = await approveOrder(orderId);
+            const res = await approveOrder(orderId, confirmed);
             await notifyReferrer(res?.referrer);
           }
           else if (action === 'Reject') await rejectOrder(orderId);

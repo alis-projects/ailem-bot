@@ -214,10 +214,11 @@ export const ordersAPI = {
     return this._mapOrderFromDB({ ...dbOrder, created_at: new Date().toISOString() });
   },
 
-  // Admin approval in one DB transaction (supabase-migrations/add-admin-approve-order.sql).
-  // ref: order UUID or order number. Returns the function result object.
-  async approveAsAdmin(ref) {
-    const { data, error } = await supabase.rpc('admin_approve_order', { p_ref: String(ref) });
+  // Admin approval in one DB transaction (supabase-migrations/guard-unpaid-order-approval.sql).
+  // ref: order UUID or order number; reason: why it is approved without an
+  // online payment (journal). Returns the function result object.
+  async approveAsAdmin(ref, reason) {
+    const { data, error } = await supabase.rpc('admin_approve_order', { p_ref: String(ref), p_reason: reason });
     if (error) throw error;
     if (data?.result === 'approved') {
       try {
@@ -233,6 +234,14 @@ export const ordersAPI = {
         console.error('Inventory alert dispatch failed:', error);
       }
     }
+    return data;
+  },
+
+  // Undo of a manual approval before shipping (admin_undo_approval): stock and
+  // bonuses go back once, the order becomes 'rejected'. Returns the result.
+  async undoApproval(ref, reason) {
+    const { data, error } = await supabase.rpc('admin_undo_approval', { p_ref: String(ref), p_reason: reason });
+    if (error) throw error;
     return data;
   },
 

@@ -114,7 +114,7 @@ describe.skipIf(!enabled)('order status transitions (local)', () => {
   test('T2 manual payment: pending → admin_approve_order → shipped → delivered', async () => {
     await refill();
     const o = await order(1, false);
-    expect((await admin.rpc('admin_approve_order', { p_ref: o.ref })).data.result).toBe('approved');
+    expect((await admin.rpc('admin_approve_order', { p_ref: o.ref, p_reason: 'Local test' })).data.result).toBe('approved');
     const s0 = await snap(o.ref);
     expect(await set(o.ref, 'approved', 'shipped')).toMatchObject({ result: 'ok' });
     expect(await set(o.ref, 'shipped', 'delivered')).toMatchObject({ result: 'ok' });

@@ -27,6 +27,9 @@ const buttonStyles = {
   default: 'bg-primary hover:bg-red-700 text-white'
 };
 
+// the same minimum as admin_approve_order / admin_undo_approval in the database
+const REASON_MIN = 3;
+
 const ConfirmModal = ({ config, onConfirm, onCancel, onExtra }) => {
   const {
     title = 'Tasdiqlash',
@@ -36,8 +39,12 @@ const ConfirmModal = ({ config, onConfirm, onCancel, onExtra }) => {
     type = 'info',
     showCancel = true,
     // Optional third answer: the promise resolves to 'extra'
-    extraText = null
+    extraText = null,
+    // Optional required text: the promise resolves to the trimmed text instead of true
+    reasonLabel = null
   } = config;
+  const [reason, setReason] = useState('');
+  const reasonText = reason.trim();
 
   return (
     <div
@@ -63,6 +70,19 @@ const ConfirmModal = ({ config, onConfirm, onCancel, onExtra }) => {
               <p className="text-gray-600 text-sm">
                 {message}
               </p>
+              {reasonLabel && (
+                <label className="block mt-3 text-sm text-gray-700">
+                  {reasonLabel}
+                  <textarea
+                    value={reason}
+                    onChange={e => setReason(e.target.value)}
+                    maxLength={500}
+                    rows={2}
+                    autoFocus
+                    className="mt-1 w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
+                  />
+                </label>
+              )}
             </div>
           </div>
         </div>
@@ -85,8 +105,9 @@ const ConfirmModal = ({ config, onConfirm, onCancel, onExtra }) => {
             </button>
           )}
           <button
-            onClick={onConfirm}
-            className={`px-4 py-2 text-sm font-medium rounded-lg transition-colors ${buttonStyles[type] || buttonStyles.default}`}
+            onClick={() => onConfirm(reasonLabel ? reasonText : true)}
+            disabled={!!reasonLabel && reasonText.length < REASON_MIN}
+            className={`px-4 py-2 text-sm font-medium rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${buttonStyles[type] || buttonStyles.default}`}
           >
             {confirmText}
           </button>
@@ -129,8 +150,8 @@ export const ConfirmProvider = ({ children }) => {
     });
   }, []);
 
-  const handleConfirm = useCallback(() => {
-    confirmState.resolve?.(true);
+  const handleConfirm = useCallback((answer) => {
+    confirmState.resolve?.(answer);
     setConfirmState({ isOpen: false, config: {}, resolve: null });
   }, [confirmState.resolve]);
 

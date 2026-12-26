@@ -21,6 +21,8 @@ The `/admin` layout mounts `AdminDataProvider`, followed by the compatibility `A
 
 Key methods:
 - `updateOrderStatus(id, status)` — «Jo'natildi»/«Yetkazildi» only (approved → shipped → delivered), checked by the database via `admin_set_order_status` with the status the list shows; throws `.code` (`not_allowed` / `status_changed`) when refused; notifies the customer once. Payment, rejection and refunds use their own operations (`approveOrder`, `rejectOrder`, Payme, `confirmReturn`)
+- `approveOrder(id, reason)` — manual approval; the reason is required and journalled. Refused with `.code` `payment_open` while a Payme transaction is open (unless marked for review)
+- `undoApproval(id, reason)` — undoes a manual approval once, before shipping: stock and bonuses go back, the order becomes `rejected` (`guard-unpaid-order-approval.sql`)
 - `updateUserBonusPoints(userId, delta)` — delta is positive (add) or negative (deduct)
 - `refreshUsers()` — reload users from DB
 
