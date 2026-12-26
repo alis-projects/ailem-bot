@@ -94,6 +94,8 @@ Browser print API for physical documents.
 - `printBatchShippingLabels(orders)` — batch print
 - `printPackingSlip(order)` — packing slip
 
+All print HTML is built with the ``html`…` `` tag from `safeHtml.js`, which escapes every inserted value: order texts come from customers, and the print window can read the admin session. Never use a plain template string there.
+
 ## locationTranslations.js
 
 Uzbek region and city names for shipping dropdowns.
