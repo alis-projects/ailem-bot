@@ -29,7 +29,7 @@ test('login clears the guest list only after the server confirms the merge', asy
   });
   const { result } = renderHook(() => useContext(UserContext), { wrapper: UserProvider });
   await act(async () => { await result.current.loginWithTelegram({}); });
-  expect(mock.mergeGuestFavorites).toHaveBeenCalledExactlyOnceWith(['saved', 'new']);
+  expect(mock.mergeGuestFavorites).toHaveBeenCalledExactlyOnceWith('customer-a', ['saved', 'new']);
   expect(result.current.favorites).toEqual(['saved', 'new']);
   expect(localStorage.getItem('favorites')).toBeNull();
 });

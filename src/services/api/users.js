@@ -40,11 +40,13 @@ export const usersAPI = {
 
   // Change the signed-in customer's own cart / favorites / phone / referredBy
   // (the only fields the server accepts). Throws on refusal.
-  async updateSelf(fields, options = {}) {
+  // customerId: whose page this is. The session may already belong to somebody
+  // else (sign-in in another tab); then the server refuses (CUSTOMER_CHANGED).
+  async updateSelf(fields, { customerId, ...options } = {}) {
     const res = await fetch('/api/me', {
       method: 'PATCH',
       credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...(customerId && { 'X-Ailem-Customer': customerId }) },
       body: JSON.stringify(fields),
       ...options
     });
@@ -105,12 +107,12 @@ export const usersAPI = {
   },
 
   // The signed-in customer's own favorites / cart (through /api/me)
-  async mergeGuestFavorites(guestFavorites) {
-    return this.updateSelf({ guestFavorites });
+  async mergeGuestFavorites(customerId, guestFavorites) {
+    return this.updateSelf({ guestFavorites }, { customerId });
   },
 
-  async updateFavorites(_userId, favorites) {
-    return this.updateSelf({ favorites });
+  async updateFavorites(customerId, favorites) {
+    return this.updateSelf({ favorites }, { customerId });
   },
 
   // { cart, expectedCartVersion, cartOperationId? }: throws CART_CONFLICT when

@@ -61,7 +61,7 @@ describe('account cart conflicts', () => {
 
   test('a save based on an old cart is refused and changes nothing else', async () => {
     db.rpc.mockResolvedValue({ data: false, error: null });
-    const res = await send(patchMe, '/api/me', 'PATCH', { cart: next, phone: '+998900000000', expectedCartVersion: cartVersion('customer-1', []) });
+    const res = await send(patchMe, '/api/me', 'PATCH', { cart: next, phone: '+998900000000', expectedCartVersion: cartVersion('customer-1', []) }, { ...cookie(), 'x-ailem-customer': 'customer-1' });
     expect(res.status).toBe(409);
     expect((await res.json()).error).toBe('CART_CONFLICT');
     expect(db.rpc.mock.calls[0][1].p_expected).toBeNull();

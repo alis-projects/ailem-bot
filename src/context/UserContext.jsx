@@ -30,7 +30,7 @@ async function mergeGuestFavorites(account) {
   if (!guest.length) return saved;
 
   try {
-    const merged = await usersAPI.mergeGuestFavorites(guest);
+    const merged = await usersAPI.mergeGuestFavorites(account.id, guest);
     if (merged?.id !== account.id) return saved;
     const submitted = new Set(guest);
     const remaining = normalizeFavorites(loadFromLocalStorage('favorites', [])).filter(id => !submitted.has(id));
@@ -226,7 +226,7 @@ export const UserProvider = ({ children }) => {
   const setReferredBy = useCallback(async (referralCode) => {
     const currentUser = userRef.current;
     if (!currentUser || currentUser.isGuest || currentUser.referredBy) return false;
-    const profile = await usersAPI.updateSelf({ referredBy: referralCode });
+    const profile = await usersAPI.updateSelf({ referredBy: referralCode }, { customerId: currentUser.id });
     if (profile?.id !== currentUser.id || userRef.current?.id !== currentUser.id) return false;
     const referredBy = profile.referredBy ?? null;
     setUser(prev => prev?.id === profile.id ? { ...prev, referredBy } : prev);

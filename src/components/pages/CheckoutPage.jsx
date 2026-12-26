@@ -273,7 +273,7 @@ const CheckoutPage = ({ onNavigate }) => {
       const cleanPhone = formData.phone.replace(/\s/g, ''); // Remove spaces
       if (!user.phone || user.phone !== cleanPhone) {
         try {
-          await usersAPI.updateSelf({ phone: cleanPhone });
+          await usersAPI.updateSelf({ phone: cleanPhone }, { customerId: user.id });
           console.log('✅ Phone number saved to user profile');
         } catch (error) {
           console.error('❌ Failed to save phone number:', error);
