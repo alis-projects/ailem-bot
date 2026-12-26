@@ -294,7 +294,8 @@ https://api.telegram.org/bot{TOKEN}/setWebhook?url=https://www.ailem.uz/api/supp
 | `/api/support/message` | POST | Send user message + forward to Telegram |
 | `/api/support/messages` | GET | Poll messages by session_id |
 | `/api/support/webhook` | POST | Receive Telegram replies from admin |
-| `/api/me` | GET/PATCH | Signed-in customer's own row (session cookie); PATCH only cart / favorites / phone / referredBy |
+| `/api/me` | GET/PATCH | Signed-in customer's own row (session cookie); PATCH only cart / favorites / phone / referredBy. The app sends `expectedCartVersion` (= `user.cart_version` it last saw) with `cart`: 409 `CART_CONFLICT` if the cart changed since (RPC `update_customer_cart`); the website still saves without it |
+| `/api/orders/cancel` | POST | Buyer cancels an unpaid order `{ ref }` (session or `x-order-token`); one transaction in RPC `cancel_unpaid_customer_order` → `rejected`, bonus released by the trigger; 409 `PAYMENT_IN_PROGRESS` once Payme/Click has started |
 | `/api/me/orders` | GET | Signed-in customer's own orders |
 | `/api/orders/status` | GET | Order status by ref: owner gets the full order, others only status fields (no delivery details) |
 
