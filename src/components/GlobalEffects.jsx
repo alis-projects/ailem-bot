@@ -6,8 +6,8 @@ import { UserContext } from '../context/UserContext';
 import { loadFromLocalStorage, removeFromLocalStorage, saveToLocalStorage } from '../utils/helpers';
 import { useToast } from '../context/ToastContext';
 import { rememberStatusToken } from '../utils/orderStatusToken';
-import { isSomebodyElses, rememberOwnPayment } from '../utils/ownPayment';
-import { checkoutCustomer } from '../services/api';
+import { isPaidBy, isSomebodyElses, rememberOwnPayment } from '../utils/ownPayment';
+import { checkoutCustomer, ordersAPI } from '../services/api';
 
 const REFERRAL_TTL = 30 * 24 * 60 * 60 * 1000;
 const PENDING_REFERRAL = 'pendingReferral';
@@ -58,7 +58,9 @@ export default function GlobalEffects() {
   }, [loading, user, searchParams, setReferredBy, toast]);
 
   // Check for pending payment when app loads. The record waits for the customer
-  // who started the payment: nobody else is taken to that order.
+  // who started the payment: nobody else is taken to that order. A record made
+  // before it kept that customer needs the server's word first; the saved token
+  // is no proof, whoever uses this browser has it.
   const customerId = user ? checkoutCustomer(user) : undefined;
   useEffect(() => {
     const urlOrderId = searchParams.get('order');
@@ -70,7 +72,7 @@ export default function GlobalEffects() {
     if (urlOrderId && urlPaymentMethod) {
       const pending = loadFromLocalStorage('pendingPayment');
       if (pending && String(pending.orderId) === String(urlOrderId)) {
-        rememberStatusToken(urlOrderId, pending.statusToken);
+        rememberStatusToken(urlOrderId, pending.statusToken, pending.customerId);
         rememberOwnPayment(pending);
         if (customerId !== undefined && !isSomebodyElses(pending, customerId)) removeFromLocalStorage('pendingPayment');
       }
@@ -87,12 +89,23 @@ export default function GlobalEffects() {
       const oneHourAgo = Date.now() - 60 * 60 * 1000;
       if (timestamp > oneHourAgo) {
         if (customerId === undefined || isSomebodyElses(pendingPayment, customerId)) return;
-        rememberStatusToken(orderId, statusToken);
-        rememberOwnPayment(pendingPayment);
-        removeFromLocalStorage('pendingPayment');
-        router.push(
-          `/payment/status?order=${encodeURIComponent(orderId)}&method=${encodeURIComponent(paymentMethod)}`
-        );
+        const openStatus = () => {
+          rememberStatusToken(orderId, statusToken, pendingPayment.customerId);
+          rememberOwnPayment(pendingPayment);
+          removeFromLocalStorage('pendingPayment');
+          router.push(
+            `/payment/status?order=${encodeURIComponent(orderId)}&method=${encodeURIComponent(paymentMethod)}`
+          );
+        };
+        if (pendingPayment.customerId !== undefined) return openStatus();
+        if (customerId === null) return;   // nobody can vouch for a guest
+
+        let left = false;
+        ordersAPI.getSelfByRef(orderId, null, customerId).then(order => {
+          const same = loadFromLocalStorage('pendingPayment')?.orderId === orderId;
+          if (!left && same && isPaidBy(pendingPayment, customerId, order)) openStatus();
+        }).catch(error => console.error('Pending payment check failed:', error));
+        return () => { left = true; };
       } else {
         removeFromLocalStorage('pendingPayment');
       }

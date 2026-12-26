@@ -416,4 +416,18 @@ describe('PaymentPage', () => {
     await act(async () => { fireEvent.click(pay); });
     expect(bodyOf(createCalls()[1])).toMatchObject({ mode: 'create', expectedTotal: 220000 });
   });
+
+  test.each([
+    ['his own payment', user.id, true],
+    ["somebody else's payment", 'anna', false],
+    ['a payment that does not say whose it is', undefined, false]
+  ])('empty cart, %s: goes to its status page only if it is certainly his', async (_name, customerId, goes) => {
+    m.cart = [];
+    localStorage.setItem('pendingPayment', JSON.stringify({ orderId: 'ORD-1', paymentMethod: 'payme', customerId, timestamp: Date.now() }));
+    const onNavigate = vi.fn();
+    renderPage(user, onNavigate);
+    await act(async () => {});
+    expect(onNavigate.mock.calls.some(([page]) => page === 'paymentStatus')).toBe(goes);
+    expect(Boolean(localStorage.getItem('pendingPayment'))).toBe(!goes);
+  });
 });

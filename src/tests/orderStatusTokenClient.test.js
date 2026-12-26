@@ -27,20 +27,26 @@ describe('return link', () => {
 describe('readStatusToken', () => {
   test('from the fragment first', () => {
     window.history.replaceState(null, '', `/payment/status?order=ORD-1&method=payme#t=${TOKEN}`);
-    expect(readStatusToken('ORD-1')).toEqual({ token: TOKEN, fromHash: true });
+    expect(readStatusToken('ORD-1')).toEqual({ token: TOKEN, customerId: undefined, fromHash: true });
     expect(tokenFromHash('#t=short')).toBe(null);
     expect(tokenFromHash('#x=1&t=' + TOKEN)).toBe(TOKEN);
   });
   test('then this tab, then pendingPayment of the SAME order only', () => {
     window.history.replaceState(null, '', '/payment/status?order=ORD-1&method=payme');
     expect(readStatusToken('ORD-1').token).toBe(null);
-    localStorage.setItem('pendingPayment', JSON.stringify({ orderId: 'ORD-2', statusToken: TOKEN }));
+    localStorage.setItem('pendingPayment', JSON.stringify({ orderId: 'ORD-2', statusToken: TOKEN, customerId: null }));
     expect(readStatusToken('ORD-1').token).toBe(null);
-    localStorage.setItem('pendingPayment', JSON.stringify({ orderId: 'ORD-1', statusToken: TOKEN }));
-    expect(readStatusToken('ORD-1')).toEqual({ token: TOKEN, fromHash: false });
+    localStorage.setItem('pendingPayment', JSON.stringify({ orderId: 'ORD-1', statusToken: TOKEN, customerId: null }));
+    expect(readStatusToken('ORD-1')).toEqual({ token: TOKEN, customerId: null, fromHash: false });
     localStorage.clear();
-    rememberStatusToken('ORD-1', TOKEN);
-    expect(readStatusToken('ORD-1')).toEqual({ token: TOKEN, fromHash: false });
+    rememberStatusToken('ORD-1', TOKEN, 'anna');
+    expect(readStatusToken('ORD-1')).toEqual({ token: TOKEN, customerId: 'anna', fromHash: false });
+  });
+  test('a kept token that does not say whose it is, is not used', () => {
+    window.history.replaceState(null, '', '/payment/status?order=ORD-1&method=payme');
+    localStorage.setItem('pendingPayment', JSON.stringify({ orderId: 'ORD-1', statusToken: TOKEN }));
+    sessionStorage.setItem('orderStatusToken:ORD-1', TOKEN);
+    expect(readStatusToken('ORD-1').token).toBe(null);
   });
   test('the fragment is removed from the address bar', () => {
     window.history.replaceState(null, '', `/payment/status?order=ORD-1&method=payme#t=${TOKEN}`);

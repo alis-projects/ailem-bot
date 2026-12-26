@@ -19,6 +19,7 @@ vi.mock('../hooks/useAppNavigate', () => ({ useAppNavigate: () => m.navigate }))
 import { ordersAPI } from '../services/api';
 import PaymentStatusRoute from '../../app/(shop)/payment/status/page';
 import { UserContext } from '../context/UserContext';
+import { rememberStatusToken } from '../utils/orderStatusToken';
 import { rememberOwnPayment } from '../utils/ownPayment';
 import PaymentStatusPage from '../components/pages/PaymentStatusPage';
 
@@ -107,8 +108,8 @@ test('a changed order URL uses its own token and ignores the previous approved r
   const second = 'ORD-3-4';
   const firstToken = 'a'.repeat(43);
   const secondToken = 'b'.repeat(43);
-  localStorage.setItem('pendingPayment', JSON.stringify({ orderId: first, statusToken: firstToken }));
-  sessionStorage.setItem('orderStatusToken:' + second, secondToken);
+  localStorage.setItem('pendingPayment', JSON.stringify({ orderId: first, statusToken: firstToken, customerId: null }));
+  rememberStatusToken(second, secondToken, null);
 
   let resolveFirst;
   const firstResult = new Promise(resolve => { resolveFirst = resolve; });

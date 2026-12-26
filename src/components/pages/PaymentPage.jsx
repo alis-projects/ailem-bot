@@ -10,7 +10,6 @@ import { checkoutAPI, buildCheckoutRequest, checkoutCustomer } from '../../servi
 import { useCartQuote, CALCULATING_LABEL } from '../../hooks/useCartQuote';
 import { generatePaymeLink } from '../../services/payme';
 import { statusReturnUrl } from '../../utils/orderStatusToken';
-import { isSomebodyElses } from '../../utils/ownPayment';
 import { deliveryFeeLabel, deliveryFeeNote } from '../../utils/deliveryCharge';
 
 // Errors the buyer fixes in the cart: sold out, or the product/variant is no
@@ -136,7 +135,9 @@ const CustomerPayment = ({ checkoutData, onNavigate }) => {
   useEffect(() => {
     const pendingPayment = loadFromLocalStorage('pendingPayment');
 
-    if (pendingPayment?.orderId && cartItems.length === 0 && !isSomebodyElses(pendingPayment, checkoutCustomer(user))) {
+    // Only the customer who started it. A record that does not say who that is
+    // waits for the server's word (GlobalEffects).
+    if (pendingPayment?.orderId && cartItems.length === 0 && user && pendingPayment.customerId === checkoutCustomer(user)) {
       const { orderId, paymentMethod, timestamp } = pendingPayment;
 
       // Only redirect if payment was initiated recently (within 1 hour)

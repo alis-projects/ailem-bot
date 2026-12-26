@@ -1,11 +1,13 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useContext, useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useAppNavigate } from '../../../../src/hooks/useAppNavigate';
 import PaymentStatusPage from '../../../../src/components/pages/PaymentStatusPage';
 import { readStatusToken, rememberStatusToken, stripHashFromAddress } from '../../../../src/utils/orderStatusToken';
 import { readOwnPayment } from '../../../../src/utils/ownPayment';
+import { UserContext } from '../../../../src/context/UserContext';
+import { checkoutCustomer } from '../../../../src/services/api';
 
 export default function PaymentStatusRoute() {
   const onNavigate = useAppNavigate();
@@ -30,15 +32,22 @@ function PaymentStatusForOrder({ orderId, paymentMethod, onNavigate }) {
   // logged and not passed on as Referer. It is read during the first render
   // (before GlobalEffects tidies pendingPayment), kept for this tab and the
   // fragment is removed from the address bar.
-  const [{ token: statusToken, fromHash }] = useState(() => readStatusToken(orderId));
+  const [{ token, customerId: keptFor, fromHash }] = useState(() => readStatusToken(orderId));
+  // The link serves the customer who opened it (null: a guest), not somebody
+  // who signs in here afterwards.
+  const { user } = useContext(UserContext);
+  const customerId = user ? checkoutCustomer(user) : undefined;
+  const [openedBy, setOpenedBy] = useState(keptFor);
+  if (openedBy === undefined && customerId !== undefined) setOpenedBy(customerId);
+  const statusToken = openedBy !== undefined && openedBy === customerId ? token : null;
   // the payment as this browser started it (pendingPayment, or what
   // GlobalEffects keeps for the tab) — only to clear the payer's own cart
   const [ownPayment] = useState(() => readOwnPayment(orderId));
   useEffect(() => {
-    if (!statusToken) return;
-    rememberStatusToken(orderId, statusToken);
+    if (!token) return;
+    rememberStatusToken(orderId, token, openedBy);
     if (fromHash) stripHashFromAddress();
-  }, [orderId, statusToken, fromHash]);
+  }, [orderId, token, openedBy, fromHash]);
 
   return (
     <PaymentStatusPage
