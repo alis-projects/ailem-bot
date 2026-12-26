@@ -106,11 +106,11 @@ export function deliveryInfo(order) {
     kind = "Yandex (Toshkent bo'ylab)";
     lines.push(['Tuman', dd.district || NO_DATA]);
     lines.push(['Manzil', dd.address || NO_DATA]);
-  } else if (type === 'bts_delivery') {
+  } else if (type === 'bts_delivery' && !dd.pickupPoint) {
     kind = 'BTS';
     lines.push(['Manzil / filial', dd.address || NO_DATA]);
-  } else if (type === 'pickup') {
-    kind = courier || 'Kuryer xizmati';
+  } else if (type === 'pickup' || type === 'bts_delivery') {
+    kind = type === 'bts_delivery' ? 'BTS' : courier || 'Kuryer xizmati';
     const p = dd.pickupPoint && typeof dd.pickupPoint === 'object' ? dd.pickupPoint : null;
     lines.push(['Olib ketish punkti', p?.name || (typeof dd.pickupPoint === 'string' ? dd.pickupPoint : '') || NO_DATA]);
     if (p?.address || dd.address) lines.push(['Punkt manzili', p?.address || dd.address]);
