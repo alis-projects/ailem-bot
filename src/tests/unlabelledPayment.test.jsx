@@ -237,12 +237,65 @@ describe.each([
     expect(savedPending()).toMatchObject({ orderId: 'ORD-new' });
   });
 
-  test('not paid: the cart stays', async () => {
-    world.tables.orders[0].status = 'pending';
+  test('rejected: the cart stays, the record is done', async () => {
+    world.tables.orders[0].status = 'rejected';
     go('/orders');
     await show(anna);
     release();
     await settle();
+    expect(cart.clearPaidOrder).not.toHaveBeenCalled();
+    expect(savedPending()).toBeNull();
+  });
+});
+
+describe.each([
+  ['an older payment of Anna', {}, anna],
+  ['a payment of Anna', { customerId: ANNA, items }, anna],
+  ["a guest's payment", { customerId: null, items }, guest]
+])('%s is confirmed after the status page was left', (_kind, more, payer) => {
+  const order = () => world.tables.orders[0];
+  beforeEach(async () => {
+    order().status = 'pending';
+    if (payer === guest) order().user_id = null;
+    pending(more);
+    await load(STATUS, payer);
+    await load('/favorites', payer);
+    expect(cart.clearPaidOrder).not.toHaveBeenCalled();
+    expect(savedPending()).toMatchObject({ orderId: REF });
+  });
+  const paidOnce = () => expect(cart.clearPaidOrder.mock.calls.map(([ref]) => ref)).toEqual([REF]);
+
+  test.each(['approved', 'shipped', 'delivered'])('%s: the paid lines leave the cart at the next page, without a redirect', async (status) => {
+    order().status = status;
+    go('/shop');                               // the same tab, no reload
+    await show(payer);
+    paidOnce();
+    expect(savedPending()).toBeNull();
+    await load('/', payer);
+    paidOnce();
+    expect(nav.router.push).not.toHaveBeenCalled();
+  });
+
+  test('rejected: the cart stays, the record is done', async () => {
+    order().status = 'rejected';
+    await load('/', payer);
+    expect(cart.clearPaidOrder).not.toHaveBeenCalled();
+    expect(savedPending()).toBeNull();
+  });
+
+  test('Bob in between: his cart stays, the record waits for its buyer', async () => {
+    order().status = 'approved';
+    await load('/', bob);
+    expect(cart.clearPaidOrder).not.toHaveBeenCalled();
+    expect(savedPending()).toMatchObject({ orderId: REF });
+    await load('/', payer);
+    paidOnce();
+    expect(nav.router.push).not.toHaveBeenCalled();
+  });
+
+  test('still not paid after an hour: the record goes, the cart stays', async () => {
+    pending({ ...more, openedBy: payer === guest ? null : ANNA, timestamp: Date.now() - 61 * 60 * 1000 });
+    await load('/', payer);
     expect(cart.clearPaidOrder).not.toHaveBeenCalled();
     expect(savedPending()).toBeNull();
   });

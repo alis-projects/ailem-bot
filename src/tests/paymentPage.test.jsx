@@ -417,18 +417,14 @@ describe('PaymentPage', () => {
     expect(bodyOf(createCalls()[1])).toMatchObject({ mode: 'create', expectedTotal: 220000 });
   });
 
-  test.each([
-    ['his own payment', user.id, true],
-    ["somebody else's payment", 'anna', false],
-    ['a payment that does not say whose it is', undefined, false],
-    ['his own payment whose status page he has opened', user.id, false, { openedBy: user.id }]
-  ])('empty cart, %s: goes to its status page only if it is certainly his and new to him', async (_name, customerId, goes, more) => {
+  test.each([['his own payment', user.id], ["somebody else's payment", 'anna']])('empty cart, %s: the record is left to GlobalEffects', async (_name, customerId) => {
     m.cart = [];
-    localStorage.setItem('pendingPayment', JSON.stringify({ orderId: 'ORD-1', paymentMethod: 'payme', customerId, timestamp: Date.now(), ...more }));
+    const saved = { orderId: 'ORD-1', paymentMethod: 'payme', customerId, timestamp: Date.now() };
+    localStorage.setItem('pendingPayment', JSON.stringify(saved));
     const onNavigate = vi.fn();
     renderPage(user, onNavigate);
     await act(async () => {});
-    expect(onNavigate.mock.calls.some(([page]) => page === 'paymentStatus')).toBe(goes);
-    expect(Boolean(localStorage.getItem('pendingPayment'))).toBe(!goes);
+    expect(onNavigate).not.toHaveBeenCalled();
+    expect(JSON.parse(localStorage.getItem('pendingPayment'))).toEqual(saved);
   });
 });

@@ -131,27 +131,6 @@ const CustomerPayment = ({ checkoutData, onNavigate }) => {
     if (quote && confirmedTotal === null) setConfirmedTotal(quote.total);
   }, [quote, confirmedTotal]);
 
-  // Check if user just returned from a payment and redirect to status page
-  useEffect(() => {
-    const pendingPayment = loadFromLocalStorage('pendingPayment');
-
-    // Only the customer who started it. A record that does not say who that is
-    // waits for the server's word (GlobalEffects).
-    if (pendingPayment?.orderId && cartItems.length === 0 && user
-        && pendingPayment.customerId === checkoutCustomer(user) && pendingPayment.openedBy !== checkoutCustomer(user)) {
-      const { orderId, paymentMethod, timestamp } = pendingPayment;
-
-      // Only redirect if payment was initiated recently (within 1 hour)
-      const oneHourAgo = Date.now() - 60 * 60 * 1000;
-      if (timestamp > oneHourAgo) {
-        removeFromLocalStorage('pendingPayment');
-        onNavigate('paymentStatus', { orderId, paymentMethod });
-      } else {
-        removeFromLocalStorage('pendingPayment');
-      }
-    }
-  }, [cartItems.length, user, onNavigate]);
-
   const [processingPayment, setProcessingPayment] = useState(false);
 
   // Handler for Payme payment

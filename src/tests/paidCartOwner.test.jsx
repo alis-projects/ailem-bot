@@ -8,12 +8,15 @@ const m = vi.hoisted(() => ({ order: null, params: new URLSearchParams(), router
 vi.mock('../services/api', () => ({
   ordersAPI: { getSelfByRef: vi.fn(async () => m.order) },
   usersAPI: { getSelf: vi.fn(async () => { throw new Error('offline'); }) },
+  checkoutAPI: { quote: async () => ({ total: 1 }) },
+  buildCheckoutRequest: () => ({ account: 'user', items: [] }),
   checkoutCustomer: (user) => (user && !user.isGuest && user.telegramId ? user.id : null)
 }));
 vi.mock('next/navigation', () => ({ useSearchParams: () => m.params, useRouter: () => m.router }));
 vi.mock('../hooks/useAppNavigate', () => ({ useAppNavigate: () => m.navigate }));
 vi.mock('../context/ToastContext', () => ({ useToast: () => ({ success: vi.fn() }) }));
 
+import PaymentRoute from '../../app/(shop)/payment/page';
 import PaymentStatusRoute from '../../app/(shop)/payment/status/page';
 import GlobalEffects from '../components/GlobalEffects';
 import { CartProvider } from '../context/CartContext';
@@ -63,6 +66,7 @@ beforeEach(() => {
   m.params = new URLSearchParams();
   m.order = { orderNumber: REF, status: 'approved', access: 'token', total: 1 };
   m.router.push.mockClear();
+  m.navigate.mockClear();
   window.history.replaceState(null, '', '/payment/status');
   vi.spyOn(console, 'error').mockImplementation(() => {});
 });
@@ -113,6 +117,27 @@ describe('return from Payme', () => {
       page.unmount();
     }
   });
+});
+
+// Children come before GlobalEffects, as in Providers.jsx
+test.each([['/payment', <PaymentRoute key="p" />], ['/', null]])('paid, the site is reloaded at %s: she is taken to the order once and only the paid line goes', async (path, opened) => {
+  signIn(anna);
+  store('checkoutData', { customerId: anna.id, attemptKey: 'key', quotedTotal: 1 });
+  store('pendingPayment', pendingOf(anna));
+  window.history.replaceState(null, '', path);
+  const at = (route) => <UserContext.Provider value={{ user: anna }}><CartProvider>{route}<GlobalEffects /></CartProvider></UserContext.Provider>;
+  const page = render(at(opened));
+  await settle();
+  expect(m.router.push.mock.calls).toEqual([[`/payment/status?order=${REF}&method=payme`]]);
+  expect(m.navigate).not.toHaveBeenCalled();
+
+  returnFromPayme();
+  window.history.replaceState(null, '', `/payment/status?${m.params}`);
+  page.rerender(at(<PaymentStatusRoute />));
+  await success();
+  await settle();
+  expect(cartOf(anna)).toEqual(['B']);
+  expect(savedPending()).toBeNull();
 });
 
 describe('a payment started before this release does not say whose it is', () => {

@@ -12,6 +12,7 @@ import { checkoutCustomer, ordersAPI } from '../services/api';
 
 const REFERRAL_TTL = 30 * 24 * 60 * 60 * 1000;
 const PENDING_REFERRAL = 'pendingReferral';
+const PAID_STATUSES = new Set(['approved', 'shipped', 'delivered']);
 
 // Global side effects extracted from App.jsx
 // Runs once at app startup — handles referrals, pending payments, image protection
@@ -58,13 +59,16 @@ export default function GlobalEffects() {
     });
   }, [loading, user, searchParams, setReferredBy, toast]);
 
-  // Check for pending payment when app loads. The record waits for the customer
-  // who started the payment: nobody else is taken to that order. A record made
-  // before it kept that customer needs the server's word first; the saved token
-  // is no proof, whoever uses this browser has it.
+  // The only place that acts on and removes the record of a started payment,
+  // checked when the site loads and on every navigation (searchParams is a new
+  // object then). The record waits for the customer who started the payment:
+  // nobody else is taken to that order. A record made before it kept that
+  // customer needs the server's word first; the saved token is no proof,
+  // whoever uses this browser has it.
   // openedBy: who has opened the status page. If that is its customer, the
-  // record causes no redirect, but stays until the server has answered, so the
-  // paid lines leave the cart even if the customer does not wait on that page.
+  // record causes no redirect, but stays while the order is pending (an hour at
+  // most), so the paid lines leave the cart even if the payment is confirmed
+  // after the customer has left that page.
   const { clearPaidOrder } = useCart();
   const customerId = user ? checkoutCustomer(user) : undefined;
   const shownCustomer = useRef(undefined);
@@ -89,8 +93,9 @@ export default function GlobalEffects() {
       }
     };
     const settle = (saved) => whenOwn(saved, order => {
+      if (order.status === 'pending') return;
       const lines = saved.items ?? order.items;
-      if (order.status === 'approved' && lines) clearPaidOrder(saved.orderId, lines);
+      if (PAID_STATUSES.has(order.status) && lines) clearPaidOrder(saved.orderId, lines);
       removeFromLocalStorage('pendingPayment');
     });
 

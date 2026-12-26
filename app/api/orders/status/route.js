@@ -24,7 +24,7 @@ export const dynamic = 'force-dynamic';
 const NO_STORE = { 'Cache-Control': 'no-store' };
 
 export async function GET(request) {
-  const { success } = rateLimit(request, { maxRequests: 30, windowMs: 60_000 });
+  const { success } = rateLimit(request, { maxRequests: 30, windowMs: 60_000, bucket: 'order-status' });
   if (!success) return jsonError('RATE_LIMITED', 429, { headers: NO_STORE });
   const ref = new URL(request.url).searchParams.get('ref') || '';
   if (!ORDER_REF_RE.test(ref)) return jsonError('NOT_FOUND', 404, { headers: NO_STORE });
