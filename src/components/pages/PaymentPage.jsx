@@ -137,7 +137,8 @@ const CustomerPayment = ({ checkoutData, onNavigate }) => {
 
     // Only the customer who started it. A record that does not say who that is
     // waits for the server's word (GlobalEffects).
-    if (pendingPayment?.orderId && cartItems.length === 0 && user && pendingPayment.customerId === checkoutCustomer(user)) {
+    if (pendingPayment?.orderId && cartItems.length === 0 && user
+        && pendingPayment.customerId === checkoutCustomer(user) && pendingPayment.openedBy !== checkoutCustomer(user)) {
       const { orderId, paymentMethod, timestamp } = pendingPayment;
 
       // Only redirect if payment was initiated recently (within 1 hour)

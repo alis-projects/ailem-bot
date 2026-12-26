@@ -150,6 +150,9 @@ describe('the site is opened without the return link', () => {
     expect(savedPending()).toMatchObject({ orderId: REF });
     await page.show(anna);
     expect(m.router.push).toHaveBeenCalledExactlyOnceWith(`/payment/status?order=${REF}&method=payme`);
+    returnFromPayme();                 // where the router takes her
+    await page.show(anna);
+    expect(cartOf(anna)).toEqual(['B']);
     expect(savedPending()).toBeNull();
   });
 

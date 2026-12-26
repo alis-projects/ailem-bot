@@ -420,10 +420,11 @@ describe('PaymentPage', () => {
   test.each([
     ['his own payment', user.id, true],
     ["somebody else's payment", 'anna', false],
-    ['a payment that does not say whose it is', undefined, false]
-  ])('empty cart, %s: goes to its status page only if it is certainly his', async (_name, customerId, goes) => {
+    ['a payment that does not say whose it is', undefined, false],
+    ['his own payment whose status page he has opened', user.id, false, { openedBy: user.id }]
+  ])('empty cart, %s: goes to its status page only if it is certainly his and new to him', async (_name, customerId, goes, more) => {
     m.cart = [];
-    localStorage.setItem('pendingPayment', JSON.stringify({ orderId: 'ORD-1', paymentMethod: 'payme', customerId, timestamp: Date.now() }));
+    localStorage.setItem('pendingPayment', JSON.stringify({ orderId: 'ORD-1', paymentMethod: 'payme', customerId, timestamp: Date.now(), ...more }));
     const onNavigate = vi.fn();
     renderPage(user, onNavigate);
     await act(async () => {});

@@ -4,6 +4,7 @@ import { useEffect, useRef, useContext } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { UserContext } from '../context/UserContext';
 import { loadFromLocalStorage, removeFromLocalStorage, saveToLocalStorage } from '../utils/helpers';
+import { useCart } from '../hooks/useCart';
 import { useToast } from '../context/ToastContext';
 import { rememberStatusToken } from '../utils/orderStatusToken';
 import { isPaidBy, isSomebodyElses, rememberOwnPayment } from '../utils/ownPayment';
@@ -11,21 +12,6 @@ import { checkoutCustomer, ordersAPI } from '../services/api';
 
 const REFERRAL_TTL = 30 * 24 * 60 * 60 * 1000;
 const PENDING_REFERRAL = 'pendingReferral';
-
-// A payment saved without its customer: is it the shown customer's? Only the
-// server can tell, asked without the saved token. onOwn runs at once with the
-// check that the same payment is still saved, so two answers cannot both use it.
-async function whenOwnPayment(saved, customerId, onOwn) {
-  if (!customerId) return;   // nobody can vouch for a guest
-  try {
-    const order = await ordersAPI.getSelfByRef(saved.orderId, null, customerId);
-    const now = loadFromLocalStorage('pendingPayment');
-    const same = now?.orderId === saved.orderId && now.timestamp === saved.timestamp;
-    if (same && isPaidBy(saved, customerId, order)) onOwn();
-  } catch (error) {
-    console.error('Pending payment check failed:', error);
-  }
-}
 
 // Global side effects extracted from App.jsx
 // Runs once at app startup — handles referrals, pending payments, image protection
@@ -76,8 +62,39 @@ export default function GlobalEffects() {
   // who started the payment: nobody else is taken to that order. A record made
   // before it kept that customer needs the server's word first; the saved token
   // is no proof, whoever uses this browser has it.
+  // openedBy: who has opened the status page. If that is its customer, the
+  // record causes no redirect, but stays until the server has answered, so the
+  // paid lines leave the cart even if the customer does not wait on that page.
+  const { clearPaidOrder } = useCart();
   const customerId = user ? checkoutCustomer(user) : undefined;
+  const shownCustomer = useRef(undefined);
   useEffect(() => {
+    shownCustomer.current = customerId;
+    return () => { shownCustomer.current = undefined; };
+  }, [customerId]);
+  useEffect(() => {
+    // onOwn runs at once with the check that the same payment is still saved
+    // and its customer still shown, so two answers cannot both use the record
+    const whenOwn = async (saved, onOwn) => {
+      const unlabelled = saved.customerId === undefined;
+      if (customerId === undefined || isSomebodyElses(saved, customerId)) return;
+      if (unlabelled && customerId === null) return;   // nobody can vouch for a guest
+      try {
+        const order = await ordersAPI.getSelfByRef(saved.orderId, unlabelled ? null : saved.statusToken, customerId);
+        const now = loadFromLocalStorage('pendingPayment');
+        const same = now?.orderId === saved.orderId && now.timestamp === saved.timestamp;
+        if (same && shownCustomer.current === customerId && isPaidBy(saved, customerId, order)) onOwn(order);
+      } catch (error) {
+        console.error('Pending payment check failed:', error);
+      }
+    };
+    const settle = (saved) => whenOwn(saved, order => {
+      const lines = saved.items ?? order.items;
+      if (order.status === 'approved' && lines) clearPaidOrder(saved.orderId, lines);
+      removeFromLocalStorage('pendingPayment');
+    });
+
+    const pending = loadFromLocalStorage('pendingPayment');
     const urlOrderId = searchParams.get('order');
     const urlPaymentMethod = searchParams.get('method');
 
@@ -85,16 +102,13 @@ export default function GlobalEffects() {
     // reads it from the fragment / this tab / pendingPayment itself
     // (src/utils/orderStatusToken.js). router.push would request the server.
     if (urlOrderId && urlPaymentMethod) {
-      const pending = loadFromLocalStorage('pendingPayment');
       if (pending && String(pending.orderId) === String(urlOrderId)) {
         rememberStatusToken(urlOrderId, pending.statusToken, pending.customerId);
         rememberOwnPayment(pending);
-        // Whoever opened this page, the record is done only for its customer
-        if (pending.customerId === undefined) {
-          whenOwnPayment(pending, customerId, () => removeFromLocalStorage('pendingPayment'));
-        } else if (pending.customerId === customerId) {
-          removeFromLocalStorage('pendingPayment');
+        if (customerId !== undefined && !isSomebodyElses(pending, customerId)) {
+          saveToLocalStorage('pendingPayment', { ...pending, openedBy: customerId });
         }
+        settle(pending);
       }
       if (window.location.pathname !== '/payment/status') {
         router.push(`/payment/status?order=${encodeURIComponent(urlOrderId)}&method=${encodeURIComponent(urlPaymentMethod)}`);
@@ -103,30 +117,32 @@ export default function GlobalEffects() {
     }
 
     // Check localStorage for pending payment
-    const pendingPayment = loadFromLocalStorage('pendingPayment');
-    if (pendingPayment?.orderId) {
-      const { orderId, paymentMethod, statusToken, timestamp } = pendingPayment;
-      const oneHourAgo = Date.now() - 60 * 60 * 1000;
-      if (timestamp > oneHourAgo) {
-        if (customerId === undefined || isSomebodyElses(pendingPayment, customerId)) return;
-        const openStatus = () => {
-          rememberStatusToken(orderId, statusToken, pendingPayment.customerId);
-          rememberOwnPayment(pendingPayment);
-          removeFromLocalStorage('pendingPayment');
-          router.push(
-            `/payment/status?order=${encodeURIComponent(orderId)}&method=${encodeURIComponent(paymentMethod)}`
-          );
-        };
-        if (pendingPayment.customerId !== undefined) return openStatus();
-
-        let left = false;
-        whenOwnPayment(pendingPayment, customerId, () => { if (!left) openStatus(); });
-        return () => { left = true; };
-      } else {
-        removeFromLocalStorage('pendingPayment');
-      }
+    if (!pending?.orderId) return;
+    if (!(pending.timestamp > Date.now() - 60 * 60 * 1000)) {
+      removeFromLocalStorage('pendingPayment');
+      return;
     }
-  }, [router, searchParams, customerId]);
+    if (customerId === undefined || isSomebodyElses(pending, customerId)) return;
+    if (pending.openedBy === customerId) {
+      settle(pending);
+      return;
+    }
+    // the status page takes the record over from here
+    const openStatus = () => router.push(
+      `/payment/status?order=${encodeURIComponent(pending.orderId)}&method=${encodeURIComponent(pending.paymentMethod)}`
+    );
+    if (pending.customerId !== undefined) {
+      openStatus();
+      return;
+    }
+    let left = false;
+    whenOwn(pending, () => {
+      if (left) return;
+      saveToLocalStorage('pendingPayment', { ...pending, customerId });
+      openStatus();
+    });
+    return () => { left = true; };
+  }, [router, searchParams, customerId, clearPaidOrder]);
 
   // Disable context menu on all images
   useEffect(() => {

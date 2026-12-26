@@ -163,20 +163,6 @@ describe('the record waits for its buyer while others open the status page', () 
     expect(nav.router.push).not.toHaveBeenCalled();
   });
 
-  test('she has left the page before the server answers: the record is done all the same', async () => {
-    pending();
-    const answer = fetch.getMockImplementation();
-    let release;
-    const gate = new Promise(resolve => { release = resolve; });
-    fetch.mockImplementation(async (...args) => { await gate; return answer(...args); });
-    await load(STATUS, anna);
-    await load('/orders', anna);
-    release();
-    await settle();
-    expect(savedPending()).toBeNull();
-    expect(nav.router.push).not.toHaveBeenCalled();
-  });
-
   test('a newer payment saved while the server was asked stays', async () => {
     pending();
     const answer = fetch.getMockImplementation();
@@ -189,6 +175,75 @@ describe('the record waits for its buyer while others open the status page', () 
     pending({ timestamp: Date.now() - 61 * 60 * 1000 });
     await load(STATUS, bob);
     await load('/', bob);
+    expect(savedPending()).toBeNull();
+  });
+});
+
+describe.each([
+  ['an older payment', {}],
+  ['a payment that keeps its customer', { customerId: ANNA, items }]
+])('%s: Anna leaves the status page before the server answers', (_kind, more) => {
+  let release;
+  beforeEach(async () => {
+    const answer = fetch.getMockImplementation();
+    const gate = new Promise(resolve => { release = resolve; });
+    fetch.mockImplementation(async (...args) => { await gate; return answer(...args); });
+    pending(more);
+    await load(STATUS, anna);
+  });
+  const paidOnce = () => expect(cart.clearPaidOrder.mock.calls.map(([ref]) => ref)).toEqual([REF]);
+
+  test('she goes on in the shop: the paid lines leave the cart, she is not sent back', async () => {
+    go('/orders');
+    await show(anna);
+    release();
+    await settle();
+    paidOnce();
+    expect(savedPending()).toBeNull();
+    await load('/', anna);
+    paidOnce();
+    expect(nav.router.push).not.toHaveBeenCalled();
+  });
+
+  test('she closes the tab: the paid lines leave the cart when she is back', async () => {
+    page.unmount();
+    page = null;
+    fetch.mockImplementation(browserFetch({ '/api/orders/status': orderStatus }));   // the first answer never comes
+    await load('/', anna);
+    expect(cart.clearPaidOrder).toHaveBeenCalledWith(REF, expect.any(Array));
+    expect(savedPending()).toBeNull();
+    expect(nav.router.push).not.toHaveBeenCalled();
+  });
+
+  test("Bob signs in before the answer: his cart stays, hers is done when she is back", async () => {
+    go('/orders');
+    await show(anna);
+    await show(bob);
+    release();
+    await settle();
+    expect(cart.clearPaidOrder).not.toHaveBeenCalled();
+    expect(savedPending()).toMatchObject({ orderId: REF });
+    await show(anna);
+    expect(cart.clearPaidOrder).toHaveBeenCalledWith(REF, expect.any(Array));
+    expect(savedPending()).toBeNull();
+  });
+
+  test('a newer payment saved before the answer stays', async () => {
+    go('/orders');
+    await show(anna);
+    pending({ orderId: 'ORD-new', customerId: ANNA, openedBy: ANNA });
+    release();
+    await settle();
+    expect(savedPending()).toMatchObject({ orderId: 'ORD-new' });
+  });
+
+  test('not paid: the cart stays', async () => {
+    world.tables.orders[0].status = 'pending';
+    go('/orders');
+    await show(anna);
+    release();
+    await settle();
+    expect(cart.clearPaidOrder).not.toHaveBeenCalled();
     expect(savedPending()).toBeNull();
   });
 });
