@@ -49,3 +49,11 @@ export function getHref(page, data = {}) {
       return `/${page}`;
   }
 }
+
+// Where the login page leads next. returnTo stands in the address, so anybody
+// can write a link with it: only the pages that send customers to sign in are
+// accepted, everything else opens the home page.
+export function loginReturnPage(returnTo) {
+  if (returnTo === 'orderHistory' || returnTo === 'referrals') return returnTo;
+  return /^product\/[A-Za-z0-9_-]{1,64}$/.test(returnTo ?? '') ? returnTo : 'home';
+}

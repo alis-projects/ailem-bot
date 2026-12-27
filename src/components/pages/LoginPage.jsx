@@ -29,8 +29,8 @@ const LoginPage = ({ onNavigate, returnTo }) => {
       setError(null);
       try {
         await loginWithTelegram(telegramUser);
-        // Navigate back to where user was or to home
-        onNavigate(returnTo || 'home');
+        // Navigate back to where user was or to home (loginReturnPage)
+        onNavigate(returnTo);
       } catch (err) {
         setError(err.message || 'Kirish xatoligi. Qayta urinib ko\'ring.');
       } finally {
@@ -81,7 +81,7 @@ const LoginPage = ({ onNavigate, returnTo }) => {
 
         {/* Continue as guest */}
         <button
-          onClick={() => onNavigate(returnTo || 'home')}
+          onClick={() => onNavigate(returnTo)}
           className="w-full py-3 border border-gray-300 rounded-lg text-gray-700 font-semibold hover:bg-gray-50 transition-colors"
         >
           Mehmon sifatida davom etish
