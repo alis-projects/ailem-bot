@@ -1,7 +1,9 @@
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, expect, test, vi } from 'vitest';
 import LoginRoute from '../../app/(shop)/login/page';
 import { UserContext } from '../context/UserContext';
+
+// The page after sign-in: telegramWebLogin.test.js and siteSignIn.test.jsx
 
 const router = vi.hoisted(() => ({ push: vi.fn(), query: '' }));
 vi.mock('next/navigation', () => ({
@@ -9,20 +11,16 @@ vi.mock('next/navigation', () => ({
   useSearchParams: () => new URLSearchParams(router.query)
 }));
 
-const loginWithTelegram = vi.fn();
-
 const open = (returnTo) => {
   router.query = returnTo === undefined ? '' : `returnTo=${returnTo}`;
   render(
-    <UserContext.Provider value={{ loginWithTelegram }}>
+    <UserContext.Provider value={{ user: null }}>
       <LoginRoute />
     </UserContext.Provider>
   );
 };
 const continueAsGuest = () => fireEvent.click(screen.getByText('Mehmon sifatida davom etish'));
-const signIn = () => act(async () => { await window.onTelegramAuth({ id: 1 }); });
 
-beforeEach(() => loginWithTelegram.mockResolvedValue({ id: 'customer-a' }));
 afterEach(() => {
   cleanup();
   localStorage.clear();
@@ -46,20 +44,16 @@ const refused = [
   'admin', 'login', 'payment', 'shop', 'unknown', 'constructor', '__proto__', 'orderHistory/', ' orderHistory'
 ];
 
-test.each(pages)('returnTo %s opens %s for a guest and after sign-in', async (returnTo, href) => {
+test.each(pages)('returnTo %s opens %s for a guest', (returnTo, href) => {
   open(returnTo);
   continueAsGuest();
-  expect(router.push).toHaveBeenLastCalledWith(href);
-  await signIn();
-  expect(router.push).toHaveBeenCalledTimes(2);
   expect(router.push).toHaveBeenLastCalledWith(href);
 });
 
-test.each(refused)('returnTo %s opens the home page instead', async (returnTo) => {
+test.each(refused)('returnTo %s opens the home page instead', (returnTo) => {
   open(returnTo);
   continueAsGuest();
-  await signIn();
-  expect(router.push.mock.calls).toEqual([['/'], ['/']]);
+  expect(router.push.mock.calls).toEqual([['/']]);
 });
 
 test('a refused address is not kept in the browser either', () => {

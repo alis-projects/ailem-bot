@@ -20,7 +20,7 @@ const stored = (key) => JSON.parse(localStorage.getItem(key) ?? 'null');
 function fakeServer() {
   const accounts = Object.fromEntries([ANNA, BOB].map(id => [id, { cart: [], applied: new Set() }]));
   const server = {
-    signedIn: ANNA, accounts, patches: [], before: null, fail: null, slow: null,
+    signedIn: ANNA, returning: false, accounts, patches: [], before: null, fail: null, slow: null,
     get cart() { return accounts[ANNA].cart; },
     set cart(cart) { accounts[ANNA].cart = cart; }
   };
@@ -29,11 +29,8 @@ function fakeServer() {
   const json = (body, status = 200) => new Response(JSON.stringify(body), { status });
   server.fetch = vi.fn(async (url, { method = 'GET', body } = {}) => {
     if (url === '/api/auth/logout') { server.signedIn = null; return json({}); }
-    if (url === '/api/auth/telegram-login') {
-      server.signedIn = JSON.parse(body).id;
-      return json({ user: { id: server.signedIn, telegramId: '42', favorites: [], cart: accounts[server.signedIn].cart } });
-    }
     if (url !== '/api/me') throw new Error(`unexpected ${url}`);
+    if (server.returning && method === 'GET') { server.returning = false; return json({ user: profile(server.signedIn) }); }
     const mode = server.fail;
     if (mode === 'offline') throw new TypeError('offline');
     if (!server.signedIn) return json({ error: 'SESSION_REQUIRED' }, 401);
@@ -62,8 +59,7 @@ function fakeServer() {
 }
 
 let server;
-function openTab() {
-  const tab = {};
+function openTab(tab = {}) {
   const Probe = () => {
     tab.user = useContext(UserContext);
     tab.cart = useContext(CartContext);
@@ -82,7 +78,16 @@ const tellOtherTabs = (key) => act(async () => {
 const until = (check) => waitFor(check, { timeout: 4000 });
 const settle = (ms = 700) => act(async () => { await new Promise(r => setTimeout(r, ms)); });
 const signedInBefore = (id = ANNA) => localStorage.setItem('cachedUser', JSON.stringify({ id, telegramId: '42', name: 'A' }));
-const login = (tab, id = ANNA) => act(async () => { await tab.user.loginWithTelegram({ id }); });
+// Telegram sends the browser back to a freshly opened page. Its first request
+// gets through; server.fail concerns what follows.
+const login = async (tab, id = ANNA) => {
+  tab.close();
+  Object.assign(server, { signedIn: id, returning: true });
+  document.cookie = 'ailem_signed_in=1; path=/';
+  openTab(tab);
+  await waitFor(() => expect(tab.user.user?.id).toBe(id));
+  await settle(20);
+};
 async function openSignedIn(cart) {
   server.cart = cart;
   signedInBefore();
