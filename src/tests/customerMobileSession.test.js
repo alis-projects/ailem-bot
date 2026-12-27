@@ -27,7 +27,7 @@ const makeAssertion = (claims = {}) => {
 
 let requestNumber = 0;
 function request({ method = 'GET', token, cookie, body } = {}) {
-  const headers = { 'x-forwarded-for': `10.79.0.${++requestNumber}` };
+  const headers = { host: '127.0.0.1', 'x-forwarded-for': `10.79.0.${++requestNumber}` };
   if (token !== undefined) headers.Authorization = `Bearer ${token}`;
   if (cookie) headers.Cookie = cookie;
   if (body) headers['Content-Type'] = 'application/json';
