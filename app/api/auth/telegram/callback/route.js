@@ -2,6 +2,7 @@
 //   GET /api/auth/telegram/callback?code&state  ->  303 to the page the
 //   customer came from, or to /login?error=...
 // A sign-in that does not finish leaves the current session as it is.
+import { randomUUID } from 'node:crypto';
 import { SESSION_COOKIE, sessionCookieOptions, signSession } from '../../../../../src/lib/customerSession';
 import { rateLimit } from '../../../../../src/lib/rate-limit';
 import { createServerSupabaseClient } from '../../../../../src/lib/supabase-server';
@@ -54,6 +55,6 @@ export async function GET(request) {
   const response = redirectTo(getHref(attempt.returnTo));
   const options = sessionCookieOptions(request);
   response.cookies.set(SESSION_COOKIE, signSession({ uid: customer.id, tid: customer.telegram_id }, config.sessionSecret), options);
-  response.cookies.set(SIGNED_IN_COOKIE, '1', { ...options, httpOnly: false });
+  response.cookies.set(SIGNED_IN_COOKIE, randomUUID(), { ...options, httpOnly: false });
   return endAttempt(request, response);
 }

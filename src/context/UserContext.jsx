@@ -2,7 +2,7 @@ import { createContext, useState, useEffect, useCallback, useMemo, useRef } from
 import { usersAPI } from '../services/api';
 import { generateReferralCode, saveToLocalStorage, loadFromLocalStorage, removeFromLocalStorage } from '../utils/helpers';
 import { beginAccountCart, endAccountCart, resumeAccountCart } from '../utils/cartStore';
-import { clearSignedInMarker, hasSignedInMarker } from '../utils/signedInMarker';
+import { clearSignedInMarker, readSignedInMarker } from '../utils/signedInMarker';
 
 export const UserContext = createContext();
 
@@ -54,14 +54,15 @@ const toCustomer = (self) => ({
   isGuest: false
 });
 
-async function mergeGuestFavorites(account) {
+// isCurrent: is the account still the one this page is opening?
+async function mergeGuestFavorites(account, isCurrent) {
   const saved = normalizeFavorites(account.favorites);
   const guest = normalizeFavorites(loadFromLocalStorage('favorites', [])).slice(0, 500);
   if (!guest.length) return saved;
 
   try {
     const merged = await usersAPI.mergeGuestFavorites(account.id, guest);
-    if (merged?.id !== account.id) return saved;
+    if (merged?.id !== account.id || !isCurrent()) return saved;
     const submitted = new Set(guest);
     const remaining = normalizeFavorites(loadFromLocalStorage('favorites', [])).filter(id => !submitted.has(id));
     if (remaining.length) saveToLocalStorage('favorites', remaining);
@@ -85,6 +86,12 @@ export const UserProvider = ({ children }) => {
   useEffect(() => {
     userRef.current = user;
   }, [user]);
+  const showUser = (next) => {
+    userRef.current = next;   // a change in another tab may come before the effect
+    setUser(next);
+  };
+  // Number of the latest initializeUser() or logout() of this page
+  const lastRun = useRef(0);
 
   // Initialize user — check for cached session or default to guest
   useEffect(() => {
@@ -101,7 +108,12 @@ export const UserProvider = ({ children }) => {
       if (current && signedIn !== (current.isGuest ? null : current.id)) initializeUser();
     };
     const onStorage = ({ key }) => { if (key === 'cachedUser') follow(); };
-    const onPageShow = ({ persisted }) => { if (persisted) follow(); };
+    const onPageShow = ({ persisted }) => { 
+      if (!persisted) return;
+      // Or left before the sign-in was finished: then this page finishes it
+      if (readSignedInMarker()) initializeUser();
+      else follow();
+    };
     window.addEventListener('storage', onStorage);
     window.addEventListener('pageshow', onPageShow);
     return () => {
@@ -117,18 +129,28 @@ export const UserProvider = ({ children }) => {
     }
   }, [favorites, user?.isGuest]);
 
-  // The server has just signed somebody in: open their account here. Returns
-  // false if there is no session after all.
-  const finishSignIn = async () => {
+  const openGuest = () => {
+    showUser(newGuest());
+    setFavorites(normalizeFavorites(loadFromLocalStorage('favorites', [])));
+  };
+
+  // The server has just signed somebody in: open their account here
+  const finishSignIn = async (isCurrent) => {
     const self = await usersAPI.getSelf({ timeout: true });
+    if (!isCurrent()) return false;
     if (!self) {
+      // Nobody is signed in, so the customer shown before is not either. Their
+      // unsaved cart changes wait in accountCart, which a guest does not see.
+      removeFromLocalStorage('cachedUser');
       clearSignedInMarker();
-      return false;
+      openGuest();
+      return true;
     }
     const customer = toCustomer(self);
-    const dbFavorites = await mergeGuestFavorites(self);
+    const dbFavorites = await mergeGuestFavorites(self, isCurrent);
+    if (!isCurrent()) return false;
     beginAccountCart(self.id, self.cart);
-    setUser(customer);
+    showUser(customer);
     saveToLocalStorage('cachedUser', customer);
     setFavorites(dbFavorites);
     setJustSignedIn(true);
@@ -136,76 +158,74 @@ export const UserProvider = ({ children }) => {
     return true;
   };
 
-  const initializeUser = async () => {
+  // The customer this browser remembers, then their latest data from the server
+  // (/api/me, session cookie): customers never read `users` directly
+  const restoreCustomer = async (cachedUser, isCurrent) => {
+    resumeAccountCart(cachedUser.id);
+    showUser(cachedUser);
+
+    let dbUser = null;
     try {
-      setLoading(true);
-
-      // If this fails, the page opens for a guest (below) and the next one
-      // tries again. The customer shown before may not be the one signed in.
-      if (hasSignedInMarker() && await finishSignIn()) return;
-
-      // Check for cached logged-in user
-      const cachedUser = loadFromLocalStorage('cachedUser');
-      if (cachedUser && cachedUser.telegramId) {
-        console.log('🔵 Restoring cached user session:', cachedUser.name);
-        resumeAccountCart(cachedUser.id);
-        setUser(cachedUser);
-
-        // Load favorites for logged-in users from the server (/api/me, session
-        // cookie) — customers never read `users` directly.
-        try {
-          const dbUser = await usersAPI.getSelf();
-          if (dbUser?.id === cachedUser.id) {
-            const dbFavorites = await mergeGuestFavorites(dbUser);
-            if (loadFromLocalStorage('cachedUser')?.id !== cachedUser.id) return;
-            setFavorites(dbFavorites);
-
-            // Update cached user with latest data from DB
-            const updatedUser = {
-              ...cachedUser,
-              bonusPoints: dbUser.bonus_points ?? cachedUser.bonusPoints,
-              referrals: dbUser.referrals ?? cachedUser.referrals,
-              referredBy: dbUser.referred_by ?? null,
-              totalOrders: dbUser.total_orders ?? cachedUser.totalOrders,
-              phone: dbUser.phone || cachedUser.phone,
-              role: dbUser.role || cachedUser.role
-            };
-            setUser(updatedUser);
-            saveToLocalStorage('cachedUser', updatedUser);
-          } else {
-            // No row (e.g. deleted) — fall back to cached favorites
-            const cachedFavs = normalizeFavorites(loadFromLocalStorage('favorites', []));
-            setFavorites(cachedFavs);
-          }
-        } catch (err) {
-          console.error('Failed to refresh user data from Supabase:', err);
-          // Use cached favorites as fallback
-          const cachedFavs = normalizeFavorites(loadFromLocalStorage('favorites', []));
-          setFavorites(cachedFavs);
-        }
-        return;
-      }
-
-      // Default to guest user
-      console.log('👤 Starting as guest user');
-      const guestUser = newGuest();
-
-      setUser(guestUser);
-
-      // Load guest favorites from localStorage
-      const guestFavorites = normalizeFavorites(loadFromLocalStorage('favorites', []));
-      setFavorites(guestFavorites);
-
+      dbUser = await usersAPI.getSelf();
     } catch (err) {
-      console.error('Failed to initialize user:', err);
-      // Fallback to guest user
-      const guestUser = newGuest();
-      setUser(guestUser);
-      const guestFavorites = normalizeFavorites(loadFromLocalStorage('favorites', []));
-      setFavorites(guestFavorites);
-    } finally {
-      setLoading(false);
+      console.error('Failed to refresh user data from Supabase:', err);
     }
+    if (!isCurrent()) return false;
+    if (dbUser?.id !== cachedUser.id) {
+      // No answer or no row (e.g. deleted): the favorites kept here
+      setFavorites(normalizeFavorites(loadFromLocalStorage('favorites', [])));
+      return true;
+    }
+
+    const dbFavorites = await mergeGuestFavorites(dbUser, isCurrent);
+    if (!isCurrent()) return false;
+    setFavorites(dbFavorites);
+    const updatedUser = {
+      ...cachedUser,
+      bonusPoints: dbUser.bonus_points ?? cachedUser.bonusPoints,
+      referrals: dbUser.referrals ?? cachedUser.referrals,
+      referredBy: dbUser.referred_by ?? null,
+      totalOrders: dbUser.total_orders ?? cachedUser.totalOrders,
+      phone: dbUser.phone || cachedUser.phone,
+      role: dbUser.role || cachedUser.role
+    };
+    showUser(updatedUser);
+    saveToLocalStorage('cachedUser', updatedUser);
+    return true;
+  };
+
+  // Requests take time, and meanwhile a sign-in or sign-out, here or in another
+  // tab, can change the customer. An answer is used only if nothing has changed
+  // since the start (isCurrent); otherwise it is dropped and the page starts
+  // again from what this browser holds now.
+  // afterSignIn: another tab has finished the sign-in this page was opened after
+  const initializeUser = async (afterSignIn = false) => {
+    const run = ++lastRun.current;
+    const marker = readSignedInMarker();
+    const cachedUser = loadFromLocalStorage('cachedUser');
+    const isCurrent = () => run === lastRun.current
+      && readSignedInMarker() === marker
+      && loadFromLocalStorage('cachedUser')?.id === cachedUser?.id;
+    setLoading(true);
+
+    let opened = true;
+    try {
+      if (marker) opened = await finishSignIn(isCurrent);
+      else if (cachedUser?.telegramId) {
+        opened = await restoreCustomer(cachedUser, isCurrent);
+        if (opened && afterSignIn) setJustSignedIn(true);
+      }
+      else openGuest();
+    } catch (err) {
+      // The sign-in is not finished: a guest for now, the next page tries
+      // again. The customer shown before may not be the one signed in.
+      console.error('Failed to initialize user:', err);
+      opened = isCurrent();
+      if (opened) openGuest();
+    }
+    if (run !== lastRun.current) return;
+    if (opened) setLoading(false);
+    else await initializeUser(afterSignIn || Boolean(marker));
   };
 
   // Logout — revert to guest
@@ -215,11 +235,9 @@ export const UserProvider = ({ children }) => {
     clearSignedInMarker();
     removeFromLocalStorage('cachedUser');
     endAccountCart();
-
-    const guestUser = newGuest();
-
-    setUser(guestUser);
-    setFavorites(normalizeFavorites(loadFromLocalStorage('favorites', [])));
+    lastRun.current++;   // answers still on their way are for the customer who left
+    openGuest();
+    setLoading(false);
   }, []);
 
   const setReferredBy = useCallback(async (referralCode) => {

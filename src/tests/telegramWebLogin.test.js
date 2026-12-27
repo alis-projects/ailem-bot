@@ -138,8 +138,10 @@ describe('a finished sign-in', () => {
     const response = await browser.signIn(anna);
     const session = setCookie(response, SESSION_COOKIE);
     for (const attribute of [/HttpOnly/i, /Secure/i, /SameSite=lax/i, /Max-Age=2592000/i]) expect(session).toMatch(attribute);
-    expect(setCookie(response, SIGNED_IN_COOKIE)).toMatch(/^ailem_signed_in=1;/);
+    expect(setCookie(response, SIGNED_IN_COOKIE)).toMatch(/^ailem_signed_in=[0-9a-f-]{36};/);
     expect(setCookie(response, SIGNED_IN_COOKIE)).not.toMatch(/HttpOnly/i);
+    // A new value every time: pages tell a later sign-in from this one
+    expect(setCookie(await browser.signIn(anna), SIGNED_IN_COOKIE).split(';')[0]).not.toBe(setCookie(response, SIGNED_IN_COOKIE).split(';')[0]);
     expect(browser.jar.has(ATTEMPT)).toBe(false);
   });
 
