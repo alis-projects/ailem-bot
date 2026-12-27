@@ -80,12 +80,17 @@ function getCourierName(order) {
   return order.courier?.name || 'Yetkazib berish';
 }
 
+// Per minute and address, as in app/api/payme-webhook: LIMIT counts every
+// request, DENIED_LIMIT only wrong signatures, and reaching DENIED_LIMIT does
+// not block a right one.
+const LIMIT = 600;
+const DENIED_LIMIT = 20;
+
+const tooMany = () => NextResponse.json({ error: -9, error_note: 'Too many requests' }, { status: 429 });
+
 export async function POST(request) {
-  // Rate limit: 20 requests per minute
-  const { success: withinLimit } = rateLimit(request, { maxRequests: 20, windowMs: 60_000 });
-  if (!withinLimit) {
-    return NextResponse.json({ error: -9, error_note: 'Too many requests' }, { status: 429 });
-  }
+  const { success } = rateLimit(request, { bucket: 'click-webhook', maxRequests: LIMIT, windowMs: 60_000 });
+  if (!success) return tooMany();
 
   let body;
   try {
@@ -107,6 +112,8 @@ export async function POST(request) {
 
   // Verify Click signature
   if (!verifyClickSignature(body)) {
+    const denied = rateLimit(request, { bucket: 'click-webhook-denied', maxRequests: DENIED_LIMIT, windowMs: 60_000 });
+    if (!denied.success) return tooMany();
     return NextResponse.json({ error: -1, error_note: 'Invalid signature' });
   }
 

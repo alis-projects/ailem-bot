@@ -29,21 +29,30 @@ export const dynamic = 'force-dynamic';
 const bad = (code, message, status = 400) => jsonError(code, status, { body: { message } });
 const sessionRequired = () => bad('SESSION_REQUIRED', 'Tizimga kiring', 401);
 
+// Per minute, reads and saves apart: by account, because customers of one
+// mobile operator can share an address, and a ceiling by address before the
+// session is read.
+const LIMIT = 60;
+const ADDRESS_LIMIT = 600;
+const tooMany = () => bad('RATE_LIMITED', "Juda ko'p so'rov", 429);
+
 async function loadSelf(supabase, id) {
   const { data, error } = await supabase.from('users').select(SELF_COLUMNS).eq('id', id).maybeSingle();
   if (error) throw error;
   return data && { ...data, cart_version: cartVersion(data.id, data.cart), referrals: await referralCount(supabase, data.referral_code) };
 }
 
-const readProfile = withCustomer(async (_request, { supabase, customer }) => {
+const readProfile = withCustomer(async (request, { supabase, customer }) => {
+  const { success } = rateLimit(request, { bucket: 'me-read', maxRequests: LIMIT, windowMs: 60_000, subject: customer.id });
+  if (!success) return tooMany();
   const self = await loadSelf(supabase, customer.id);
   if (!self) return sessionRequired();
   return NextResponse.json({ user: self });
 }, { onMissing: sessionRequired });
 
 export async function GET(request) {
-  const { success } = rateLimit(request, { maxRequests: 60, windowMs: 60_000 });
-  if (!success) return bad('RATE_LIMITED', "Juda ko'p so'rov", 429);
+  const { success } = rateLimit(request, { bucket: 'me-read-address', maxRequests: ADDRESS_LIMIT, windowMs: 60_000 });
+  if (!success) return tooMany();
   try {
     return await readProfile(request);
   } catch (e) {
@@ -77,6 +86,8 @@ function refuseWrongCustomer(request, customer, patch) {
 }
 
 const updateProfile = withCustomer(async (request, { supabase, customer, patch }) => {
+  const { success } = rateLimit(request, { bucket: 'me-save', maxRequests: LIMIT, windowMs: 60_000, subject: customer.id });
+  if (!success) return tooMany();
   const refused = refuseWrongCustomer(request, customer, patch);
   if (refused) return refused;
   const { referred_by: referralCode, guestFavorites, expectedCartVersion, cartOperationId, ...profileFields } = patch;
@@ -114,8 +125,8 @@ const updateProfile = withCustomer(async (request, { supabase, customer, patch }
 }, { onMissing: sessionRequired });
 
 export async function PATCH(request) {
-  const { success } = rateLimit(request, { maxRequests: 60, windowMs: 60_000 });
-  if (!success) return bad('RATE_LIMITED', "Juda ko'p so'rov", 429);
+  const { success } = rateLimit(request, { bucket: 'me-save-address', maxRequests: ADDRESS_LIMIT, windowMs: 60_000 });
+  if (!success) return tooMany();
   let body;
   try {
     body = await request.json();

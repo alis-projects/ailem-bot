@@ -171,6 +171,10 @@ Check: `grep IMAGE_TAG .deploy.env` and `docker compose --env-file .deploy.env p
 # Tail app logs
 docker compose -f /opt/ailem/docker-compose.yml logs -f app
 
+# Requests refused with 429, per counter: one line a minute, only if there were
+# any. A new container starts an empty log, so read it before a deployment.
+docker compose -f /opt/ailem/docker-compose.yml logs -t --no-log-prefix app | grep rate_limited
+
 # Tail Caddy / TLS issuance
 docker compose -f /opt/ailem/docker-compose.yml logs -f caddy
 
