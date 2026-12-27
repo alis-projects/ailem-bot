@@ -42,6 +42,13 @@ const rpcs = {
     row.cart = p_cart;
     return true;
   },
+  // enough for tests that send each operation once
+  apply_customer_cart_operation: (args) => (rpcs.update_customer_cart(args) ? 'applied' : 'conflict'),
+  merge_customer_guest_favorites({ p_user_id, p_favorites }) {
+    const row = user(p_user_id);
+    row.favorites = [...new Set([...(row.favorites ?? []), ...p_favorites])];
+    return null;
+  },
   create_customer_order({ p_order: order }) {
     const owner = user(order.user_id), points = order.bonus_points_used || 0;
     if (points > (owner?.bonus_points ?? 0)) return { result: 'insufficient_bonus' };

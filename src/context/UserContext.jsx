@@ -25,6 +25,13 @@ const normalizeFavorites = (value) => {
   return Array.from(unique);
 };
 
+// changes: Map of product id -> true (add) / false (remove)
+const applyChanges = (list, changes) => {
+  const kept = normalizeFavorites(list).filter(id => changes.get(id) !== false);
+  return normalizeFavorites([...kept, ...[...changes.keys()].filter(id => changes.get(id))]);
+};
+const readGuestFavorites = () => normalizeFavorites(loadFromLocalStorage('favorites', []));
+
 const newGuest = () => ({
   id: 'guest-' + Date.now(),
   name: 'Mehmon',
@@ -57,14 +64,14 @@ const toCustomer = (self) => ({
 // isCurrent: is the account still the one this page is opening?
 async function mergeGuestFavorites(account, isCurrent) {
   const saved = normalizeFavorites(account.favorites);
-  const guest = normalizeFavorites(loadFromLocalStorage('favorites', [])).slice(0, 500);
+  const guest = readGuestFavorites().slice(0, 500);
   if (!guest.length) return saved;
 
   try {
     const merged = await usersAPI.mergeGuestFavorites(account.id, guest);
     if (merged?.id !== account.id || !isCurrent()) return saved;
     const submitted = new Set(guest);
-    const remaining = normalizeFavorites(loadFromLocalStorage('favorites', [])).filter(id => !submitted.has(id));
+    const remaining = readGuestFavorites().filter(id => !submitted.has(id));
     if (remaining.length) saveToLocalStorage('favorites', remaining);
     else removeFromLocalStorage('favorites');
     return normalizeFavorites(merged.favorites);
@@ -86,10 +93,23 @@ export const UserProvider = ({ children }) => {
   useEffect(() => {
     userRef.current = user;
   }, [user]);
+  const favoritesRef = useRef(favorites);
+  const showFavorites = useCallback((next) => {
+    favoritesRef.current = next;
+    setFavorites(next);
+  }, []);
   const showUser = (next) => {
+    // The list of one customer is never shown, or used, for the next one
+    if (userRef.current?.id !== next.id) showFavorites([]);
     userRef.current = next;   // a change in another tab may come before the effect
     setUser(next);
   };
+  // Favorites clicked here and not confirmed by the server, and whose page they
+  // were clicked on (undefined: nobody was known yet)
+  const unsaved = useRef({ customerId: undefined, changes: new Map() });
+  const savingFavorites = useRef(false);
+  // initializeUser() is at work: the list on the screen may not be the account's
+  const opening = useRef(true);
   // Number of the latest initializeUser() or logout() of this page
   const lastRun = useRef(0);
 
@@ -122,16 +142,43 @@ export const UserProvider = ({ children }) => {
     };
   }, []);
 
-  // Save favorites to localStorage only for guest users
-  useEffect(() => {
-    if (user?.isGuest) {
-      saveToLocalStorage('favorites', favorites);
+  // Sends what was clicked, never the list on the screen
+  const saveFavorites = useCallback(async () => {
+    const { customerId, changes } = unsaved.current;
+    if (opening.current || savingFavorites.current || !changes.size) return;
+    savingFavorites.current = true;
+    const sent = new Map(changes);
+    let saved = null;
+    try {
+      saved = await usersAPI.changeFavorites(customerId, sent);
+    } catch (err) {
+      // Kept for the next click or the next opening of this customer
+      console.error('Failed to sync favorites to Supabase:', err);
     }
-  }, [favorites, user?.isGuest]);
+    savingFavorites.current = false;
+    // While the profile is being read, its answer may be older than this save:
+    // then the changes stay and are sent again, which changes nothing.
+    if (saved && !opening.current && unsaved.current.customerId === customerId) {
+      for (const [id, wanted] of sent) if (changes.get(id) === wanted) changes.delete(id);
+      showFavorites(applyChanges(saved, changes));
+    }
+    // clicked meanwhile, here or after a change of customer
+    if (saved || unsaved.current.customerId !== customerId) saveFavorites();
+  }, [showFavorites]);
+
+  // list: the favorites kept for this customer. What was clicked before they
+  // were known is theirs; what was clicked on somebody else's page is not.
+  const openFavorites = (customerId, list) => {
+    if (unsaved.current.customerId === undefined) unsaved.current.customerId = customerId;
+    if (unsaved.current.customerId !== customerId) unsaved.current = { customerId, changes: new Map() };
+    showFavorites(applyChanges(list, unsaved.current.changes));
+  };
 
   const openGuest = () => {
     showUser(newGuest());
-    setFavorites(normalizeFavorites(loadFromLocalStorage('favorites', [])));
+    openFavorites(null, readGuestFavorites());
+    unsaved.current.changes.clear();
+    saveToLocalStorage('favorites', favoritesRef.current);
   };
 
   // The server has just signed somebody in: open their account here
@@ -152,7 +199,7 @@ export const UserProvider = ({ children }) => {
     beginAccountCart(self.id, self.cart);
     showUser(customer);
     saveToLocalStorage('cachedUser', customer);
-    setFavorites(dbFavorites);
+    openFavorites(customer.id, dbFavorites);
     setJustSignedIn(true);
     clearSignedInMarker();
     return true;
@@ -166,20 +213,20 @@ export const UserProvider = ({ children }) => {
 
     let dbUser = null;
     try {
-      dbUser = await usersAPI.getSelf();
+      dbUser = await usersAPI.getSelf({ timeout: true });
     } catch (err) {
       console.error('Failed to refresh user data from Supabase:', err);
     }
     if (!isCurrent()) return false;
     if (dbUser?.id !== cachedUser.id) {
       // No answer or no row (e.g. deleted): the favorites kept here
-      setFavorites(normalizeFavorites(loadFromLocalStorage('favorites', [])));
+      openFavorites(cachedUser.id, readGuestFavorites());
       return true;
     }
 
     const dbFavorites = await mergeGuestFavorites(dbUser, isCurrent);
     if (!isCurrent()) return false;
-    setFavorites(dbFavorites);
+    openFavorites(cachedUser.id, dbFavorites);
     const updatedUser = {
       ...cachedUser,
       bonusPoints: dbUser.bonus_points ?? cachedUser.bonusPoints,
@@ -206,6 +253,7 @@ export const UserProvider = ({ children }) => {
     const isCurrent = () => run === lastRun.current
       && readSignedInMarker() === marker
       && loadFromLocalStorage('cachedUser')?.id === cachedUser?.id;
+    opening.current = true;
     setLoading(true);
 
     let opened = true;
@@ -224,8 +272,13 @@ export const UserProvider = ({ children }) => {
       if (opened) openGuest();
     }
     if (run !== lastRun.current) return;
-    if (opened) setLoading(false);
-    else await initializeUser(afterSignIn || Boolean(marker));
+    if (!opened) {
+      await initializeUser(afterSignIn || Boolean(marker));
+      return;
+    }
+    opening.current = false;
+    setLoading(false);
+    saveFavorites();
   };
 
   // Logout — revert to guest
@@ -252,32 +305,22 @@ export const UserProvider = ({ children }) => {
     return profile.referralAttached === true;
   }, []);
 
-  const toggleFavorite = useCallback(async (productId) => {
-    const normalizedId = normalizeId(productId);
-    if (!normalizedId) return;
+  const toggleFavorite = useCallback((productId) => {
+    const id = normalizeId(productId);
+    if (!id) return;
+    const change = new Map([[id, !favoritesRef.current.includes(id)]]);
 
-    setFavorites(prevFavorites => {
-      const currentFavorites = normalizeFavorites(prevFavorites);
-      const isFav = currentFavorites.includes(normalizedId);
-
-      const updatedFavorites = isFav
-        ? currentFavorites.filter(id => id !== normalizedId)
-        : [...currentFavorites, normalizedId];
-
-      // Sync to Supabase for logged-in users, localStorage for guests
-      const currentUser = userRef.current;
-      if (currentUser?.id && !currentUser.isGuest) {
-        usersAPI.updateFavorites(currentUser.id, updatedFavorites)
-          .catch(err => {
-            console.error('Failed to sync favorites to Supabase:', err);
-          });
-      } else {
-        saveToLocalStorage('favorites', updatedFavorites);
-      }
-
-      return updatedFavorites;
-    });
-  }, []);
+    const customer = userRef.current;
+    if (customer?.isGuest) {
+      showFavorites(applyChanges(readGuestFavorites(), change));
+      saveToLocalStorage('favorites', favoritesRef.current);
+      return;
+    }
+    if (unsaved.current.customerId !== customer?.id) unsaved.current = { customerId: customer?.id, changes: new Map() };
+    unsaved.current.changes.set(id, change.get(id));
+    showFavorites(applyChanges(favoritesRef.current, change));
+    saveFavorites();
+  }, [saveFavorites, showFavorites]);
 
   const favoritesSet = useMemo(() => new Set(normalizeFavorites(favorites)), [favorites]);
 
