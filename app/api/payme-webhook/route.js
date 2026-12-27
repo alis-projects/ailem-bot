@@ -57,15 +57,20 @@ function getCourierName(order) {
   return order.courier?.name || 'Yetkazib berish';
 }
 
+// Per minute and address. All payments come from Payme's few addresses, several
+// requests each, so requests with the right key have a high limit. DENIED_LIMIT
+// counts only wrong keys and never blocks a right one.
+const LIMIT = 600;
+const DENIED_LIMIT = 30;
+
+const tooMany = () => NextResponse.json({
+  jsonrpc: '2.0', id: null,
+  error: { code: -32600, message: 'Too many requests' },
+}, { status: 429 });
+
 export async function POST(request) {
-  // Rate limit: 30 requests per minute
-  const { success: withinLimit } = rateLimit(request, { maxRequests: 30, windowMs: 60_000 });
-  if (!withinLimit) {
-    return NextResponse.json({
-      jsonrpc: '2.0', id: null,
-      error: { code: -32600, message: 'Too many requests' },
-    }, { status: 429 });
-  }
+  const { success } = rateLimit(request, { bucket: 'payme-webhook', maxRequests: LIMIT, windowMs: 60_000 });
+  if (!success) return tooMany();
 
   // Next resolves this public flag at build time, like the Payme checkout URL.
   // Only an explicit test build may accept the test credential.
@@ -113,6 +118,8 @@ export async function POST(request) {
   const authHeader = request.headers.get('authorization')?.trim();
 
   if (!authHeader || !validAuthHeaders.some((expected) => timingSafeEqualText(expected, authHeader))) {
+    const denied = rateLimit(request, { bucket: 'payme-webhook-denied', maxRequests: DENIED_LIMIT, windowMs: 60_000 });
+    if (!denied.success) return tooMany();
     return NextResponse.json({
       jsonrpc: '2.0',
       id: body?.id || null,

@@ -19,7 +19,7 @@ export const dynamic = 'force-dynamic';
 const MAX_MESSAGE_LENGTH = 2000;
 
 export async function POST(request) {
-  const { success: withinLimit } = rateLimit(request, { maxRequests: 15, windowMs: 60_000 });
+  const { success: withinLimit } = rateLimit(request, { bucket: 'support-message', maxRequests: 15, windowMs: 60_000 });
   if (!withinLimit) {
     return NextResponse.json({ error: 'Too many requests' }, { status: 429 });
   }
