@@ -58,8 +58,9 @@ function getCourierName(order) {
 }
 
 // Per minute and address. All payments come from Payme's few addresses, several
-// requests each, so requests with the right key have a high limit. DENIED_LIMIT
-// counts only wrong keys and never blocks a right one.
+// requests each, so LIMIT is high. It counts every request, wrong keys included:
+// after 100 wrong keys 500 right ones are left. DENIED_LIMIT counts only wrong
+// keys, and reaching it does not block a right one.
 const LIMIT = 600;
 const DENIED_LIMIT = 30;
 

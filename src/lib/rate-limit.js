@@ -17,11 +17,36 @@ function cleanup() {
   }
 }
 
+// One line a minute with the number of refused requests per counter, only when
+// there are any. Names of counters only: no address, account or request data.
+// Written to stdout, since console.* is removed from production builds.
+const REPORT_INTERVAL = 60_000;
+const refusals = new Map();
+let reportTimer = null;
+
+function reportRefusals() {
+  clearTimeout(reportTimer);
+  reportTimer = null;
+  if (!refusals.size) return;
+  process.stdout.write(`${JSON.stringify({ event: 'rate_limited', refused: Object.fromEntries(refusals) })}\n`);
+  refusals.clear();
+}
+
+function countRefusal(bucket) {
+  refusals.set(bucket, (refusals.get(bucket) || 0) + 1);
+  if (reportTimer) return;
+  reportTimer = setTimeout(reportRefusals, REPORT_INTERVAL);
+  reportTimer.unref?.();
+  // A restart, for example a deployment, must not lose the last minute.
+  if (!process.listeners('exit').includes(reportRefusals)) process.once('exit', reportRefusals);
+}
+
 /**
  * @param {Request} request
  * @param {{ bucket: string, maxRequests?: number, windowMs?: number, subject?: string }} options
  *   bucket: the name of the counter. Required, so that a busy route cannot
- *   block another one by accident.
+ *   block another one by accident. Refusals are logged under this name, so
+ *   never build it from customer data.
  *   subject: a verified account ID. Omit it to track requests by IP.
  * @returns {{ success: boolean, remaining: number }}
  */
@@ -44,6 +69,7 @@ export function rateLimit(request, { bucket, maxRequests = 30, windowMs = 60_000
 
   entry.count++;
   if (entry.count > maxRequests) {
+    countRefusal(bucket);
     return { success: false, remaining: 0 };
   }
 

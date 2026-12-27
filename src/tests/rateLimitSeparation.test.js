@@ -128,11 +128,20 @@ describe.each([
     expect(stored()).toBe(200);
   });
 
-  test('wrong keys are limited and do not block the real ones', async () => {
+  test('wrong keys have a low limit of their own, which does not block the real ones', async () => {
     const ip = newIp();
     const wrong = () => (notify === paymeCall ? notify(ip, 'PerformTransaction', 'wrong') : notify(ip, 'wrong'));
     expect((await statuses(100, wrong)).filter(s => s === 429).length).toBeGreaterThanOrEqual(70);
     expect(stored()).toBe(0);
+    expect((await notify(ip)).status).toBe(200);
+  });
+
+  test('wrong keys do use up the ceiling of all requests from the address', async () => {
+    const ip = newIp();
+    await statuses(100, () => (notify === paymeCall ? notify(ip, 'PerformTransaction', 'wrong') : notify(ip, 'wrong')));
+    expect(await statuses(501, () => notify(ip))).toEqual([...only(200, 500), 429]);
+    expect((await (notify === paymeCall ? clickCall : paymeCall)(ip)).status).toBe(200);
+    nextMinute();
     expect((await notify(ip)).status).toBe(200);
   });
 
