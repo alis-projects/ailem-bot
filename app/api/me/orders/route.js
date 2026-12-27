@@ -11,7 +11,13 @@ import { ownerOrder } from '../../../../src/lib/selfService';
 
 export const dynamic = 'force-dynamic';
 
+// Per minute: by account, and a ceiling by address before the session is read.
+const LIMIT = 60;
+const ADDRESS_LIMIT = 600;
+
 const loadOrders = withCustomer(async (request, { supabase, customer }) => {
+  const { success } = rateLimit(request, { bucket: 'me-orders', maxRequests: LIMIT, windowMs: 60_000, subject: customer.id });
+  if (!success) return jsonError('RATE_LIMITED', 429);
   const wrong = wrongCustomer(request, customer);
   if (wrong) return jsonError(wrong.code, wrong.status, { body: { message: wrong.message } });
   const { data, error } = await supabase.from('orders').select('*')
@@ -21,7 +27,7 @@ const loadOrders = withCustomer(async (request, { supabase, customer }) => {
 });
 
 export async function GET(request) {
-  const { success } = rateLimit(request, { maxRequests: 60, windowMs: 60_000 });
+  const { success } = rateLimit(request, { bucket: 'me-orders-address', maxRequests: ADDRESS_LIMIT, windowMs: 60_000 });
   if (!success) return jsonError('RATE_LIMITED', 429);
   try {
     return await loadOrders(request);

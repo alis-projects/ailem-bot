@@ -25,6 +25,12 @@
 // 409 CUSTOMER_CHANGED when somebody else is signed in now, nothing stored.
 // account: 'guest' places an order with a server-generated guest id, no
 // account link and no bonus discount.
+//
+// Limits, per minute. quote and create are counted apart, and apart from every
+// other route. A signed-in customer is counted by account, because customers
+// of one mobile operator can share an address; everybody else by address.
+// ADDRESS_LIMIT is checked first, before any work, against floods. Retrying a
+// create that got 429 is safe with the same Idempotency-Key.
 import { NextResponse } from 'next/server';
 import { randomInt, randomUUID } from 'crypto';
 import { newStatusToken } from '../../../src/lib/orderStatusToken';
@@ -39,15 +45,22 @@ import { getSessionSecret, getSessionUser } from '../../../src/lib/customerSessi
 
 export const dynamic = 'force-dynamic';
 
+const ADDRESS_LIMIT = 600;
+const LIMITS = { quote: 60, create: 30 };
+
 const STATUS_BY_CODE = { SESSION_REQUIRED: 401, CUSTOMER_CHANGED: 409, OUT_OF_STOCK: 409, DELIVERY_RATE_UNAVAILABLE: 409 };
 
 const bad = (code, message, status = 400, { details, ...extra } = {}) =>
   jsonError(code, status, { details, body: { message, ...extra } });
 
-async function loadBuyer(request, supabase, account) {
+const tooMany = () => bad('RATE_LIMITED', "Juda ko'p so'rov. Birozdan keyin urinib ko'ring", 429);
+
+// Identity from the verified session only; ids in the body are ignored.
+const readBuyer = (request, supabase, account) =>
+  account === 'user' ? getSessionUser(request, supabase) : null;
+
+function checkBuyer(request, account, user) {
   if (account !== 'user' && account !== 'guest') throw new PricingError('BAD_REQUEST', "Noto'g'ri so'rov");
-  // Identity from the verified session only; ids in the body are ignored.
-  const user = account === 'user' ? await getSessionUser(request, supabase) : null;
   if (account === 'user' && !user) {
     throw new PricingError('SESSION_REQUIRED', 'Sessiya muddati tugagan. Iltimos, Telegram orqali qayta kiring');
   }
@@ -55,6 +68,9 @@ async function loadBuyer(request, supabase, account) {
   if (wrong) throw new PricingError(wrong.code, wrong.message);
   return user;
 }
+
+const loadBuyer = async (request, supabase, account) =>
+  checkBuyer(request, account, await readBuyer(request, supabase, account));
 
 async function loadAndPrice(supabase, body, user) {
   const lines = parseLines(body?.items);
@@ -112,9 +128,14 @@ async function replayOrder(supabase, attempt, secret) {
 }
 
 async function quoteOrCreate(request, supabase, body, attemptKey, secret) {
-  const attempt = attemptKey
-    ? checkoutAttempt(attemptKey, (await loadBuyer(request, supabase, body.account))?.id, body)
-    : null;
+  let user = await readBuyer(request, supabase, body.account);
+  const { success } = rateLimit(request, {
+    bucket: `order-${body.mode}`, maxRequests: LIMITS[body.mode], windowMs: 60_000, subject: user?.id
+  });
+  if (!success) return tooMany();
+  checkBuyer(request, body.account, user);
+
+  const attempt = attemptKey ? checkoutAttempt(attemptKey, user?.id, body) : null;
   // Retry the committed result before re-pricing or releasing reserves.
   const existing = await replayOrder(supabase, attempt, secret);
   if (existing) return existing;
@@ -128,10 +149,11 @@ async function quoteOrCreate(request, supabase, body, attemptKey, secret) {
     } catch (e) {
       console.error('orders: expire_unpaid_orders failed', e);
     }
+    // the bonus balance may have changed
+    user = await loadBuyer(request, supabase, body.account);
   }
 
   let priced;
-  const user = await loadBuyer(request, supabase, body.account);
   try {
     priced = await loadAndPrice(supabase, body, user);
   } catch (e) {
@@ -208,8 +230,8 @@ async function quoteOrCreate(request, supabase, body, attemptKey, secret) {
 }
 
 export async function POST(request) {
-  const { success } = rateLimit(request, { maxRequests: 30, windowMs: 60_000 });
-  if (!success) return bad('RATE_LIMITED', "Juda ko'p so'rov. Birozdan keyin urinib ko'ring", 429);
+  const { success } = rateLimit(request, { bucket: 'orders-address', maxRequests: ADDRESS_LIMIT, windowMs: 60_000 });
+  if (!success) return tooMany();
 
   let body;
   try {

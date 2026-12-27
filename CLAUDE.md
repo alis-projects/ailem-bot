@@ -289,7 +289,7 @@ https://api.telegram.org/bot{TOKEN}/setWebhook?url=https://www.ailem.uz/api/supp
 | `/api/auth/telegram-login` | GET | Telegram Login Widget callback |
 | `/api/payme-webhook` | POST | Payme payment confirmation (updates order + inventory + bonus) |
 | `/api/click-webhook` | POST | Click payment callback |
-| `/api/orders` | POST | Customer checkout: server-side pricing (`src/lib/orderPricing.js`) + order insert (service role); `quote` / `create` with `expectedTotal` (409 on mismatch) |
+| `/api/orders` | POST | Customer checkout: server-side pricing (`src/lib/orderPricing.js`) + order insert (service role); `quote` / `create` with `expectedTotal` (409 on mismatch); separate limits for quote and create, per account when signed in, per IP for guests |
 | `/api/cart/quote` | POST | **Read-only** cart/checkout amounts by the same rules as `/api/orders` (`quoteCart` + `src/lib/orderRequest.js`): per-line status, goods `subtotal`, `total` only for a valid order (else `null` + `problems`); no `expire_unpaid_orders`, nothing written; bonus balance from read-only RPC `cart_bonus_balance` (one snapshot, migration `add-cart-bonus-balance.sql`) |
 | — | — | Shipping rates / pickup points: admin writes go through RPCs `admin_save_shipping_rate`, `admin_delete_shipping_rate`, `admin_save_pickup_point`, `admin_delete_pickup_point` (`add-delivery-admin-rpcs.sql`, change + audit row in one transaction) |
 | `/api/support/message` | POST | Send user message + forward to Telegram |

@@ -36,6 +36,12 @@ const rpcs = {
   read_customer_mobile_session: ({ p_user_id }) => ({ ...user(p_user_id) }),
   cart_bonus_balance: ({ p_user_id }) => user(p_user_id)?.bonus_points ?? null,
   expire_unpaid_orders: () => 0,
+  update_customer_cart({ p_user_id, p_expected, p_cart }) {
+    const row = user(p_user_id);
+    if (JSON.stringify(row.cart ?? []) !== JSON.stringify(p_expected)) return false;
+    row.cart = p_cart;
+    return true;
+  },
   create_customer_order({ p_order: order }) {
     const owner = user(order.user_id), points = order.bonus_points_used || 0;
     if (points > (owner?.bonus_points ?? 0)) return { result: 'insufficient_bonus' };

@@ -9,7 +9,7 @@ import { saveTelegramCustomer, toMobileCustomer } from '../../../../src/lib/tele
 
 export async function POST(request) {
   // Rate limit: 10 login attempts per minute
-  const { success: withinLimit } = rateLimit(request, { maxRequests: 10, windowMs: 60_000 });
+  const { success: withinLimit } = rateLimit(request, { bucket: 'telegram-login', maxRequests: 10, windowMs: 60_000 });
   if (!withinLimit) {
     return NextResponse.json({ error: 'Too many login attempts' }, { status: 429 });
   }
