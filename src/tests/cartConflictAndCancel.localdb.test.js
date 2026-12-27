@@ -3,17 +3,18 @@
 // local app and the local Supabase stack with add-customer-cart-and-cancel.sql
 // and add-customer-cart-operations.sql applied. Skipped without the LOCAL_* variables; refuses non-local URLs.
 //   LOCAL_APP_URL, LOCAL_DB_URL, LOCAL_DB_SERVICE_ROLE_KEY, LOCAL_DB_ANON_KEY,
-//   LOCAL_PAYME_KEY, LOCAL_BOT_TOKEN
+//   LOCAL_PAYME_KEY, LOCAL_SESSION_SECRET
 // Run it with --no-file-parallelism next to ordersCheckout.localdb.test.js:
 // creating any order expires the unpaid ones that suite has backdated.
 import crypto from 'crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import { createClient } from '@supabase/supabase-js';
 import { pageOf } from './helpers/customerPage';
+import { sessionCookie } from './helpers/localSession';
 
 const env = {
   app: process.env.LOCAL_APP_URL, url: process.env.LOCAL_DB_URL, anon: process.env.LOCAL_DB_ANON_KEY,
-  service: process.env.LOCAL_DB_SERVICE_ROLE_KEY, payme: process.env.LOCAL_PAYME_KEY, bot: process.env.LOCAL_BOT_TOKEN
+  service: process.env.LOCAL_DB_SERVICE_ROLE_KEY, payme: process.env.LOCAL_PAYME_KEY, session: process.env.LOCAL_SESSION_SECRET
 };
 const enabled = Object.values(env).every(Boolean);
 const LOCAL = /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/;
@@ -66,15 +67,8 @@ describe.skipIf(!enabled)('cart conflicts and order cancellation (local)', () =>
   beforeAll(async () => {
     service = createClient(env.url, env.service, { auth: { persistSession: false } });
     anon = createClient(env.url, env.anon, { auth: { persistSession: false } });
-    const data = { auth_date: Math.floor(Date.now() / 1000), first_name: 'Sinov', id: tg };
-    const check = Object.entries(data).map(([k, v]) => `${k}=${v}`).sort().join('\n');
-    const key = crypto.createHash('sha256').update(env.bot).digest();
-    const login = await call('/api/auth/telegram-login', {
-      method: 'POST', headers: {}, body: { ...data, hash: crypto.createHmac('sha256', key).update(check).digest('hex') }
-    });
-    expect(login.status).toBe(200);
-    cookie = login.setCookie.split(';')[0];
-    userId = (await service.from('users').select('id').eq('telegram_id', tg).single()).data.id;
+    userId = (await service.from('users').insert({ name: 'Sinov', telegram_id: tg, referral_code: tag }).select('id').single()).data.id;
+    cookie = await sessionCookie(service, tg, env.session);
     const { data: cat } = await service.from('categories').select('name').limit(1).single();
     const { data: product, error } = await service.from('products').insert({
       name: tag, price: 100000, image: `${env.url}/storage/v1/object/public/product-images/products/shared.svg`,

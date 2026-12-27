@@ -1,3 +1,5 @@
+const UNIQUE_VIOLATION = '23505';
+
 function generateReferralCode(name) {
   const prefix = (name || 'user').replace(/[^a-zA-Z0-9]/g, '').slice(0, 4).toUpperCase();
   const suffix = Math.random().toString(36).substring(2, 8).toUpperCase();
@@ -8,12 +10,14 @@ export async function saveTelegramCustomer(supabaseAdmin, { id, first_name, last
   const telegramId = id.toString();
   const fullName = `${first_name || ''} ${last_name || ''}`.trim();
 
-  // Check if user exists
-  const { data: existingUser } = await supabaseAdmin
-    .from('users')
-    .select('*')
-    .eq('telegram_id', telegramId)
-    .maybeSingle();
+  const find = () => supabaseAdmin.from('users').select('*').eq('telegram_id', telegramId).maybeSingle();
+
+  // Check if user exists. Without an answer nobody is created.
+  const { data: existingUser, error: readError } = await find();
+  if (readError) {
+    console.error('Failed to read user:', readError);
+    return null;
+  }
 
   let dbUser;
 
@@ -36,22 +40,28 @@ export async function saveTelegramCustomer(supabaseAdmin, { id, first_name, last
       dbUser = updated;
     }
   } else {
-    const { data: newUser, error: createError } = await supabaseAdmin
+    const create = () => supabaseAdmin
       .from('users')
-      .insert([
-        {
-          telegram_id: telegramId,
-          name: fullName || username || `User ${id}`,
-          username: username || `user${id}`,
-          photo_url: photo_url || '',
-          referral_code: generateReferralCode(first_name || username || id.toString()),
-          bonus_points: 0,
-          total_orders: 0,
-        },
-      ])
+      .insert({
+        telegram_id: telegramId,
+        name: fullName || username || `User ${id}`,
+        username: username || `user${id}`,
+        photo_url: photo_url || '',
+        referral_code: generateReferralCode(first_name || username || id.toString()),
+        bonus_points: 0,
+        total_orders: 0,
+      })
       .select()
       .single();
 
+    let { data: newUser, error: createError } = await create();
+    if (createError?.code === UNIQUE_VIOLATION) {
+      // The same customer has just been created by a sign-in at the same
+      // moment, or else the referral code is taken.
+      const { data: other, error } = await find();
+      if (other) return other;
+      if (!error) ({ data: newUser, error: createError } = await create());
+    }
     if (createError) {
       console.error('Failed to create user:', createError);
       return null;

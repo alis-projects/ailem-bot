@@ -1,7 +1,7 @@
 // Server-verified customer session (server-only).
 //
-// Customers sign in with the Telegram Login Widget; /api/auth/telegram-login
-// verifies Telegram's hash and then issues this session as an httpOnly cookie:
+// Customers sign in through Telegram; /api/auth/telegram/callback verifies
+// Telegram's answer and then issues this session as an httpOnly cookie:
 //   base64url(JSON {v, uid, tid, iat, exp}) + "." + base64url(HMAC-SHA256)
 // keyed with CUSTOMER_SESSION_SECRET (runtime env, >= 32 chars). The browser
 // cannot read or forge it; server routes (e.g. /api/orders) take the buyer's
@@ -23,7 +23,7 @@ export function getSessionSecret() {
 const b64url = (buf) => Buffer.from(buf).toString('base64url');
 const mac = (data, secret) => crypto.createHmac('sha256', secret).update(data).digest();
 
-function signClaims(claims, secret) {
+export function signClaims(claims, secret) {
   if (!secret) throw new Error('customer session secret is not configured');
   const payload = b64url(JSON.stringify(claims));
   return `${payload}.${b64url(mac(payload, secret))}`;
@@ -44,7 +44,8 @@ export function signGoogleBearerSession({ uid, sub, sid }, secret, now = Date.no
   return signClaims({ v: 3, uid, sub, sid, iat, exp: iat + MOBILE_SESSION_TTL_SECONDS }, secret);
 }
 
-function readSignedClaims(token, secret, now) {
+// Signature and expiry only: the caller checks what the claims are for (v).
+export function readSignedClaims(token, secret, now = Date.now()) {
   if (!secret || typeof token !== 'string' || token.length > 2048) return null;
   const parts = token.split('.');
   if (parts.length !== 2 || !parts[0] || !parts[1]) return null;
@@ -62,7 +63,7 @@ function readSignedClaims(token, secret, now) {
   } catch {
     return null;
   }
-  if (typeof p?.uid !== 'string' || !Number.isInteger(p.exp)) return null;
+  if (!Number.isInteger(p?.exp)) return null;
   if (p.exp <= Math.floor(now / 1000)) return null;
   return p;
 }
@@ -70,7 +71,7 @@ function readSignedClaims(token, secret, now) {
 // Legacy browser cookies expire as before and cannot be used as Bearer tokens.
 export function verifySession(token, secret, now = Date.now()) {
   const p = readSignedClaims(token, secret, now);
-  return p?.v === 1 && typeof p.tid === 'string' ? { uid: p.uid, tid: p.tid } : null;
+  return p?.v === 1 && typeof p.uid === 'string' && typeof p.tid === 'string' ? { uid: p.uid, tid: p.tid } : null;
 }
 
 export function verifyBearerSession(request, secret, now = Date.now()) {

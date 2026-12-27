@@ -2,6 +2,7 @@ import { createContext, useState, useEffect, useCallback, useMemo, useRef } from
 import { usersAPI } from '../services/api';
 import { generateReferralCode, saveToLocalStorage, loadFromLocalStorage, removeFromLocalStorage } from '../utils/helpers';
 import { beginAccountCart, endAccountCart, resumeAccountCart } from '../utils/cartStore';
+import { clearSignedInMarker, hasSignedInMarker } from '../utils/signedInMarker';
 
 export const UserContext = createContext();
 
@@ -23,6 +24,35 @@ const normalizeFavorites = (value) => {
 
   return Array.from(unique);
 };
+
+const newGuest = () => ({
+  id: 'guest-' + Date.now(),
+  name: 'Mehmon',
+  username: 'guest',
+  isGuest: true,
+  bonusPoints: 0,
+  referralCode: null,
+  referrals: 0,
+  referredBy: null,
+  role: 'customer'
+});
+
+// What the page keeps of the customer's own row (/api/me)
+const toCustomer = (self) => ({
+  id: self.id,
+  telegramId: self.telegramId,
+  name: self.name,
+  username: self.username,
+  phone: self.phone || '',
+  photoUrl: self.photoUrl || '',
+  bonusPoints: self.bonusPoints || 0,
+  referralCode: self.referralCode,
+  referrals: self.referrals || 0,
+  referredBy: self.referredBy ?? null,
+  totalOrders: self.totalOrders || 0,
+  role: self.role || 'customer',
+  isGuest: false
+});
 
 async function mergeGuestFavorites(account) {
   const saved = normalizeFavorites(account.favorites);
@@ -47,6 +77,8 @@ export const UserProvider = ({ children }) => {
   const [user, setUser] = useState(null);
   const [favorites, setFavorites] = useState([]); // Start empty, load from Supabase
   const [loading, setLoading] = useState(true);
+  // A sign-in was finished when this page opened
+  const [justSignedIn, setJustSignedIn] = useState(false);
 
   // Use ref to avoid recreating callbacks when user changes
   const userRef = useRef(user);
@@ -59,16 +91,23 @@ export const UserProvider = ({ children }) => {
     initializeUser();
   }, []);
 
-  // Another tab signed in, out or changed the customer: follow it
+  // Another tab signed in, out or changed the customer: follow it. So does a
+  // page kept for the Back button: sign-in leaves for Telegram and comes back
+  // to a new page.
   useEffect(() => {
-    const onStorage = ({ key }) => {
-      if (key !== 'cachedUser') return;
+    const follow = () => {
       const current = userRef.current;
       const signedIn = loadFromLocalStorage('cachedUser')?.id ?? null;
       if (current && signedIn !== (current.isGuest ? null : current.id)) initializeUser();
     };
+    const onStorage = ({ key }) => { if (key === 'cachedUser') follow(); };
+    const onPageShow = ({ persisted }) => { if (persisted) follow(); };
     window.addEventListener('storage', onStorage);
-    return () => window.removeEventListener('storage', onStorage);
+    window.addEventListener('pageshow', onPageShow);
+    return () => {
+      window.removeEventListener('storage', onStorage);
+      window.removeEventListener('pageshow', onPageShow);
+    };
   }, []);
 
   // Save favorites to localStorage only for guest users
@@ -78,9 +117,32 @@ export const UserProvider = ({ children }) => {
     }
   }, [favorites, user?.isGuest]);
 
+  // The server has just signed somebody in: open their account here. Returns
+  // false if there is no session after all.
+  const finishSignIn = async () => {
+    const self = await usersAPI.getSelf({ timeout: true });
+    if (!self) {
+      clearSignedInMarker();
+      return false;
+    }
+    const customer = toCustomer(self);
+    const dbFavorites = await mergeGuestFavorites(self);
+    beginAccountCart(self.id, self.cart);
+    setUser(customer);
+    saveToLocalStorage('cachedUser', customer);
+    setFavorites(dbFavorites);
+    setJustSignedIn(true);
+    clearSignedInMarker();
+    return true;
+  };
+
   const initializeUser = async () => {
     try {
       setLoading(true);
+
+      // If this fails, the page opens for a guest (below) and the next one
+      // tries again. The customer shown before may not be the one signed in.
+      if (hasSignedInMarker() && await finishSignIn()) return;
 
       // Check for cached logged-in user
       const cachedUser = loadFromLocalStorage('cachedUser');
@@ -126,17 +188,7 @@ export const UserProvider = ({ children }) => {
 
       // Default to guest user
       console.log('👤 Starting as guest user');
-      const guestUser = {
-        id: 'guest-' + Date.now(),
-        name: 'Mehmon',
-        username: 'guest',
-        isGuest: true,
-        bonusPoints: 0,
-        referralCode: null,
-        referrals: 0,
-        referredBy: null,
-        role: 'customer'
-      };
+      const guestUser = newGuest();
 
       setUser(guestUser);
 
@@ -147,17 +199,7 @@ export const UserProvider = ({ children }) => {
     } catch (err) {
       console.error('Failed to initialize user:', err);
       // Fallback to guest user
-      const guestUser = {
-        id: 'guest-' + Date.now(),
-        name: 'Mehmon',
-        username: 'guest',
-        isGuest: true,
-        bonusPoints: 0,
-        referralCode: null,
-        referrals: 0,
-        referredBy: null,
-        role: 'customer'
-      };
+      const guestUser = newGuest();
       setUser(guestUser);
       const guestFavorites = normalizeFavorites(loadFromLocalStorage('favorites', []));
       setFavorites(guestFavorites);
@@ -166,58 +208,15 @@ export const UserProvider = ({ children }) => {
     }
   };
 
-  // Login via Telegram Login Widget
-  const loginWithTelegram = useCallback(async (telegramData) => {
-    try {
-      const response = await fetch('/api/auth/telegram-login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(telegramData)
-      });
-
-      if (!response.ok) {
-        const error = await response.json();
-        throw new Error(error.error || 'Login failed');
-      }
-
-      const { user: appUser } = await response.json();
-
-      const loggedInUser = {
-        ...appUser,
-        isGuest: false
-      };
-
-      const dbFavorites = await mergeGuestFavorites(appUser);
-      beginAccountCart(appUser.id, appUser.cart);
-      setUser(loggedInUser);
-      saveToLocalStorage('cachedUser', loggedInUser);
-      setFavorites(dbFavorites);
-
-      return loggedInUser;
-    } catch (err) {
-      console.error('Telegram login failed:', err);
-      throw err;
-    }
-  }, []);
-
   // Logout — revert to guest
   const logout = useCallback(() => {
     // End the server-verified session too (httpOnly cookie)
     fetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
+    clearSignedInMarker();
     removeFromLocalStorage('cachedUser');
     endAccountCart();
 
-    const guestUser = {
-      id: 'guest-' + Date.now(),
-      name: 'Mehmon',
-      username: 'guest',
-      isGuest: true,
-      bonusPoints: 0,
-      referralCode: null,
-      referrals: 0,
-      referredBy: null,
-      role: 'customer'
-    };
+    const guestUser = newGuest();
 
     setUser(guestUser);
     setFavorites(normalizeFavorites(loadFromLocalStorage('favorites', [])));
@@ -272,6 +271,7 @@ export const UserProvider = ({ children }) => {
 
   const clearUserData = useCallback(() => {
     fetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
+    clearSignedInMarker();
     removeFromLocalStorage('cachedUser');
     removeFromLocalStorage('favorites');
     endAccountCart();
@@ -286,7 +286,7 @@ export const UserProvider = ({ children }) => {
     isFavorite,
     loading,
     clearUserData,
-    loginWithTelegram,
+    justSignedIn,
     logout
   };
 

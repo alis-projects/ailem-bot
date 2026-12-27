@@ -3,12 +3,12 @@
 import { createHash, generateKeyPairSync, randomUUID } from 'node:crypto';
 import { SignJWT } from 'jose';
 
-export const ISSUER = 'https://oauth.telegram.org';
+const ISSUER = 'https://oauth.telegram.org';
 const KEY_ID = 'test-telegram-key';
 const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
 const stranger = generateKeyPairSync('rsa', { modulusLength: 2048 });
 
-export const signIdToken = (claims, { key = privateKey } = {}) => {
+const signIdToken = (claims, { key = privateKey } = {}) => {
   const now = Math.floor(Date.now() / 1000);
   return new SignJWT({ iss: ISSUER, sub: `subject-${claims.id}`, iat: now, exp: now + 3600, ...claims })
     .setProtectedHeader({ alg: 'RS256', kid: KEY_ID }).sign(key);

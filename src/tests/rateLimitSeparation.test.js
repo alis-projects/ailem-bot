@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { GET as profile, PATCH as saveProfile } from '../../app/api/me/route';
 import { GET as myOrders } from '../../app/api/me/orders/route';
-import { POST as telegramLogin } from '../../app/api/auth/telegram-login/route';
+import { POST as telegramLogin } from '../../app/api/auth/telegram-app-login/route';
 import { POST as support } from '../../app/api/support/message/route';
 import { POST as payme } from '../../app/api/payme-webhook/route';
 import { POST as click } from '../../app/api/click-webhook/route';
@@ -77,7 +77,7 @@ const routes = {
   'refused Click requests': (ip) => clickCall(ip, 'wrong')
 };
 const limits = {
-  'profile reads': 60, 'profile saves': 60, 'order history': 60, 'Telegram sign-in': 10,
+  'profile reads': 60, 'profile saves': 60, 'order history': 60, 'Telegram sign-in': 60,
   'support messages': 15, 'refused Payme requests': 30, 'refused Click requests': 20
 };
 

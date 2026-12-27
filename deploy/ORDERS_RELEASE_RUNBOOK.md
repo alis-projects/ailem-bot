@@ -3,7 +3,7 @@
 The release has three parts, applied in this order:
 
 1. **DB migration** `supabase-migrations/add-order-bonus-reservation.sql`, **before the deploy**. It adds the bonus reservation: `create_customer_order`, the reservation trigger and `expire_unpaid_orders`. The new app calls these. The currently deployed app is not affected.
-2. **App release.** It adds `POST /api/orders`, which prices orders and reserves bonus points on the server. It also adds the customer session cookie issued by `/api/auth/telegram-login`.
+2. **App release.** It adds `POST /api/orders`, which prices orders and reserves bonus points on the server. It also adds the customer session cookie issued by the sign-in route (now `/api/auth/telegram/callback`).
 3. **DB migration** `supabase-migrations/secure-orders-writes.sql`, **after the deploy**. It removes all direct writes to `orders` with the public anon key.
 
 **Order matters:**

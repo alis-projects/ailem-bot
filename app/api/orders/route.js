@@ -19,7 +19,7 @@
 //
 // WHO is buying never comes from the request body. account: 'user' requires
 // the server-verified session cookie (src/lib/customerSession.js, issued by
-// /api/auth/telegram-login): the order and the bonus balance belong to that
+// /api/auth/telegram/callback): the order and the bonus balance belong to that
 // session's user, or the request is refused with 401 SESSION_REQUIRED. The
 // header X-Ailem-Customer says whom the page shows (src/lib/http/customerOwner.js):
 // 409 CUSTOMER_CHANGED when somebody else is signed in now, nothing stored.

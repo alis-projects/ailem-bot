@@ -36,7 +36,7 @@ A successful lookup with no matching `admin_users` row ends the unauthorized ses
 
 User profile, favorites, bonus points.
 
-- Login: Telegram Login Widget on the website → `POST /api/auth/telegram-login` (server checks the signature, sets the session cookie); on mount the cached profile (`cachedUser`) is restored and refreshed from `/api/me`
+- Login: the server signs the customer in (`/api/auth/telegram/callback`) and leaves the note cookie `ailem_signed_in`; whichever page opens next reads `/api/me`, merges guest favorites and cart, and drops the note (`src/utils/signedInMarker.js`). `justSignedIn` is true on that page. Without the note, on mount the cached profile (`cachedUser`) is restored and refreshed from `/api/me`
 - `user.isGuest = true` when not logged in
 - `updateBonusPoints(delta)` — positive/negative, updates DB + local state atomically
 - `setReferredBy(referralCode)` — link user to referrer

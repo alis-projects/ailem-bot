@@ -1,4 +1,5 @@
-// Only used by the Flutter login route. Website widget verification stays separate.
+// Telegram ID tokens of the app (telegram-app-login) and the website
+// (telegram/callback): one bot, one Client ID.
 import { createHash } from 'node:crypto';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 
@@ -27,14 +28,16 @@ export async function verifyTelegramAppIdentity(token, clientId) {
       audience: clientId,
       algorithms: ['RS256'],
       requiredClaims: ['sub', 'iat', 'exp', 'id'],
-      maxTokenAge: '5m'
+      maxTokenAge: '5m',
+      // A server clock a little behind Telegram's must not refuse a fresh token
+      clockTolerance: 5
     }));
   } catch (error) {
     if (rejectedTokenCodes.has(error?.code)) return null;
     throw error;
   }
 
-  // The Telegram account id is shared with the website. The OIDC subject is not that id.
+  // The Telegram account id is the one the old website widget gave. The OIDC subject is not that id.
   const id = typeof payload.id === 'number' && Number.isSafeInteger(payload.id)
     ? String(payload.id)
     : text(payload.id);

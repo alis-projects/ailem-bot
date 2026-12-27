@@ -2,14 +2,14 @@
 // Payme refund of a paid order (supabase-migrations/add-payme-refund.sql) on the
 // LOCAL stand: real /api/orders, /api/payme-webhook and admin RPC/REST.
 // Same env as ordersCheckout.localdb.test.js; refuses non-local URLs.
-import crypto from 'crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import { createClient } from '@supabase/supabase-js';
 import { pageOf } from './helpers/customerPage';
+import { sessionCookie } from './helpers/localSession';
 
 const env = {
   app: process.env.LOCAL_APP_URL, url: process.env.LOCAL_DB_URL, anon: process.env.LOCAL_DB_ANON_KEY,
-  service: process.env.LOCAL_DB_SERVICE_ROLE_KEY, payme: process.env.LOCAL_PAYME_KEY, bot: process.env.LOCAL_BOT_TOKEN,
+  service: process.env.LOCAL_DB_SERVICE_ROLE_KEY, payme: process.env.LOCAL_PAYME_KEY, session: process.env.LOCAL_SESSION_SECRET,
   adminEmail: process.env.LOCAL_ADMIN_EMAIL, adminPassword: process.env.LOCAL_ADMIN_PASSWORD
 };
 const enabled = Object.values(env).every(Boolean);
@@ -34,12 +34,6 @@ describe.skipIf(!enabled)('Payme refund of a paid order (local)', () => {
     headers: { 'Content-Type': 'application/json', 'x-forwarded-for': ip(), Authorization: `Basic ${Buffer.from(`Paycom:${env.payme}`).toString('base64')}` },
     body: JSON.stringify({ id: 1, method, params })
   })).json();
-  const widget = (fields) => {
-    const data = { auth_date: Math.floor(Date.now() / 1000), ...fields };
-    const check = Object.entries(data).sort(([a], [b]) => a.localeCompare(b)).map(([k, v]) => `${k}=${v}`).join('\n');
-    const key = crypto.createHash('sha256').update(env.bot).digest();
-    return { ...data, hash: crypto.createHmac('sha256', key).update(check).digest('hex') };
-  };
   const selfPickup = { courier: "O'zi olib ketish", fullName: 'Refund Buyer', phone: '+998 90 000 00 02' };
   const row = async (n) => (await service.from('orders').select('*').eq('order_number', n).single()).data;
   const stock = async () => (await service.from('products').select('stock').eq('id', productId).single()).data.stock;
@@ -79,9 +73,7 @@ describe.skipIf(!enabled)('Payme refund of a paid order (local)', () => {
     referrerId = (await service.from('users').insert({ name: 'Referrer', telegram_id: String(Number(buyerTg) + 1), referral_code: `${tag}-ref`, bonus_points: 0 }).select('id').single()).data.id;
     buyerId = (await service.from('users').insert({ name: 'Refund Buyer', telegram_id: buyerTg, referral_code: `${tag}-b`, referred_by: `${tag}-ref`, bonus_points: 0, phone: '+998900000002' }).select('id').single()).data.id;
     productId = (await service.from('products').insert({ name: `${tag} choyshab`, price: 100000, image: img, category_name: cat.name, stock: 30, visible: true, variants: [] }).select('id').single()).data.id;
-    const res = await fetch(`${env.app}/api/auth/telegram-login`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-forwarded-for': ip() }, body: JSON.stringify(widget({ id: buyerTg, first_name: 'Refund' })) });
-    expect(res.status).toBe(200);
-    cookie = res.headers.get('set-cookie').split(';')[0];
+    cookie = await sessionCookie(service, buyerTg, env.session);
     const { error } = await admin.auth.signInWithPassword({ email: env.adminEmail, password: env.adminPassword });
     expect(error).toBeNull();
     const c = (await service.from('app_settings').select('bonus_config').eq('id', 1).single()).data.bonus_config || {};

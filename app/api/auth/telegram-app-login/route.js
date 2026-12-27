@@ -10,7 +10,8 @@ import { saveTelegramCustomer, toMobileCustomer } from '../../../../src/lib/tele
 const json = (body, status = 200) => NextResponse.json(body, { status, headers: { 'Cache-Control': 'no-store' } });
 
 export async function POST(request) {
-  const { success } = rateLimit(request, { bucket: 'telegram-app-login', maxRequests: 10, windowMs: 60_000 });
+  // By address, which customers of one mobile operator can share
+  const { success } = rateLimit(request, { bucket: 'telegram-app-login', maxRequests: 60, windowMs: 60_000 });
   if (!success) return json({ error: 'TOO_MANY_ATTEMPTS' }, 429);
 
   const secret = getSessionSecret();

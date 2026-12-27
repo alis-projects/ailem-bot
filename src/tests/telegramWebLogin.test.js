@@ -58,6 +58,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(clock += 61_000);
   resetWorld();
+  vi.stubEnv('NEXT_PUBLIC_APP_URL', 'https://www.ailem.uz');
   vi.stubEnv('TELEGRAM_OIDC_CLIENT_ID', CLIENT_ID);
   vi.stubEnv('TELEGRAM_OIDC_CLIENT_SECRET', CLIENT_SECRET);
   telegram = fakeTelegram({ clientId: CLIENT_ID, clientSecret: CLIENT_SECRET });
@@ -108,9 +109,8 @@ describe('start', () => {
     expect(response.headers.getSetCookie()).toEqual([]);
   });
 
-  test('the bare domain goes to www first: the cookie must be there', async () => {
-    const response = await openBrowser().start('?returnTo=referrals').then(() =>
-      openBrowser().open(start, 'https://ailem.uz/api/auth/telegram/start?returnTo=referrals'));
+  test.each(['ailem.uz', 'example.com'])('on %s it goes to the site address first: the cookie must be there', async (host) => {
+    const response = await openBrowser().open(start, `https://${host}/api/auth/telegram/start?returnTo=referrals`);
     expect(goesTo(response)).toEqual([303, 'https://www.ailem.uz/api/auth/telegram/start?returnTo=referrals']);
     expect(response.headers.getSetCookie()).toEqual([]);
   });
@@ -129,7 +129,7 @@ describe('a finished sign-in', () => {
 
     const { user } = await (await browser.open(profile, '/api/me')).json();
     expect(user).toMatchObject({ id: ANNA, bonus_points: 15000, cart, favorites: ['p1'], referral_code: 'ANNA1', referred_by: 'BOB1', total_orders: 3 });
-    const orders = await (await browser.open(myOrders, '/api/me/orders')).json();
+    const orders = await (await browser.open(myOrders, '/api/me/orders', { headers: { 'x-ailem-customer': ANNA } })).json();
     expect(orders.orders.map(o => o.id)).toEqual([`received-${ANNA}`]);
   });
 
