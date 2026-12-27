@@ -41,12 +41,18 @@ import { getSessionUser } from '../../../../src/lib/customerSession';
 
 export const dynamic = 'force-dynamic';
 
+// Per minute, apart from every other route: the cart re-quotes on every change.
+// A signed-in customer is counted by account, everybody else by address (see
+// app/api/orders). ADDRESS_LIMIT is checked first, before any work.
+const ADDRESS_LIMIT = 1200;
+const LIMIT = 120;
+
 const bad = (code, message, status = 400) => NextResponse.json({ error: code, message }, { status });
+const tooMany = () => bad('RATE_LIMITED', "Juda ko'p so'rov. Birozdan keyin urinib ko'ring", 429);
 
 export async function POST(request) {
-  // Own counter: the cart re-quotes on every change
-  const { success } = rateLimit(request, { maxRequests: 120, windowMs: 60_000, bucket: 'cart-quote' });
-  if (!success) return bad('RATE_LIMITED', "Juda ko'p so'rov. Birozdan keyin urinib ko'ring", 429);
+  const address = rateLimit(request, { bucket: 'cart-quote-address', maxRequests: ADDRESS_LIMIT, windowMs: 60_000 });
+  if (!address.success) return tooMany();
 
   let body;
   try {
@@ -67,6 +73,8 @@ export async function POST(request) {
 
   try {
     const user = account === 'guest' ? null : await getSessionUser(request, supabase);
+    const { success } = rateLimit(request, { bucket: 'cart-quote', maxRequests: LIMIT, windowMs: 60_000, subject: user?.id });
+    if (!success) return tooMany();
     if (account === 'user' && !user) return bad('SESSION_REQUIRED', 'Sessiya muddati tugagan. Iltimos, Telegram orqali qayta kiring', 401);
 
     // the balance is private: only for the customer the page shows
