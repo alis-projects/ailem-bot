@@ -80,8 +80,9 @@ function getCourierName(order) {
   return order.courier?.name || 'Yetkazib berish';
 }
 
-// Per minute and address, as in app/api/payme-webhook: DENIED_LIMIT counts only
-// wrong signatures and never blocks a right one.
+// Per minute and address, as in app/api/payme-webhook: LIMIT counts every
+// request, DENIED_LIMIT only wrong signatures, and reaching DENIED_LIMIT does
+// not block a right one.
 const LIMIT = 600;
 const DENIED_LIMIT = 20;
 
