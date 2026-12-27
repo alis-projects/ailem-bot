@@ -40,7 +40,7 @@ User profile, favorites, bonus points.
 - `user.isGuest = true` when not logged in
 - `updateBonusPoints(delta)` — positive/negative, updates DB + local state atomically
 - `setReferredBy(referralCode)` — link user to referrer
-- Favorites stored as `TEXT[]` in DB; only a guest's list is kept in localStorage. A click sends the change (add / remove, `usersAPI.changeFavorites`), never the list on the screen: that may be another customer's or out of date. Clicks made while a profile is loading wait for it (`unsaved` in `UserContext`), and only for the customer whose page was clicked
+- Favorites stored as `TEXT[]` in DB; only a guest's list is kept in localStorage. A click sends the change (add / remove, `usersAPI.changeFavorites`), never the list on the screen: that may be another customer's or out of date. Clicks made while a profile is loading wait for it (`unsaved` in `UserContext`), and only for the customer whose page was clicked. Before anybody is known they belong to the sign-in under way (the note's value; the page that finishes the sign-in keeps it as `cachedUser.signIn`), so the next customer does not get them
 - Profile cached in localStorage (in-memory fallback when storage is blocked)
 
 ## CartContext

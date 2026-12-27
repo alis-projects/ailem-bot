@@ -32,6 +32,10 @@ const applyChanges = (list, changes) => {
 };
 const readGuestFavorites = () => normalizeFavorites(loadFromLocalStorage('favorites', []));
 
+// Which sign-in this browser is on: its note, or once a page has finished it,
+// the note's value kept with the customer
+const currentSignIn = () => readSignedInMarker() ?? loadFromLocalStorage('cachedUser')?.signIn ?? null;
+
 const newGuest = () => ({
   id: 'guest-' + Date.now(),
   name: 'Mehmon',
@@ -105,8 +109,9 @@ export const UserProvider = ({ children }) => {
     setUser(next);
   };
   // Favorites clicked here and not confirmed by the server, and whose page they
-  // were clicked on (undefined: nobody was known yet)
-  const unsaved = useRef({ customerId: undefined, changes: new Map() });
+  // were clicked on. undefined: nobody was known yet, then signIn says during
+  // which sign-in, because another customer may sign in before the answer
+  const unsaved = useRef({ customerId: undefined, signIn: null, changes: new Map() });
   const savingFavorites = useRef(false);
   // initializeUser() is at work: the list on the screen may not be the account's
   const opening = useRef(true);
@@ -167,10 +172,13 @@ export const UserProvider = ({ children }) => {
   }, [showFavorites]);
 
   // list: the favorites kept for this customer. What was clicked before they
-  // were known is theirs; what was clicked on somebody else's page is not.
+  // were known is theirs if the sign-in is still the same one; what was clicked
+  // on somebody else's page is not.
   const openFavorites = (customerId, list) => {
-    if (unsaved.current.customerId === undefined) unsaved.current.customerId = customerId;
-    if (unsaved.current.customerId !== customerId) unsaved.current = { customerId, changes: new Map() };
+    if (unsaved.current.customerId === undefined && unsaved.current.signIn === currentSignIn()) {
+      unsaved.current = { ...unsaved.current, customerId, signIn: null };
+    }
+    if (unsaved.current.customerId !== customerId) unsaved.current = { customerId, signIn: null, changes: new Map() };
     showFavorites(applyChanges(list, unsaved.current.changes));
   };
 
@@ -188,9 +196,9 @@ export const UserProvider = ({ children }) => {
     if (!self) {
       // Nobody is signed in, so the customer shown before is not either. Their
       // unsaved cart changes wait in accountCart, which a guest does not see.
+      openGuest();
       removeFromLocalStorage('cachedUser');
       clearSignedInMarker();
-      openGuest();
       return true;
     }
     const customer = toCustomer(self);
@@ -198,7 +206,7 @@ export const UserProvider = ({ children }) => {
     if (!isCurrent()) return false;
     beginAccountCart(self.id, self.cart);
     showUser(customer);
-    saveToLocalStorage('cachedUser', customer);
+    saveToLocalStorage('cachedUser', { ...customer, signIn: currentSignIn() });
     openFavorites(customer.id, dbFavorites);
     setJustSignedIn(true);
     clearSignedInMarker();
@@ -210,6 +218,7 @@ export const UserProvider = ({ children }) => {
   const restoreCustomer = async (cachedUser, isCurrent) => {
     resumeAccountCart(cachedUser.id);
     showUser(cachedUser);
+    openFavorites(cachedUser.id, favoritesRef.current);
 
     let dbUser = null;
     try {
@@ -316,7 +325,13 @@ export const UserProvider = ({ children }) => {
       saveToLocalStorage('favorites', favoritesRef.current);
       return;
     }
-    if (unsaved.current.customerId !== customer?.id) unsaved.current = { customerId: customer?.id, changes: new Map() };
+    const signIn = customer ? null : currentSignIn();
+    if (unsaved.current.customerId !== customer?.id || unsaved.current.signIn !== signIn) {
+      const leftOver = !customer && !change.get(id);   // a heart of the sign-in before
+      unsaved.current = { customerId: customer?.id, signIn, changes: new Map() };
+      if (!customer) showFavorites([]);
+      if (leftOver) return;
+    }
     unsaved.current.changes.set(id, change.get(id));
     showFavorites(applyChanges(favoritesRef.current, change));
     saveFavorites();

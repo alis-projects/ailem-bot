@@ -183,6 +183,98 @@ describe('favorites before anybody is known', () => {
     expect(page.user.favorites).toEqual([B, C]);
   });
 
+  // Anna has come back from Telegram, her profile is on its way, C is clicked
+  async function clickBeforeAnna() {
+    signIn(ANNA);
+    const late = holdNext('GET');
+    const page = openPage();
+    await late.arrived;
+    expect(page.user.user).toBeNull();
+    await click(page, C);
+    expect(page.user.favorites).toEqual([C]);
+    return { page, late };
+  }
+  async function finishInAnotherTab() {
+    const other = openPage();
+    await ready(other);
+    await settle();
+    other.close();
+  }
+  const expectOnly = (page, id, favorites) => {
+    expect(page.user.user.id).toBe(id);
+    expect(page.user.favorites).toEqual(favorites);
+    expect(row(id).favorites).toEqual(favorites);
+  };
+
+  test.each([true, false])('do not join the next customer (their tab has finished: %s)', async (finished) => {
+    const { page, late } = await clickBeforeAnna();
+    signIn(BOB);
+    if (finished) {
+      await finishInAnotherTab();
+      await event('storage');
+    }
+    await late.release();
+    await ready(page);
+    await settle();
+    expectOnly(page, BOB, [B]);
+    expect(row(ANNA).favorites).toEqual([A]);
+  });
+
+  test('join the same customer when another tab has finished this sign-in', async () => {
+    const { page, late } = await clickBeforeAnna();
+    await finishInAnotherTab();
+    const profile = holdNext('GET');
+    await late.release();
+    await profile.arrived;   // Anna is shown, her favorites are being read
+    expect(page.user.user.id).toBe(ANNA);
+    expect(page.user.favorites).toEqual([C]);
+    await click(page, D);
+    await profile.release();
+    expectOnly(page, ANNA, [A, C, D]);
+  });
+
+  test('do not join the guest after a sign-out in another tab', async () => {
+    const { page, late } = await clickBeforeAnna();
+    await finishInAnotherTab();
+    world.session = null;
+    localStorage.removeItem('cachedUser');
+    await late.release();
+    await ready(page);
+    expect(page.user.user.isGuest).toBe(true);
+    expect(page.user.favorites).toEqual([]);
+    expect(JSON.parse(localStorage.getItem('favorites'))).toEqual([]);
+  });
+
+  test.each([
+    ['another heart is theirs', D, [D], [B, C, D]],
+    ['a heart left from before is only taken back', C, [], [B, C]]
+  ])('clicked after the next sign-in: %s', async (_name, id, shown, expected) => {
+    row(BOB).favorites = [B, C];
+    const { page, late } = await clickBeforeAnna();
+    signIn(BOB);
+    await click(page, id);
+    expect(page.user.favorites).toEqual(shown);
+    await late.release();
+    await ready(page);
+    await settle();
+    expectOnly(page, BOB, expected);
+    expect(row(ANNA).favorites).toEqual([A]);
+  });
+
+  test('add nothing to the cart of the next customer either', async () => {
+    signIn(ANNA);
+    const late = holdNext('GET');
+    const page = openPage();
+    await late.arrived;
+    act(() => page.cart.addToCart(line(C)));
+    signIn(BOB);
+    await late.release();
+    await ready(page);
+    await settle();
+    expect(lines(row(BOB).cart)).toEqual([B]);
+    expect(lines(page.cart.cartItems)).toEqual([B]);
+  });
+
   test('join the list of the guest', async () => {
     localStorage.setItem('favorites', JSON.stringify([G]));
     world.session = null;
