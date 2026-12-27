@@ -73,6 +73,13 @@ describe('card data helpers', () => {
     expect(deliveryInfo(PAYME).lines).toContainEqual(['Tuman', 'Chilonzor']);
     expect(deliveryInfo(MANUAL).lines).toEqual(expect.arrayContaining([['Olib ketish punkti', 'Fargo Samarqand-1'], ['Viloyat / shahar', 'Samarqand, Samarqand']]));
     expect(deliveryInfo(BTS)).toMatchObject({ kind: 'BTS', postpaid: true });
+    const btsBranch = { ...BTS, deliveryInfo: {
+      ...BTS.deliveryInfo, state: 'Samarqand', city: 'Urgut',
+      pickupPoint: { name: 'BTS Urgut', address: 'Navoiy 5' }
+    } };
+    expect(deliveryInfo(btsBranch)).toMatchObject({ kind: 'BTS', postpaid: true, lines: [
+      ['Olib ketish punkti', 'BTS Urgut'], ['Punkt manzili', 'Navoiy 5'], ['Viloyat / shahar', 'Samarqand, Urgut']
+    ] });
     expect(deliveryInfo(OLD)).toMatchObject({ kind: NO_DATA, lines: [] });
   });
   test('delivery of old orders (no type; courier in orders.courier, sometimes JSON)', () => {
