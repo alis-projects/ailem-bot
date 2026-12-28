@@ -139,7 +139,7 @@ describe('Click signatures', () => {
   });
 });
 
-test.each(['Payme', 'Click'])('%s escapes notification data and keeps Telegram HTML formatting', async (provider) => {
+async function paymentNotifications(provider, overrides = {}) {
   vi.useFakeTimers();
   const send = vi.fn().mockResolvedValue(new Response('{}'));
   vi.stubGlobal('fetch', send);
@@ -147,6 +147,7 @@ test.each(['Payme', 'Click'])('%s escapes notification data and keeps Telegram H
     order_number: 'ORD-12', user_telegram_id: '11', user_name: '<b>Ali & Vali</b>',
     items: [{ productId: '12', productName: 'Choyshab <1>', quantity: 1, price: 10 }],
     courier: 'Yetkazish & olish', delivery_info: { address: '<address>' }, total: 10,
+    ...overrides,
   };
 
   db.rpc.mockResolvedValueOnce({ data: {
@@ -172,6 +173,29 @@ test.each(['Payme', 'Click'])('%s escapes notification data and keeps Telegram H
   }
 
   const notifications = send.mock.calls.map(([, request]) => JSON.parse(request.body));
+  expect(db.rpc).toHaveBeenLastCalledWith('claim_inventory_alerts');
+  return notifications;
+}
+
+describe.each(['Payme', 'Click'])('%s admin payment contact', provider => {
+  test.each([
+    ['+998901234567', '+441234567890', '+998901234567'],
+    ['  ', '+998900000001', '+998900000001'],
+    [undefined, '+998900000001', '+998900000001'],
+    [undefined, undefined, "Noma'lum"],
+    ['<123>', undefined, '&lt;123&gt;'],
+  ])('order %s, profile %s → %s', async (phone, user_phone, expected) => {
+    const messages = await paymentNotifications(provider, {
+      delivery_info: phone === undefined ? null : { phone }, user_phone,
+    });
+    const admin = messages.find(({ text }) => text.includes('Yangi buyurtma'));
+    expect(admin.text.split('\n')).toContain(`Telefon: ${expected}`);
+    if (user_phone && phone?.trim()) expect(admin.text).not.toContain(user_phone);
+  });
+});
+
+test.each(['Payme', 'Click'])('%s escapes notification data and keeps Telegram HTML formatting', async (provider) => {
+  const notifications = await paymentNotifications(provider);
   expect(notifications).toHaveLength(3);
   expect(notifications.every(({ parse_mode }) => parse_mode === 'HTML')).toBe(true);
   expect(notifications.find(({ text }) => text.includes('Yangi buyurtma'))?.text)
@@ -180,7 +204,6 @@ test.each(['Payme', 'Click'])('%s escapes notification data and keeps Telegram H
     .toContain('Choyshab &lt;1&gt;');
   expect(notifications.find(({ text }) => text.includes('Yangi buyurtma'))?.text)
     .toContain('Manzil:</b> &lt;address&gt;');
-  expect(db.rpc).toHaveBeenLastCalledWith('claim_inventory_alerts');
   expect(notifications.find(({ text }) => text.includes('Kam zaxira'))?.text)
     .toContain('<b>Choyshab &lt;1&gt; — Oq / M</b>');
   expect(notifications.find(({ chat_id }) => chat_id === '11')?.text)

@@ -7,7 +7,7 @@ import { createServerSupabaseClient } from '../../../src/lib/supabase-server';
 import { rateLimit } from '../../../src/lib/rate-limit';
 import { timingSafeEqualText } from '../../../src/lib/timingSafeEqualText';
 import { sendInventoryAlerts } from '../_lib/inventoryAlerts';
-import { escapeTelegramHtml } from '../../../src/lib/telegramNotify';
+import { escapeTelegramHtml, paymentContactPhone } from '../../../src/lib/telegramNotify';
 
 // Server-only service-role client: this trusted webhook updates orders,
 // stock and bonuses, which API roles may not write once RLS is enforced
@@ -371,7 +371,7 @@ async function performTransaction(params, requestId) {
                 })
                 .join('\n')
             : '  • Mahsulotlar mavjud emas';
-        const adminMessage = `🔔 <b>Yangi buyurtma to'lovi!</b>\n\nBuyurtma: <b>#${escapeTelegramHtml(order.order_number || order.id)}</b>\nMijoz: ${escapeTelegramHtml(order.user_name || "Noma'lum")}\nTelefon: ${escapeTelegramHtml(order.user_phone || "Noma'lum")}\n\n📦 <b>Mahsulotlar:</b>\n${itemsList}\n\n💰 <b>Jami:</b> ${order.total.toLocaleString()} UZS\n🚚 <b>Yetkazib berish:</b> ${escapeTelegramHtml(courierName)}\n📍 <b>Manzil:</b> ${escapeTelegramHtml(order.delivery_info?.city || order.delivery_info?.address || "Noma'lum")}\n\n✅ To'lov tasdiqlandi. Buyurtmani yetkazib bering.`;
+        const adminMessage = `🔔 <b>Yangi buyurtma to'lovi!</b>\n\nBuyurtma: <b>#${escapeTelegramHtml(order.order_number || order.id)}</b>\nMijoz: ${escapeTelegramHtml(order.user_name || "Noma'lum")}\nTelefon: ${escapeTelegramHtml(paymentContactPhone(order))}\n\n📦 <b>Mahsulotlar:</b>\n${itemsList}\n\n💰 <b>Jami:</b> ${order.total.toLocaleString()} UZS\n🚚 <b>Yetkazib berish:</b> ${escapeTelegramHtml(courierName)}\n📍 <b>Manzil:</b> ${escapeTelegramHtml(order.delivery_info?.city || order.delivery_info?.address || "Noma'lum")}\n\n✅ To'lov tasdiqlandi. Buyurtmani yetkazib bering.`;
         await sendTelegramNotification(ADMIN_CHAT_ID, adminMessage);
       }
     })().catch((e) => console.error('Admin notification failed:', e)),
