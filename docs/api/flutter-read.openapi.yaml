@@ -188,6 +188,66 @@ paths:
         '429': { $ref: '#/components/responses/RateLimited' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
+
+  /api/me/bonus/history:
+    get:
+      operationId: getMyBonusHistory
+      summary: Get the signed-in customer's bonus balance and ledger
+      description: Returns up to 30 entries, newest first. Only orders owned by the signed-in customer have an order number. Using a reservation changes the entry kind to bonus_spent without creating another debit.
+      security:
+        - customerBearer: []
+        - customerCookie: []
+      parameters:
+        - in: query
+          name: before
+          description: The nextCursor returned by the previous page.
+          schema: { type: string, pattern: '^[1-9][0-9]{0,18}$' }
+      responses:
+        '200':
+          description: Spendable balance and customer ledger entries.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [balance, entries, nextCursor]
+                properties:
+                  balance: { type: integer, minimum: 0, example: 1200 }
+                  nextCursor: { type: string, nullable: true }
+                  entries:
+                    type: array
+                    maxItems: 30
+                    items:
+                      type: object
+                      required: [id, kind, amount, createdAt, orderNumber]
+                      properties:
+                        id: { type: string }
+                        kind:
+                          type: string
+                          enum: [opening_balance, earned, commission, refund_returned, reservation_released, admin_credit, bonus_reserved, bonus_spent, refund_revoked, admin_debit, debt_created, debt_repaid, debt_restored]
+                        amount: { type: integer, minimum: 1 }
+                        createdAt: { type: string, format: date-time }
+                        orderNumber: { type: string, nullable: true }
+        '400':
+          description: Invalid pagination cursor.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { error: BAD_CURSOR }
+        '401':
+          description: Customer session required.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { error: SESSION_REQUIRED }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
 components:
   securitySchemes:
     customerBearer:
