@@ -45,9 +45,13 @@ export async function verifyTelegramAppIdentity(token, clientId) {
 
   // Hash the signed header and payload, excluding the signature's representation.
   const proofHash = createHash('sha256').update(token.slice(0, token.lastIndexOf('.'))).digest('hex');
+  const digits = text(payload.phone_number).replace(/^\+/, '');
+  const valid = digits.startsWith('998') ? /^998\d{9}$/.test(digits) : /^[1-9]\d{6,14}$/.test(digits);
+  const verifiedPhone = payload.phone_number_verified === true && valid ? '+' + digits : null;
   const hasNameParts = text(payload.given_name) || text(payload.family_name);
   return {
     proofHash,
+    verifiedPhone,
     profile: {
       id,
       first_name: hasNameParts ? text(payload.given_name) : text(payload.name),

@@ -8,7 +8,7 @@ const KEY_ID = 'test-telegram-key';
 const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
 const stranger = generateKeyPairSync('rsa', { modulusLength: 2048 });
 
-const signIdToken = (claims, { key = privateKey } = {}) => {
+export const signIdToken = (claims, { key = privateKey } = {}) => {
   const now = Math.floor(Date.now() / 1000);
   return new SignJWT({ iss: ISSUER, sub: `subject-${claims.id}`, iat: now, exp: now + 3600, ...claims })
     .setProtectedHeader({ alg: 'RS256', kid: KEY_ID }).sign(key);

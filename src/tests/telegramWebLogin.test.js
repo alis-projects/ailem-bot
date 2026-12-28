@@ -349,3 +349,10 @@ test('sixty customers behind one address can sign in within a minute', async () 
   }
   expect(new Set(errors)).toEqual(new Set(['/']));
 });
+
+test('website sign-in leaves an empty phone untouched even if Telegram includes it', async () => {
+  world.tables.users[0].phone = null;
+  const response = await openBrowser().signIn({ ...anna, phone_number: '998901234567', phone_number_verified: true });
+  expect(goesTo(response)).toEqual([303, '/']);
+  expect(world.tables.users[0].phone).toBeNull();
+});

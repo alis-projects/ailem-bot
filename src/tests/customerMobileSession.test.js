@@ -116,14 +116,15 @@ describe.skipIf(!localEnabled)('mobile login with local Supabase', () => {
   });
 
   test('one exchange wins, uses the same account as the website, and logout revokes only that session', async () => {
-    const idToken = await makeAssertion();
+    const contact = { phone_number: '998901234567', phone_number_verified: true };
+    const idToken = await makeAssertion(contact);
     const attempts = await Promise.all([login(idToken), login(idToken)]);
     expect(attempts.map(response => response.status).sort()).toEqual([200, 401]);
     const loggedIn = attempts.find(response => response.status === 200);
     expect(loggedIn.headers.get('set-cookie')).toBeNull();
     expect(loggedIn.headers.get('cache-control')).toBe('no-store');
     const mobile = await loggedIn.json();
-    expect(mobile).toMatchObject({ token_type: 'Bearer', expires_in: 86400, user: { telegramId } });
+    expect(mobile).toMatchObject({ token_type: 'Bearer', expires_in: 86400, user: { telegramId, phone: '+998901234567' } });
     const token = mobile.access_token;
 
     const asked = await webStart(request());
@@ -135,7 +136,7 @@ describe.skipIf(!localEnabled)('mobile login with local Supabase', () => {
     const cookie = web.headers.getSetCookie().find(c => c.startsWith('ailem_session=')).split(';')[0];
     expect((await (await getProfile(request({ cookie }))).json()).user.id).toBe(mobile.user.id);
 
-    const second = await login(await makeAssertion({ jti: randomUUID() }));
+    const second = await login(await makeAssertion({ ...contact, jti: randomUUID() }));
     expect(second.status).toBe(200);
     const secondToken = (await second.json()).access_token;
     const profile = await getProfile(request({ token }));
@@ -151,4 +152,11 @@ describe.skipIf(!localEnabled)('mobile login with local Supabase', () => {
     expect((await getProfile(request({ cookie }))).status).toBe(200);
     expect((await login(idToken)).status).toBe(401);
   });
+});
+
+test('the mobile identity accepts a signed verified phone, never an unverified one', async () => {
+  const claims = { phone_number: '998901234567', phone_number_verified: true };
+  const identity = async extra => (await verifyTelegramAppIdentity(await makeAssertion({ ...claims, ...extra }), CLIENT_ID)).verifiedPhone;
+  expect(await identity({})).toBe('+998901234567');
+  expect(await identity({ phone_number_verified: undefined })).toBeFalsy();
 });

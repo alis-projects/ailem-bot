@@ -1,6 +1,6 @@
 # Flutter customer authentication
 
-Use Telegram Login for Android or iOS to request the `openid profile` scopes. Configure the same Telegram bot as the website in BotFather, including the Android and iOS app settings. The website uses the same Client ID with its own secret (`TELEGRAM_OIDC_CLIENT_SECRET`), which the app does not need. Send the SDK's `id_token` to Ailem over HTTPS. Ailem uses the numeric Telegram account ID in the signed `id` claim to match the website account.
+Use Telegram Login for Android or iOS to request the `openid profile phone` scopes. With consent, Ailem fills an empty profile phone from the verified Telegram number. An existing delivery number takes priority. Mobile Telegram sign-in requires a signed phone_number and phone_number_verified set to true, even for returning customers. Website login remains independent of the phone. Configure the same Telegram bot as the website in BotFather, including the Android and iOS app settings. The website uses the same Client ID with its own secret (`TELEGRAM_OIDC_CLIENT_SECRET`), which the app does not need. Send the SDK's `id_token` to Ailem over HTTPS. Ailem uses the numeric Telegram account ID in the signed `id` claim to match the website account.
 
 Set `TELEGRAM_OIDC_CLIENT_ID` to the BotFather Client ID in the server's runtime environment. The server verifies the Telegram issuer, signature (RS256), Client ID and token age (up to five minutes). Ailem uses the existing `CUSTOMER_SESSION_SECRET` to sign its own sessions. Apply [the mobile sessions migration](../../supabase-migrations/add-customer-mobile-sessions.sql) before enabling the Flutter endpoint. Browser sign-in and logout continue to use the existing cookie.
 
@@ -18,6 +18,7 @@ A successful response returns HTTP 200 and includes `access_token`, `token_type:
 | --- | --- |
 | 400 | Missing or malformed request body |
 | 401 | Invalid, expired or already exchanged Telegram ID token |
+| 403 | `TELEGRAM_PHONE_REQUIRED` — ask the customer to retry and share their number in Telegram |
 | 429 | Too many attempts |
 | 503 | Sign-in is disabled or temporarily unavailable |
 

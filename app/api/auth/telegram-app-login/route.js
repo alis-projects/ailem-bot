@@ -27,6 +27,8 @@ export async function POST(request) {
     const identity = await verifyTelegramAppIdentity(body.idToken, clientId);
     if (!identity) return json({ error: 'INVALID_TELEGRAM_TOKEN' }, 401);
 
+    if (!identity.verifiedPhone) return json({ error: 'TELEGRAM_PHONE_REQUIRED' }, 403);
+
     const supabase = createServerSupabaseClient({ noStore: true });
     const sid = randomUUID();
     const now = Date.now();
@@ -39,7 +41,7 @@ export async function POST(request) {
     if (claimError) throw claimError;
     if (!claimed) return json({ error: 'INVALID_TELEGRAM_TOKEN' }, 401);
 
-    const user = await saveTelegramCustomer(supabase, identity.profile);
+    const user = await saveTelegramCustomer(supabase, { ...identity.profile, phone: identity.verifiedPhone });
     if (!user) return json({ error: 'MOBILE_LOGIN_UNAVAILABLE' }, 503);
     const { error: attachError } = await supabase.from('customer_mobile_sessions')
       .update({ user_id: user.id })

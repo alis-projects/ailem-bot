@@ -6,7 +6,7 @@ function generateReferralCode(name) {
   return `${prefix}${suffix}`;
 }
 
-export async function saveTelegramCustomer(supabaseAdmin, { id, first_name, last_name, username, photo_url }) {
+export async function saveTelegramCustomer(supabaseAdmin, { id, first_name, last_name, username, photo_url, phone }) {
   const telegramId = id.toString();
   const fullName = `${first_name || ''} ${last_name || ''}`.trim();
 
@@ -17,6 +17,19 @@ export async function saveTelegramCustomer(supabaseAdmin, { id, first_name, last
   if (readError) {
     console.error('Failed to read user:', readError);
     return null;
+  }
+
+  // Checkout can save a delivery number while the Telegram login is in flight.
+  // Check emptiness in the UPDATE itself, including after concurrent signup.
+  async function fillPhone(user) {
+    if (!user || !phone || user.phone) return user;
+    const query = supabaseAdmin.from('users').update({ phone }).eq('id', user.id);
+    const empty = user.phone == null ? query.is('phone', null) : query.eq('phone', '');
+    const { data, error } = await empty.select().maybeSingle();
+    if (error) return null;
+    if (data) return data;
+    const current = (await find()).data;
+    return current?.phone ? current : null;
   }
 
   let dbUser;
@@ -44,6 +57,7 @@ export async function saveTelegramCustomer(supabaseAdmin, { id, first_name, last
       .from('users')
       .insert({
         telegram_id: telegramId,
+        ...(phone && { phone }),
         name: fullName || username || `User ${id}`,
         username: username || `user${id}`,
         photo_url: photo_url || '',
@@ -59,17 +73,17 @@ export async function saveTelegramCustomer(supabaseAdmin, { id, first_name, last
       // The same customer has just been created by a sign-in at the same
       // moment, or else the referral code is taken.
       const { data: other, error } = await find();
-      if (other) return other;
+      if (other) return fillPhone(other);
       if (!error) ({ data: newUser, error: createError } = await create());
     }
     if (createError) {
-      console.error('Failed to create user:', createError);
+      console.error('Failed to create user:', createError?.code);
       return null;
     }
 
     dbUser = newUser;
   }
-  return dbUser;
+  return fillPhone(dbUser);
 }
 
 export function toMobileCustomer(dbUser) {
