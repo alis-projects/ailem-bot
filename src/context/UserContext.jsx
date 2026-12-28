@@ -184,9 +184,10 @@ export const UserProvider = ({ children }) => {
 
   const openGuest = () => {
     showUser(newGuest());
-    openFavorites(null, readGuestFavorites());
-    unsaved.current.changes.clear();
-    saveToLocalStorage('favorites', favoritesRef.current);
+    // Unsaved clicks of a customer, or of a sign-in that did not work out, are
+    // dropped: the guest's list goes to whoever signs in here next
+    unsaved.current = { customerId: null, signIn: null, changes: new Map() };
+    showFavorites(readGuestFavorites());
   };
 
   // The server has just signed somebody in: open their account here
@@ -196,9 +197,9 @@ export const UserProvider = ({ children }) => {
     if (!self) {
       // Nobody is signed in, so the customer shown before is not either. Their
       // unsaved cart changes wait in accountCart, which a guest does not see.
-      openGuest();
       removeFromLocalStorage('cachedUser');
       clearSignedInMarker();
+      openGuest();
       return true;
     }
     const customer = toCustomer(self);

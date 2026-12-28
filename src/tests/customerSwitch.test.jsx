@@ -242,7 +242,7 @@ describe('favorites before anybody is known', () => {
     await ready(page);
     expect(page.user.user.isGuest).toBe(true);
     expect(page.user.favorites).toEqual([]);
-    expect(JSON.parse(localStorage.getItem('favorites'))).toEqual([]);
+    expect(JSON.parse(localStorage.getItem('favorites')) ?? []).toEqual([]);
   });
 
   test.each([
@@ -275,18 +275,46 @@ describe('favorites before anybody is known', () => {
     expect(lines(page.cart.cartItems)).toEqual([B]);
   });
 
-  test('join the list of the guest', async () => {
+  test('taken off the screen by a failed profile, do not come back later', async () => {
+    signIn(ANNA);
+    const late = holdNext('GET', () => new TypeError('offline'));
+    const page = openPage();
+    await late.arrived;
+    await click(page, C);
+    await late.release();
+    expect(page.user.favorites).toEqual([]);
+    await finishInAnotherTab();
+    await event('storage');
+    await ready(page);
+    await settle();
+    expectOnly(page, ANNA, [A]);
+  });
+
+  // The page then shows a guest, whose favorites go to whoever signs in next
+  test.each([
+    ['the connection is lost', () => new TypeError('offline'), BOB, [B, G, D]],
+    ['there are too many requests', () => Response.json({ error: 'RATE_LIMITED' }, { status: 429 }), BOB, [B, G, D]],
+    ['the session is gone', () => Response.json({ error: 'SESSION_REQUIRED' }, { status: 401 }), BOB, [B, G, D]],
+    ['the connection is lost, but Anna comes back', () => new TypeError('offline'), ANNA, [A, G, D]]
+  ])('do not join the guest when %s', async (_name, answer, nextCustomer, expected) => {
     localStorage.setItem('favorites', JSON.stringify([G]));
-    world.session = null;
-    signIn(null);
-    const late = holdNext('GET');
+    signIn(ANNA);
+    const late = holdNext('GET', answer);
     const page = openPage();
     await late.arrived;
     await click(page, C);
     await late.release();
     expect(page.user.user.isGuest).toBe(true);
-    expect(page.user.favorites).toEqual([G, C]);
-    expect(JSON.parse(localStorage.getItem('favorites'))).toEqual([G, C]);
+    expect(page.user.favorites).toEqual([G]);
+    await click(page, D);   // the guest's own
+    expect(JSON.parse(localStorage.getItem('favorites'))).toEqual([G, D]);
+    page.close();
+
+    signIn(nextCustomer);
+    const next = openPage();
+    await ready(next);
+    await settle();
+    expectOnly(next, nextCustomer, expected);
   });
 });
 
