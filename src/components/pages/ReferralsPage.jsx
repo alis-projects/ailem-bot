@@ -117,7 +117,7 @@ const ReferralsPage = ({ hideHeader = false, onNavigate }) => {
             <div className="flex items-center justify-center mb-4">
               <LinkIcon className="w-12 h-12" />
             </div>
-            <p className="text-center text-sm font-mono break-all px-2 py-3 bg-white/10 rounded-lg backdrop-blur-sm">
+            <p className="text-center text-sm break-all px-2 py-3 bg-white/10 rounded-lg backdrop-blur-sm">
               {referralLink}
             </p>
             <p className="text-center text-xs opacity-75 mt-3">
