@@ -36,11 +36,11 @@ A successful lookup with no matching `admin_users` row ends the unauthorized ses
 
 User profile, favorites, bonus points.
 
-- Login: Telegram Login Widget on the website → `POST /api/auth/telegram-login` (server checks the signature, sets the session cookie); on mount the cached profile (`cachedUser`) is restored and refreshed from `/api/me`
+- Login: the server signs the customer in (`/api/auth/telegram/callback`) and leaves the note cookie `ailem_signed_in`; whichever page opens next reads `/api/me`, merges guest favorites and cart, and drops the note (`src/utils/signedInMarker.js`). The note has a new random value for every sign-in: an answer that comes after the note, `cachedUser` or this page's customer has changed is dropped, and the page starts again (`isCurrent` in `UserContext`). A 401 while the note is there means a guest: `cachedUser` is removed. `justSignedIn` is true on that page. Without the note, on mount the cached profile (`cachedUser`) is restored and refreshed from `/api/me`
 - `user.isGuest = true` when not logged in
 - `updateBonusPoints(delta)` — positive/negative, updates DB + local state atomically
 - `setReferredBy(referralCode)` — link user to referrer
-- Favorites stored as `TEXT[]` in DB, cached in localStorage
+- Favorites stored as `TEXT[]` in DB; only a guest's list is kept in localStorage. A click sends the change (add / remove, `usersAPI.changeFavorites`), never the list on the screen: that may be another customer's or out of date. Clicks made while a profile is loading wait for it (`unsaved` in `UserContext`), and only for the customer whose page was clicked. Before anybody is known they belong to the sign-in under way (the note's value; the page that finishes the sign-in keeps it as `cachedUser.signIn`), so the next customer does not get them. If that sign-in ends as a guest (no connection, 401, 429), they are dropped: the guest's list goes to whoever signs in next
 - Profile cached in localStorage (in-memory fallback when storage is blocked)
 
 ## CartContext

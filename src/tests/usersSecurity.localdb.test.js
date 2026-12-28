@@ -1,14 +1,15 @@
 // public.users protection (secure-users.sql) + customer self-service through
 // the server (/api/me, /api/me/orders, /api/orders/status). Local stand only:
 //   LOCAL_APP_URL, LOCAL_DB_URL, LOCAL_DB_ANON_KEY, LOCAL_DB_SERVICE_ROLE_KEY,
-//   LOCAL_BOT_TOKEN, LOCAL_ADMIN_EMAIL, LOCAL_ADMIN_PASSWORD
+//   LOCAL_SESSION_SECRET, LOCAL_ADMIN_EMAIL, LOCAL_ADMIN_PASSWORD
 import crypto from 'crypto';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { createClient } from '@supabase/supabase-js';
+import { sessionCookie } from './helpers/localSession';
 
 const env = {
   app: process.env.LOCAL_APP_URL, url: process.env.LOCAL_DB_URL, anon: process.env.LOCAL_DB_ANON_KEY,
-  service: process.env.LOCAL_DB_SERVICE_ROLE_KEY, bot: process.env.LOCAL_BOT_TOKEN,
+  service: process.env.LOCAL_DB_SERVICE_ROLE_KEY, session: process.env.LOCAL_SESSION_SECRET,
   adminEmail: process.env.LOCAL_ADMIN_EMAIL, adminPassword: process.env.LOCAL_ADMIN_PASSWORD
 };
 const enabled = Object.values(env).every(Boolean);
@@ -23,18 +24,6 @@ describe.skipIf(!enabled)('users protection (local)', () => {
   const orders = [];
   let n = 0;
   const ip = () => `10.66.${Math.floor(++n / 250) % 250}.${n % 250}`;
-  const widget = (fields) => {
-    const data = { auth_date: Math.floor(Date.now() / 1000), ...fields };
-    const check = Object.entries(data).sort(([a], [b]) => a.localeCompare(b)).map(([k, v]) => `${k}=${v}`).join('\n');
-    const key = crypto.createHash('sha256').update(env.bot).digest();
-    return { ...data, hash: crypto.createHmac('sha256', key).update(check).digest('hex') };
-  };
-  const login = async (tg) => {
-    const res = await fetch(`${env.app}/api/auth/telegram-login`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-forwarded-for': ip() }, body: JSON.stringify(widget({ id: tg, first_name: 'Sec' })) });
-    expect(res.status).toBe(200);
-    const body = await res.json();
-    return { cookie: res.headers.get('set-cookie').split(';')[0], user: body.user };
-  };
   const call = async (path, { method = 'GET', cookie, customer, body, headers = {} } = {}) => {
     const res = await fetch(`${env.app}${path}`, { method, headers: { 'Content-Type': 'application/json', 'x-forwarded-for': ip(), ...(cookie ? { cookie } : {}), ...(customer && { 'x-ailem-customer': customer }), ...headers }, body: body === undefined ? undefined : JSON.stringify(body) });
     return { status: res.status, json: await res.json().catch(() => null) };
@@ -46,11 +35,10 @@ describe.skipIf(!enabled)('users protection (local)', () => {
     anon = createClient(env.url, env.anon, { auth: { persistSession: false } });
     admin = createClient(env.url, env.anon, { auth: { persistSession: false } });
     expect((await admin.auth.signInWithPassword({ email: env.adminEmail, password: env.adminPassword })).error).toBeNull();
-    // two customers through the real Telegram login route
-    ({ cookie: cookieA } = await login(tgA));
-    ({ cookie: cookieB } = await login(tgB));
-    A = (await service.from('users').select('id').eq('telegram_id', tgA).single()).data.id;
-    B = (await service.from('users').select('id').eq('telegram_id', tgB).single()).data.id;
+    [A, B] = await Promise.all([[tgA, 'a'], [tgB, 'b']].map(async ([telegram_id, k]) =>
+      (await service.from('users').insert({ name: 'Sec', telegram_id, referral_code: `${tag}-${k}` }).select('id').single()).data.id));
+    cookieA = await sessionCookie(service, tgA, env.session);
+    cookieB = await sessionCookie(service, tgB, env.session);
     await service.from('users').update({ bonus_points: 1000 }).in('id', [A, B]);
     // an outsider who registered in Supabase Auth (sign-up open on this stand)
     outsider = createClient(env.url, env.anon, { auth: { persistSession: false } });

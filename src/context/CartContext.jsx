@@ -6,6 +6,7 @@ import {
 } from '../utils/cartStore';
 
 const SAVE_DELAY_MS = 500;
+const NO_LINES = [];
 const sameJson = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 export const CartContext = createContext();
@@ -16,7 +17,9 @@ export const CartProvider = ({ children }) => {
   const { user } = useContext(UserContext);
   // undefined until the user is known, null for a guest
   const customerId = user?.id ? (user.isGuest ? null : user.id) : undefined;
-  const [cartItems, setCartItems] = useState([]);
+  const [shown, setShown] = useState({ customerId: undefined, items: NO_LINES });
+  // Right after a change of customer it still holds the previous one's lines
+  const cartItems = shown.customerId === customerId ? shown.items : NO_LINES;
   const [syncFailed, setSyncFailed] = useState(false);
   const [leftOutLines, setLeftOutLines] = useState(0);
   const shownCustomer = useRef(customerId);
@@ -24,7 +27,7 @@ export const CartProvider = ({ children }) => {
 
   const refresh = useCallback(() => {
     const next = customerId === undefined ? [] : readCart(customerId);
-    setCartItems(prev => (sameJson(prev, next) ? prev : next));
+    setShown(prev => (prev.customerId === customerId && sameJson(prev.items, next) ? prev : { customerId, items: next }));
     setLeftOutLines(customerId ? guestLinesLeft(customerId) : 0);
   }, [customerId]);
 

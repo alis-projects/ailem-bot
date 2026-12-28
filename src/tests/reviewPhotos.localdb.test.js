@@ -9,10 +9,11 @@ import { deflateSync } from 'zlib';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { createClient } from '@supabase/supabase-js';
 import { pageOf } from './helpers/customerPage';
+import { sessionCookie } from './helpers/localSession';
 
 const env = {
   app: process.env.LOCAL_APP_URL, url: process.env.LOCAL_DB_URL, anon: process.env.LOCAL_DB_ANON_KEY,
-  service: process.env.LOCAL_DB_SERVICE_ROLE_KEY, bot: process.env.LOCAL_BOT_TOKEN,
+  service: process.env.LOCAL_DB_SERVICE_ROLE_KEY, session: process.env.LOCAL_SESSION_SECRET,
   adminEmail: process.env.LOCAL_ADMIN_EMAIL, adminPassword: process.env.LOCAL_ADMIN_PASSWORD
 };
 const enabled = Object.values(env).every(Boolean);
@@ -43,14 +44,6 @@ describe.skipIf(!enabled)('local stack: review photos through the server', () =>
   let ipN = 0;
   const ip = () => `198.18.${Math.floor(++ipN / 250)}.${ipN % 250}`;
 
-  const login = async (id, name) => {
-    const data = { auth_date: Math.floor(Date.now() / 1000), id, first_name: name };
-    const check = Object.entries(data).sort(([a], [b]) => a.localeCompare(b)).map(([k, v]) => `${k}=${v}`).join('\n');
-    const key = crypto.createHash('sha256').update(env.bot).digest();
-    const res = await fetch(`${env.app}/api/auth/telegram-login`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-forwarded-for': ip() }, body: JSON.stringify({ ...data, hash: crypto.createHmac('sha256', key).update(check).digest('hex') }) });
-    if (res.status !== 200) throw new Error(`login ${res.status}`);
-    return res.headers.get('set-cookie').split(';')[0];
-  };
   const upload = async (who, bytes, { type = 'image/png', name = 'rasm.png', product = productId } = {}) => {
     const form = new FormData();
     form.append('productId', product);
@@ -100,7 +93,7 @@ describe.skipIf(!enabled)('local stack: review photos through the server', () =>
       verified: true, approved: false
     }));
     for (const [k, telegramId] of Object.entries(customers)) {
-      cookies[k] = await login(telegramId, `${tag} ${k}`);
+      cookies[k] = await sessionCookie(service, telegramId, env.session);
     }
   });
 

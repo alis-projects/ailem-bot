@@ -6,18 +6,17 @@
 //
 //   LOCAL_APP_URL=http://localhost:3130 LOCAL_DB_URL=http://127.0.0.1:55721 \
 //   LOCAL_DB_ANON_KEY=... LOCAL_DB_SERVICE_ROLE_KEY=... LOCAL_PAYME_KEY=... \
-//   LOCAL_BOT_TOKEN=... LOCAL_ADMIN_EMAIL=... LOCAL_ADMIN_PASSWORD=... \
+//   LOCAL_SESSION_SECRET=... LOCAL_ADMIN_EMAIL=... LOCAL_ADMIN_PASSWORD=... \
 //   npx vitest run src/tests/ordersCheckout.localdb.test.js
 //
-// LOCAL_BOT_TOKEN is the app's (dummy) TELEGRAM_BOT_TOKEN, used to sign a
-// Telegram Login Widget payload exactly like Telegram does, so the test signs
-// in through the real /api/auth/telegram-login and gets a real session cookie.
+// LOCAL_SESSION_SECRET is the app's (dummy) CUSTOMER_SESSION_SECRET.
 // Creates synthetic buyers, products, a pickup point and a shipping rate;
 // deletes everything afterwards.
 import crypto from 'crypto';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { createClient } from '@supabase/supabase-js';
 import { pageOf } from './helpers/customerPage';
+import { sessionCookie } from './helpers/localSession';
 
 const env = {
   app: process.env.LOCAL_APP_URL,
@@ -25,7 +24,7 @@ const env = {
   anon: process.env.LOCAL_DB_ANON_KEY,
   service: process.env.LOCAL_DB_SERVICE_ROLE_KEY,
   payme: process.env.LOCAL_PAYME_KEY,
-  bot: process.env.LOCAL_BOT_TOKEN,
+  session: process.env.LOCAL_SESSION_SECRET,
   adminEmail: process.env.LOCAL_ADMIN_EMAIL,
   adminPassword: process.env.LOCAL_ADMIN_PASSWORD
 };
@@ -67,13 +66,6 @@ describe.skipIf(!enabled)('local stack: server-priced, session-bound customer or
   const row = async (orderNumber) => (await service.from('orders').select('*').eq('order_number', orderNumber).single()).data;
   const balance = async (id) => (await service.from('users').select('bonus_points').eq('id', id).single()).data.bonus_points;
   const selfPickup = { courier: "O'zi olib ketish", fullName: 'Local Buyer', phone: '+998 90 000 00 00' };
-  // Telegram Login Widget payload, signed like Telegram does
-  const widget = (fields) => {
-    const data = { auth_date: Math.floor(Date.now() / 1000), ...fields };
-    const check = Object.entries(data).sort(([a], [b]) => a.localeCompare(b)).map(([k, v]) => `${k}=${v}`).join('\n');
-    const key = crypto.createHash('sha256').update(env.bot).digest();
-    return { ...data, hash: crypto.createHmac('sha256', key).update(check).digest('hex') };
-  };
 
   beforeAll(async () => {
     service = createClient(env.url, env.service, { auth: { persistSession: false } });
@@ -96,13 +88,7 @@ describe.skipIf(!enabled)('local stack: server-priced, session-bound customer or
     pointId = await ins('pickup_points', { name: `${tag} point`, address: 'Registon 1', courier_service: 'LocalPost', state: 'Test viloyat', city: 'Test', active: true, is_active: true });
     rateId = await ins('shipping_rates', { courier: 'LocalPost', state: 'Test viloyat', first_kg: 15000, additional_kg: 3000, payment_type: 'prepaid' });
 
-    // Sign in through the real login route -> server-issued session cookie
-    const res = await fetch(`${env.app}/api/auth/telegram-login`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json', 'x-forwarded-for': clientIp() },
-      body: JSON.stringify(widget({ id: buyerTg, first_name: 'Local', last_name: 'Buyer' }))
-    });
-    if (res.status !== 200) throw new Error(`login failed: ${res.status}`);
-    cookie = res.headers.get('set-cookie').split(';')[0];
+    cookie = await sessionCookie(service, buyerTg, env.session);
 
     const { error: authErr } = await admin.auth.signInWithPassword({ email: env.adminEmail, password: env.adminPassword });
     if (authErr) throw authErr;

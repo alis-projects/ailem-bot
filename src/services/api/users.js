@@ -108,11 +108,22 @@ export const usersAPI = {
 
   // The signed-in customer's own favorites / cart (through /api/me)
   async mergeGuestFavorites(customerId, guestFavorites) {
-    return this.updateSelf({ guestFavorites }, { customerId });
+    return this.updateSelf({ guestFavorites }, { customerId, ...requestTimeout() });
   },
 
-  async updateFavorites(customerId, favorites) {
-    return this.updateSelf({ favorites }, { customerId });
+  // changes: Map of product id -> true (add) / false (remove). Only the changes
+  // are the page's own; the list they apply to is always the server's, because
+  // the page may not have it yet, or the app has changed it since.
+  // Returns the saved list.
+  async changeFavorites(customerId, changes) {
+    const added = [...changes.keys()].filter(id => changes.get(id));
+    let self = added.length ? await this.mergeGuestFavorites(customerId, added) : await this.getSelf({ timeout: true });
+    if (self?.id !== customerId) throw new Error('favorites: signed out');
+    const kept = (self.favorites ?? []).filter(id => changes.get(String(id)) !== false);
+    if (kept.length !== (self.favorites ?? []).length) {
+      self = await this.updateSelf({ favorites: kept }, { customerId, ...requestTimeout() });
+    }
+    return self.favorites;
   },
 
   // { cart, expectedCartVersion, cartOperationId? }: throws CART_CONFLICT when

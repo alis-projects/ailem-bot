@@ -1,6 +1,7 @@
 // Ends the customer session for the selected transport.
 import { NextResponse } from 'next/server';
 import { getSessionSecret, SESSION_COOKIE, sessionCookieOptions, verifyBearerSession } from '../../../../src/lib/customerSession';
+import { SIGNED_IN_COOKIE } from '../../../../src/utils/signedInMarker';
 import { createServerSupabaseClient } from '../../../../src/lib/supabase-server';
 
 const mobileJson = (body, status = 200) => NextResponse.json(body, { status, headers: { 'Cache-Control': 'no-store' } });
@@ -31,5 +32,6 @@ export async function POST(request) {
 
   const response = NextResponse.json({ ok: true });
   response.cookies.set(SESSION_COOKIE, '', sessionCookieOptions(request, 0));
+  response.cookies.set(SIGNED_IN_COOKIE, '', { ...sessionCookieOptions(request, 0), httpOnly: false });
   return response;
 }

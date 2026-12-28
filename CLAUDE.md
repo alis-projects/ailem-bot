@@ -2,8 +2,8 @@
 
 ## Project Overview
 
-**Ailem** — E-commerce platform for home textiles (Uzbekistan). A website (www.ailem.uz) for desktop and mobile browsers, with a web admin panel. It is **not** a Telegram Mini App any more: Telegram is used only for customer login (Login Widget), order notifications and the support chat. A Flutter customer app and a Flutter POS app (cashiers) are planned; they will use the same Supabase backend and server API.
-- **Version**: 2.0.0 | **Language**: Uzbek (Latin) | **Currency**: UZS | **Domain**: www.ailem.uz
+**Ailem** — E-commerce platform for home textiles (Uzbekistan). A website (www.ailem.uz) for desktop and mobile browsers, with a web admin panel. It is **not** a Telegram Mini App any more: Telegram is used only for customer login (OpenID Connect), order notifications and the support chat. A Flutter customer app and a Flutter POS app (cashiers) are planned; they will use the same Supabase backend and server API.
+- **Version**: 2.2.0 | **Language**: Uzbek (Latin) | **Currency**: UZS | **Domain**: www.ailem.uz
 - **Platform**: Next.js 16 App Router (SSR-capable, currently force-dynamic) | **Hosting**: Hetzner (Docker, GitHub Actions CI/CD) | **DB**: Supabase (Mumbai, ap-south-1)
 - **Telegram bot**: `@ailemuzbot` (login, notifications, support — not a Mini App)
 
@@ -62,7 +62,7 @@ app/                         # Next.js App Router
 │   ├── layout.jsx
 │   └── page.jsx             # Admin panel (?admin=true redirects here via proxy.js)
 ├── api/                     # Next.js API Routes (serverless)
-│   ├── auth/telegram-login/route.js
+│   ├── auth/telegram/{start,callback}/route.js   # website sign-in
 │   ├── payme-webhook/route.js
 │   ├── click-webhook/route.js
 │   └── support/
@@ -169,6 +169,8 @@ NEXT_PUBLIC_APP_URL=https://www.ailem.uz
 **Server-side** (API routes only — no prefix):
 ```bash
 SUPABASE_SERVICE_ROLE_KEY=...        # Bypasses RLS
+TELEGRAM_OIDC_CLIENT_ID=...          # Sign-in, website and app (BotFather → Login Widget). Not the bot token
+TELEGRAM_OIDC_CLIENT_SECRET=...      # Sign-in on the website. Server-only
 TELEGRAM_BOT_TOKEN=...               # Server-only. Webhooks + /api/telegram/send. Never NEXT_PUBLIC_
 ```
 
@@ -286,7 +288,8 @@ https://api.telegram.org/bot{TOKEN}/setWebhook?url=https://www.ailem.uz/api/supp
 
 | Route | Method | Purpose |
 |-------|--------|---------|
-| `/api/auth/telegram-login` | GET | Telegram Login Widget callback |
+| `/api/auth/telegram/start` | GET | Opens Telegram for sign-in (OpenID Connect, code + PKCE); `?returnTo=` page of `loginReturnPage()` |
+| `/api/auth/telegram/callback` | GET | Telegram's answer: exchanges the code, sets the session cookie, returns to the page or `/login?error=` (`src/lib/telegramWebLogin.js`) |
 | `/api/payme-webhook` | POST | Payme payment confirmation (updates order + inventory + bonus) |
 | `/api/click-webhook` | POST | Click payment callback |
 | `/api/orders` | POST | Customer checkout: server-side pricing (`src/lib/orderPricing.js`) + order insert (service role); `quote` / `create` with `expectedTotal` (409 on mismatch); separate limits for quote and create, per account when signed in, per IP for guests |
@@ -347,7 +350,8 @@ https://api.telegram.org/bot{TOKEN}/setWebhook?url=https://www.ailem.uz/api/supp
 - **"Bot token not configured"**: Add `TELEGRAM_BOT_TOKEN` (no prefix) to `/opt/ailem/.env` on the server → re-deploy
 - **"Invalid API key" on login**: Add `SUPABASE_SERVICE_ROLE_KEY` to `/opt/ailem/.env` on the server → re-deploy
 - **Env vars not taking effect**: runtime vars live in `/opt/ailem/.env` (restart the container); build-time `NEXT_PUBLIC_*` are GitHub Actions **secrets** baked into the image at build — update the secret and re-run the deploy workflow
-- **Telegram Login Widget domain error**: Register domain in BotFather → `/mybots` → Bot Settings → Domain → `ailem.uz`
+- **"Telegram orqali kirish vaqtincha ishlamayapti" on /login**: `TELEGRAM_OIDC_CLIENT_ID`, `TELEGRAM_OIDC_CLIENT_SECRET` or `CUSTOMER_SESSION_SECRET` missing in `/opt/ailem/.env`; if they are set, look for `telegram_login_failed` in the container log
+- **Telegram refuses the return address**: BotFather → Allowed URLs must have `https://www.ailem.uz` and `https://www.ailem.uz/api/auth/telegram/callback`
 - **Stale cart pricing**: Cart / checkout / payment amounts come from the server quote; do not add browser-side pricing
 - **Payment pre-deduction**: Never clear the cart before payment is confirmed (PaymentStatusPage). Bonus points are reserved server-side and released if the order is not paid
 
@@ -370,6 +374,6 @@ https://api.telegram.org/bot{TOKEN}/setWebhook?url=https://www.ailem.uz/api/supp
 
 ---
 
-**Last Updated**: 2026-12-07 (website, not a Telegram Mini App)
-**Version**: 2.0.0
+**Last Updated**: 2026-12-28 (website, not a Telegram Mini App)
+**Version**: 2.2.0
 **Maintained By**: Ailem Development Team

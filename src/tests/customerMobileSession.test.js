@@ -1,10 +1,11 @@
 // @vitest-environment node
-import { createHash, createHmac, generateKeyPairSync, randomInt, randomUUID } from 'node:crypto';
+import { createHash, generateKeyPairSync, randomInt, randomUUID } from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
 import { SignJWT } from 'jose';
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
 import { POST as mobileLogin } from '../../app/api/auth/telegram-app-login/route';
-import { POST as webLogin } from '../../app/api/auth/telegram-login/route';
+import { GET as webCallback } from '../../app/api/auth/telegram/callback/route';
+import { GET as webStart } from '../../app/api/auth/telegram/start/route';
 import { POST as logout } from '../../app/api/auth/logout/route';
 import { GET as getProfile } from '../../app/api/me/route';
 import { MOBILE_SESSION_TTL_SECONDS, signBearerSession, signSession, verifyBearerSession, verifySession } from '../lib/customerSession';
@@ -12,7 +13,6 @@ import { verifyTelegramAppIdentity } from '../lib/telegramAppIdentity';
 
 const CLIENT_ID = '12345';
 const SECRET = 'synthetic-customer-session-secret-for-tests';
-const BOT = '0:synthetic-widget-bot-token';
 const ISSUER = 'https://oauth.telegram.org';
 const KEY_ID = 'test-telegram-key';
 const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
@@ -27,7 +27,7 @@ const makeAssertion = (claims = {}) => {
 
 let requestNumber = 0;
 function request({ method = 'GET', token, cookie, body } = {}) {
-  const headers = { 'x-forwarded-for': `10.79.0.${++requestNumber}` };
+  const headers = { host: '127.0.0.1', 'x-forwarded-for': `10.79.0.${++requestNumber}` };
   if (token !== undefined) headers.Authorization = `Bearer ${token}`;
   if (cookie) headers.Cookie = cookie;
   if (body) headers['Content-Type'] = 'application/json';
@@ -41,6 +41,7 @@ beforeAll(() => {
     if (String(input) === `${ISSUER}/.well-known/jwks.json`) {
       return Promise.resolve(Response.json({ keys: [jwk] }));
     }
+    if (String(input) === `${ISSUER}/token`) return makeAssertion().then(id_token => Response.json({ id_token }));
     return actualFetch(input, init);
   });
 });
@@ -60,11 +61,13 @@ test('Telegram uses the verified account id and rejects invalid claims and signa
   const now = Math.floor(Date.now() / 1000);
   const invalidClaims = [
     { aud: '12346' }, { aud: [CLIENT_ID, '12346'] }, { iss: 'https://example.test' },
-    { exp: now - 1 }, { iat: now - 301 }, { iat: now + 60 }, { id: undefined }, { id: 'someone-else' }
+    { exp: now - 6 }, { iat: now - 306 }, { iat: now + 60 }, { id: undefined }, { id: 'someone-else' }
   ];
   for (const claims of invalidClaims) {
     expect(await verifyTelegramAppIdentity(await makeAssertion(claims), CLIENT_ID)).toBeNull();
   }
+  // a server clock a few seconds behind Telegram's
+  expect(await verifyTelegramAppIdentity(await makeAssertion({ iat: now + 3 }), CLIENT_ID)).not.toBeNull();
   const [header, payload, signature] = valid.split('.');
   const changedSignature = (signature.startsWith('A') ? 'B' : 'A') + signature.slice(1);
   expect(await verifyTelegramAppIdentity(`${header}.${payload}.${changedSignature}`, CLIENT_ID)).toBeNull();
@@ -99,7 +102,8 @@ describe.skipIf(!localEnabled)('mobile login with local Supabase', () => {
     vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY', localServiceKey);
     vi.stubEnv('TELEGRAM_OIDC_CLIENT_ID', CLIENT_ID);
     vi.stubEnv('CUSTOMER_SESSION_SECRET', SECRET);
-    vi.stubEnv('TELEGRAM_BOT_TOKEN', BOT);
+    vi.stubEnv('TELEGRAM_OIDC_CLIENT_SECRET', 'synthetic-client-secret');
+    vi.stubEnv('NEXT_PUBLIC_APP_URL', 'http://127.0.0.1');
     service = createClient(localUrl, localServiceKey, { auth: { persistSession: false } });
   });
 
@@ -122,14 +126,14 @@ describe.skipIf(!localEnabled)('mobile login with local Supabase', () => {
     expect(mobile).toMatchObject({ token_type: 'Bearer', expires_in: 86400, user: { telegramId } });
     const token = mobile.access_token;
 
-    const widget = { auth_date: Math.floor(Date.now() / 1000), first_name: 'Flutter QA', id: telegramId };
-    const key = createHash('sha256').update(BOT).digest();
-    const signed = Object.entries(widget).map(([name, value]) => `${name}=${value}`).join('\n');
-    const hash = createHmac('sha256', key).update(signed).digest('hex');
-    const web = await webLogin(request({ method: 'POST', body: { ...widget, hash } }));
-    expect(web.status).toBe(200);
-    expect((await web.json()).user.id).toBe(mobile.user.id);
-    const cookie = web.headers.get('set-cookie').split(';')[0];
+    const asked = await webStart(request());
+    const state = new URL(asked.headers.get('location')).searchParams.get('state');
+    const web = await webCallback(new Request(`http://127.0.0.1/?code=synthetic&state=${state}`, {
+      headers: { cookie: asked.headers.getSetCookie()[0].split(';')[0] }
+    }));
+    expect(web.headers.get('location')).toBe('/');
+    const cookie = web.headers.getSetCookie().find(c => c.startsWith('ailem_session=')).split(';')[0];
+    expect((await (await getProfile(request({ cookie }))).json()).user.id).toBe(mobile.user.id);
 
     const second = await login(await makeAssertion({ jti: randomUUID() }));
     expect(second.status).toBe(200);

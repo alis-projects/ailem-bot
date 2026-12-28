@@ -7,5 +7,5 @@ They are kept for history only. Do not follow them.
 
 Current state (2026-12): Ailem is a **website** (www.ailem.uz, Next.js 14) with a web
 admin panel, hosted on Hetzner (Docker, deploy on push to `main`). Telegram is used
-only for customer login (Login Widget), order notifications and the support chat.
+only for customer login (OpenID Connect), order notifications and the support chat.
 See the root `CLAUDE.md` / `README.md` and `deploy/README.md`.

@@ -25,10 +25,8 @@ export async function proxy(request) {
   const host = (request.headers.get('host') || '').toLowerCase();
 
   // Canonicalize the bare apex (ailem.uz) → www.ailem.uz.
-  // The site is served on BOTH hosts, but the Telegram Login Widget only accepts
-  // ONE domain registered in BotFather (www.ailem.uz) — so a visitor on the apex
-  // host gets "Bot domain invalid". Forcing a single host keeps the widget domain
-  // consistent. /api is excluded so payment/Telegram webhooks are never redirected
+  // The site is served on BOTH hosts, but cookies and the saved cart belong to
+  // one, and Telegram sign-in returns to www.ailem.uz. /api is excluded so payment/Telegram webhooks are never redirected
   // (a redirect would drop the POST body).
   if (host === 'ailem.uz' && !nextUrl.pathname.startsWith('/api')) {
     const url = nextUrl.clone();

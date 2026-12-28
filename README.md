@@ -5,7 +5,7 @@ Ailem sells home textiles (bedsheets, pillow cases, towels, tablecloths…) in U
 - **Website** for customers: www.ailem.uz — desktop and mobile browsers, Uzbek (Latin), prices in UZS.
 - **Admin panel**: www.ailem.uz/admin — catalog, categories, orders, refunds, customers, bonuses, reviews,
   delivery rates and pickup points, banners, support chat, audit log.
-- **Telegram** (`@ailemuzbot`) is used only for customer login (Telegram Login Widget), order notifications
+- **Telegram** (`@ailemuzbot`) is used only for customer login (OpenID Connect), order notifications
   and the support chat. Ailem is **not** a Telegram Mini App any more.
 - Planned: a Flutter customer app and a Flutter POS app for cashiers, using the same Supabase backend and
   server API. The old web cashier screen (`src/components/cashier/`) is switched off.
@@ -30,7 +30,7 @@ npm run build      # production build
 ```
 
 Environment variables are listed in `CLAUDE.md` (client-side `NEXT_PUBLIC_*`, server-only
-`SUPABASE_SERVICE_ROLE_KEY`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, Payme keys).
+`SUPABASE_SERVICE_ROLE_KEY`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_OIDC_CLIENT_ID`, `TELEGRAM_OIDC_CLIENT_SECRET`, `TELEGRAM_WEBHOOK_SECRET`, Payme keys).
 Never put server-only values in `NEXT_PUBLIC_*` variables.
 
 ## Where things are

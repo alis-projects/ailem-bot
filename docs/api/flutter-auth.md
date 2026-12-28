@@ -1,6 +1,6 @@
 # Flutter customer authentication
 
-Use Telegram Login for Android or iOS to request the `openid profile` scopes. Configure the same Telegram bot as the website in BotFather, including the Android and iOS app settings. Send the SDK's `id_token` to Ailem over HTTPS. Ailem uses the numeric Telegram account ID in the signed `id` claim to match the website account.
+Use Telegram Login for Android or iOS to request the `openid profile` scopes. Configure the same Telegram bot as the website in BotFather, including the Android and iOS app settings. The website uses the same Client ID with its own secret (`TELEGRAM_OIDC_CLIENT_SECRET`), which the app does not need. Send the SDK's `id_token` to Ailem over HTTPS. Ailem uses the numeric Telegram account ID in the signed `id` claim to match the website account.
 
 Set `TELEGRAM_OIDC_CLIENT_ID` to the BotFather Client ID in the server's runtime environment. The server verifies the Telegram issuer, signature (RS256), Client ID and token age (up to five minutes). Ailem uses the existing `CUSTOMER_SESSION_SECRET` to sign its own sessions. Apply [the mobile sessions migration](../../supabase-migrations/add-customer-mobile-sessions.sql) before enabling the Flutter endpoint. Browser sign-in and logout continue to use the existing cookie.
 

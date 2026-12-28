@@ -1,49 +1,27 @@
-import { useContext, useEffect, useRef, useState } from 'react';
+import { useContext, useEffect } from 'react';
 import { UserContext } from '../../context/UserContext';
 
-const LoginPage = ({ onNavigate, returnTo }) => {
-  const { loginWithTelegram } = useContext(UserContext);
-  const widgetRef = useRef(null);
-  const [error, setError] = useState(null);
-  const [loading, setLoading] = useState(false);
+const UNAVAILABLE = "Telegram orqali kirish vaqtincha ishlamayapti. Mehmon sifatida davom etishingiz mumkin.";
+// Set by the server (src/lib/telegramWebLogin.js)
+const ERRORS = new Map([
+  ['cancelled', "Kirish bekor qilindi."],
+  ['expired', "Kirish muddati tugadi. Qayta urinib ko'ring."],
+  ['failed', "Telegram orqali kirib bo'lmadi. Qayta urinib ko'ring."],
+  ['unavailable', UNAVAILABLE],
+  ['busy', "Urinishlar ko'payib ketdi. Birozdan keyin qayta urinib ko'ring."]
+]);
 
+const LoginPage = ({ onNavigate, returnTo, error, telegramReady }) => {
+  const { justSignedIn } = useContext(UserContext);
+
+  // The browser delivered Telegram's answer twice: the first one has signed the
+  // customer in, the second was refused and led here.
+  const finished = Boolean(error && justSignedIn);
   useEffect(() => {
-    // Load Telegram Login Widget script
-    if (!widgetRef.current) return;
+    if (finished) onNavigate(returnTo);
+  }, [finished, onNavigate, returnTo]);
 
-    // Clean any previous widget
-    widgetRef.current.innerHTML = '';
-
-    const script = document.createElement('script');
-    script.src = 'https://telegram.org/js/telegram-widget.js?22';
-    script.setAttribute('data-telegram-login', 'ailemuzbot');
-    script.setAttribute('data-size', 'large');
-    script.setAttribute('data-radius', '8');
-    script.setAttribute('data-request-access', 'write');
-    script.setAttribute('data-onauth', 'onTelegramAuth(user)');
-    script.async = true;
-
-    // Global callback for the widget
-    window.onTelegramAuth = async (telegramUser) => {
-      setLoading(true);
-      setError(null);
-      try {
-        await loginWithTelegram(telegramUser);
-        // Navigate back to where user was or to home
-        onNavigate(returnTo || 'home');
-      } catch (err) {
-        setError(err.message || 'Kirish xatoligi. Qayta urinib ko\'ring.');
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    widgetRef.current.appendChild(script);
-
-    return () => {
-      delete window.onTelegramAuth;
-    };
-  }, [loginWithTelegram, onNavigate, returnTo]);
+  const message = telegramReady ? ERRORS.get(error) : UNAVAILABLE;
 
   return (
     <div className="min-h-screen bg-gray-50 flex items-center justify-center p-4">
@@ -58,18 +36,18 @@ const LoginPage = ({ onNavigate, returnTo }) => {
           Telegram orqali kiring va bonus ball to'plang, buyurtmalar tarixini ko'ring
         </p>
 
-        {/* Telegram Widget */}
-        {loading ? (
-          <div className="flex items-center justify-center py-4">
-            <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-accent"></div>
-            <span className="ml-3 text-gray-600">Kirish...</span>
-          </div>
-        ) : (
-          <div ref={widgetRef} className="flex justify-center mb-6" />
+        {message && !finished && (
+          <p role="alert" className="text-error text-sm mb-4">{message}</p>
         )}
 
-        {error && (
-          <p className="text-error text-sm mb-4">{error}</p>
+        {/* A plain link: the server answers with a redirect to Telegram */}
+        {telegramReady && (
+          <a
+            href={`/api/auth/telegram/start?${new URLSearchParams({ returnTo })}`}
+            className="block w-full py-3 bg-accent text-white rounded-xl font-semibold hover:bg-red-700 transition-colors"
+          >
+            Telegram orqali kirish
+          </a>
         )}
 
         {/* Divider */}
@@ -81,7 +59,7 @@ const LoginPage = ({ onNavigate, returnTo }) => {
 
         {/* Continue as guest */}
         <button
-          onClick={() => onNavigate(returnTo || 'home')}
+          onClick={() => onNavigate(returnTo)}
           className="w-full py-3 border border-gray-300 rounded-lg text-gray-700 font-semibold hover:bg-gray-50 transition-colors"
         >
           Mehmon sifatida davom etish

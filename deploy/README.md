@@ -115,7 +115,7 @@ Before flipping DNS, add a temp A record `staging.ailem.uz → <IP>` and add it 
 Run the full QA checklist:
 
 - [ ] Homepage loads, products render, images load from Supabase CDN
-- [ ] Telegram Login Widget works (must register `staging.ailem.uz` in BotFather first, or skip and verify after cutover)
+- [ ] Telegram sign-in works (Allowed URLs in BotFather and an image built with the staging `NEXT_PUBLIC_APP_URL`, or skip and verify after cutover)
 - [ ] Add to cart → checkout → Payme test payment → status page shows approved
 - [ ] Cart cleared + bonus deducted **only after** approval
 - [ ] BTS delivery, self-pickup, Yandex flows
@@ -146,7 +146,15 @@ curl "https://api.telegram.org/bot<TOKEN>/getWebhookInfo"
 Payme/Click merchant dashboards: confirm callback URLs still point to
 `https://www.ailem.uz/api/payme-webhook` and `/api/click-webhook`.
 
-BotFather → `/mybots` → Bot Settings → Domain: verify `ailem.uz` is listed (for Telegram Login Widget).
+Telegram sign-in (OpenID Connect), once, before the release that has it:
+
+1. BotFather → the bot → Login Widget → Allowed URLs: `https://www.ailem.uz` and
+   `https://www.ailem.uz/api/auth/telegram/callback`. Keep RS256 as the signing algorithm.
+2. Put the Client ID and the Client Secret shown there into `/opt/ailem/.env` as `TELEGRAM_OIDC_CLIENT_ID` and
+   `TELEGRAM_OIDC_CLIENT_SECRET`. Never print or paste the secret anywhere else.
+
+Without them the deploy stops before it touches the running container. A site started without them works, but
+`/login` offers only to continue as a guest.
 
 ## 10. Vercel (historical)
 
@@ -163,6 +171,10 @@ docker compose --env-file .deploy.env pull app && docker compose --env-file .dep
 ```
 
 or re-run the deploy workflow for an older commit / branch (`gh workflow run deploy.yml --ref <ref>`).
+**Rolling back below 2.2.0** (to `sha-e481831`, 2.1.1) also brings back two faults: nobody can sign in on the website,
+and `/login?returnTo=/example.com` leaves for another site. Follow it soon with a release that keeps the `returnTo`
+fix (`ebbaf26`, PR #124).
+
 Check: `grep IMAGE_TAG .deploy.env` and `docker compose --env-file .deploy.env ps` (healthy).
 
 ## Operations cheat sheet

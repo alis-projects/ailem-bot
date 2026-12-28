@@ -2,14 +2,14 @@
 // Order status transitions (supabase-migrations/add-order-status-transitions.sql)
 // on the LOCAL stand: real /api/orders, /api/payme-webhook, admin RPC/REST.
 // Refuses non-local URLs.
-import crypto from 'crypto';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { createClient } from '@supabase/supabase-js';
 import { pageOf } from './helpers/customerPage';
+import { sessionCookie } from './helpers/localSession';
 
 const env = {
   app: process.env.LOCAL_APP_URL, url: process.env.LOCAL_DB_URL, anon: process.env.LOCAL_DB_ANON_KEY,
-  service: process.env.LOCAL_DB_SERVICE_ROLE_KEY, payme: process.env.LOCAL_PAYME_KEY, bot: process.env.LOCAL_BOT_TOKEN,
+  service: process.env.LOCAL_DB_SERVICE_ROLE_KEY, payme: process.env.LOCAL_PAYME_KEY, session: process.env.LOCAL_SESSION_SECRET,
   adminEmail: process.env.LOCAL_ADMIN_EMAIL, adminPassword: process.env.LOCAL_ADMIN_PASSWORD
 };
 const enabled = Object.values(env).every(Boolean);
@@ -65,13 +65,8 @@ describe.skipIf(!enabled)('order status transitions (local)', () => {
     expect((await admin.auth.signInWithPassword({ email: env.adminEmail, password: env.adminPassword })).error).toBeNull();
     const { data: cat } = await service.from('categories').select('name').limit(1).single();
     productId = (await service.from('products').insert({ name: `${tag} choyshab`, price: 100000, image: `${env.url}/storage/v1/object/public/product-images/products/shared.svg`, category_name: cat.name, stock: 30, visible: true, variants: [] }).select('id').single()).data.id;
-    const data = { auth_date: Math.floor(Date.now() / 1000), id: buyerTg, first_name: 'Status' };
-    const check = Object.entries(data).sort(([a], [b]) => a.localeCompare(b)).map(([k, v]) => `${k}=${v}`).join('\n');
-    const hash = crypto.createHmac('sha256', crypto.createHash('sha256').update(env.bot).digest()).update(check).digest('hex');
-    const res = await fetch(`${env.app}/api/auth/telegram-login`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-forwarded-for': ip() }, body: JSON.stringify({ ...data, hash }) });
-    expect(res.status).toBe(200);
-    cookie = res.headers.get('set-cookie').split(';')[0];
-    buyerId = (await service.from('users').select('id').eq('telegram_id', buyerTg).single()).data.id;
+    buyerId = (await service.from('users').insert({ name: 'Status', telegram_id: buyerTg, referral_code: tag }).select('id').single()).data.id;
+    cookie = await sessionCookie(service, buyerTg, env.session);
     await service.from('users').update({ bonus_points: 200000 }).eq('id', buyerId);
     // a signed-in non-admin account
     const email = `${tag}@example.test`;

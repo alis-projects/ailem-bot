@@ -100,8 +100,10 @@ Per-variant weight: `handleAddToCart` overrides `product.weight` with variant's 
 - All strings in Uzbek
 
 ### LoginPage
-- Telegram Login Widget (external script)
-- Calls `POST /api/auth/telegram-login` on success
+- «Telegram orqali kirish» is a plain link to `GET /api/auth/telegram/start?returnTo=…`; the server does the rest (`src/lib/telegramWebLogin.js`)
+- `telegramReady` (from the server page) is false when sign-in is not configured: then only the guest button is shown
+- `?error=cancelled|expired|failed|unavailable|busy` from the callback is explained in Uzbek
+- `returnTo` goes through `loginReturnPage()` (`src/utils/navigation.js`): order history, referrals or a product, otherwise home
 
 ## Common Patterns
 

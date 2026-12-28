@@ -73,6 +73,9 @@ jobs:
             grep -q '^TELEGRAM_BOT_TOKEN=.' .env || { echo "ABORT: TELEGRAM_BOT_TOKEN missing in /opt/ailem/.env; old container left running"; exit 1; }
             # Customer sessions (checkout identity) are signed with this runtime secret.
             grep -q '^CUSTOMER_SESSION_SECRET=.\{32,\}' .env || { echo "ABORT: CUSTOMER_SESSION_SECRET (>= 32 chars) missing in /opt/ailem/.env; old container left running"; exit 1; }
+            # Without this pair nobody can sign in on the website (deploy/README.md, section 9).
+            [ "$(grep -c '^TELEGRAM_OIDC_CLIENT_ID=' .env)" = 1 ] && grep -qE '^TELEGRAM_OIDC_CLIENT_ID=[1-9][0-9]{0,19}$' .env || { echo "ABORT: TELEGRAM_OIDC_CLIENT_ID missing, repeated or not a number in /opt/ailem/.env; old container left running"; exit 1; }
+            [ "$(grep -c '^TELEGRAM_OIDC_CLIENT_SECRET=' .env)" = 1 ] && grep -qE '^TELEGRAM_OIDC_CLIENT_SECRET=[A-Za-z0-9_-]{16,}$' .env || { echo "ABORT: TELEGRAM_OIDC_CLIENT_SECRET missing, repeated or malformed in /opt/ailem/.env; old container left running"; exit 1; }
             echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
             export GHCR_OWNER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
             export IMAGE_TAG=sha-$(echo "${{ github.sha }}" | cut -c1-7)
